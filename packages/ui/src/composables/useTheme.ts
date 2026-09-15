@@ -73,10 +73,16 @@ export const useThemeStore = defineStore('wb-theme', () => {
 
   /**
    * 在 light / dark 之间切换。
-   * 当前为 auto 时，切到与系统相反的一档（符合直觉：用户主动点击就是想要相反效果）。
+   *
+   * ⚠️ 判断依据必须是**当前实际生效的主题**（`resolved`），而不是系统偏好（`systemDark`）。
+   * 用系统偏好判断会得到一个单向开关：系统是浅色时点第一次变暗，
+   * 之后每次点击都把 mode 重新设成 `dark` —— 表现为「切到深色后再也回不到浅色」。
+   *
+   * 顺带这也让 `auto` 模式的行为符合直觉：用户在 auto 下主动点击，
+   * 期望的是切到**与眼前所见相反**的一档，而不是与系统相反。
    */
   function toggleTheme(): void {
-    mode.value = systemDark.value ? 'light' : 'dark';
+    mode.value = resolved.value === 'dark' ? 'light' : 'dark';
   }
 
   /**
