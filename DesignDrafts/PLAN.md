@@ -818,6 +818,11 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 | **命令式反馈**         | `toast` / `message` / `notification` / `confirmDialog` + `WbFeedbackHost`；模块级队列，可在 store / 路由守卫 / axios 拦截器里直接调用                       | `/dev/ui` 逐个触发验证                                                |
 | **浮动定位底座**       | `useFloatingPosition`：溢出翻转 + 视口夹紧 + 滚动跟随；`useClickOutside` 支持多元素                                                                         | Tooltip / Popover / Dropdown 共用                                     |
 | **布局接入**           | 侧栏改用 `WbNav`；未实现的模块**禁用并标「规划中」**（而不是可点但跳进白屏）                                                                                | 手动验证                                                              |
+| **自动锁定**           | `useAutoLock`（活动监听 + 闲置计时 + 解锁/登出）+ `LockOverlay`（焦点陷阱、无 Esc 绕过、忘记密码逃生口）                                                    | 手动验收：临时调 1 分钟阈值闲置观察                                   |
+| **错误码补强**         | 新增 `INVALID_PASSWORD(1006)`：锁屏需区分「密码不对」与「会话失效」，靠 message 匹配文案是文档自己禁止的做法                                                | `shared/constants/errors.ts`                                          |
+| **audit-native**       | 扫描 486 包，识别 `.node`/gypfile/binary/node-gyp 系脚本；白名单豁免 3 个**开发期**工具链二进制（rolldown / lightningcss / fsevents）                       | `pnpm audit-native` exit 0                                            |
+| **git 初始化**         | `main` 分支 + `simple-git-hooks` pre-commit（lint-staged）已生效                                                                                            | 首次提交完成                                                          |
+| **组件单测**           | ui 包引入 `@vue/test-utils` + `jsdom`：反馈四件套（Promise/同键覆盖/上限丢弃）+ WbCheckbox + WbNav + WbPopover 键盘可达                                     | `pnpm -r test` 52/52                                                  |
 
 ### 8.2 实测环境版本（与文档的差异已回写）
 
@@ -833,12 +838,12 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 
 ### 8.3 待完成（Phase 0 剩余）
 
-- [ ] **自动锁定**：`security.autoLockMinutes` 已能读写，后端的 `/auth/unlock` 也已就绪，缺前端的「无操作锁屏遮罩」
-- [ ] `pnpm audit-native` 脚本（依赖树原生模块审计）
-- [ ] `git init` 与首次提交（当前尚未初始化仓库，`simple-git-hooks` 因此未生效）
 - [ ] `/dev/ui` 补上「9 套配色 × 亮暗」的完整矩阵（当前为 9 配色 + 当前配色的亮暗对照）
-- [ ] `packages/ui` 组件单测：需先引入 `@vue/test-utils` + `jsdom`；重点覆盖键盘可达性、`confirmDialog` 的 Promise 结果、`message.keyed` 的同键覆盖
 - [ ] `WbTextarea` / `WbPill`（随待办与笔记模块补，不预先通用化）
+- [ ] 自动锁定的手动验收（临时把阈值调成 1 分钟，闲置观察锁屏 → 解锁 → 重置计时）
+
+> **Phase 0 到此收口。** 下一阶段进入 Phase 1（待办模块）：
+> `todos` 表 + CRUD API + 待办列表视图，复用 `WbInput` / `WbCheckbox` / `WbTag` / `WbEmpty`。
 
 ### 8.4 本批踩到的两个静默失败（已归档到陷阱文档）
 

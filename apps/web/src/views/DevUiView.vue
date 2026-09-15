@@ -556,9 +556,9 @@ function pickAccent(key: AccentKey): void {
           <div class="stack">
             <div class="row">
               <WbButton size="sm" @click="modalOpen = true">打开弹窗</WbButton>
-              <WbButton variant="glass" size="sm" @click="drawerOpen = true"
-                >打开抽屉（左）</WbButton
-              >
+              <WbButton variant="glass" size="sm" @click="drawerOpen = true">
+                打开抽屉（左）
+              </WbButton>
             </div>
             <span class="hint">
               两者都带焦点陷阱、滚动锁与 Esc 关闭；手机档下弹窗自动变成底部弹层
@@ -567,9 +567,9 @@ function pickAccent(key: AccentKey): void {
         </WbCard>
 
         <WbCard>
-          <template #header
-            ><div class="sec-title">toast / message / notification / confirmDialog</div></template
-          >
+          <template #header>
+            <div class="sec-title">toast / message / notification / confirmDialog</div>
+          </template>
           <div class="stack">
             <div class="row row--wrap">
               <WbButton size="sm" variant="glass" @click="toast.success('已保存')">
