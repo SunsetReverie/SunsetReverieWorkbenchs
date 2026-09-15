@@ -20,11 +20,14 @@ import {
   WbIcon,
   WbIconButton,
   WbInput,
+  WbDateInput,
   WbKbd,
   WbLoading,
   WbModal,
   WbNav,
+  WbPill,
   WbPopover,
+  WbRing,
   WbSegmented,
   WbSkeleton,
   WbSwitch,
@@ -123,6 +126,20 @@ const demoMenuItems: MenuItem[] = [
 
 /** 下拉选中结果，用来证明事件回传正常 */
 const lastPicked = ref('（还没选过）');
+
+/** 胶囊筛选演示值 */
+const pillValue = ref('today');
+/** 胶囊选项（文案里带计数，验证它只是文本、不参与逻辑） */
+const PILL_OPTIONS = [
+  { value: 'all', label: '全部 12' },
+  { value: 'today', label: '今天 3' },
+  { value: 'overdue', label: '逾期 1' },
+  { value: 'disabled', label: '禁用项', disabled: true },
+];
+
+/** 日期演示值：默认给今天，便于观察本地时区的解析是否正确 */
+const dateValue = ref<number | null>(new Date(new Date().toDateString()).getTime());
+const dateTimeValue = ref<number | null>(Date.now());
 
 /**
  * 下拉选中。
@@ -458,6 +475,68 @@ function pickAccent(key: AccentKey): void {
                 :active-key="navActive"
                 collapsed
                 aria-label="演示导航（收起）"
+              />
+            </div>
+          </div>
+        </WbCard>
+
+        <WbCard>
+          <template #header><div class="sec-title">WbPill / WbDateInput / WbRing</div></template>
+          <div class="stack">
+            <span class="hint">WbPill：单选筛选胶囊，第二个默认选中</span>
+            <WbPill v-model="pillValue" :options="PILL_OPTIONS" aria-label="演示筛选" />
+
+            <WbDivider spacing="sm" />
+            <span class="hint">
+              WbDateInput：基于原生 input（自带键盘输入、日历弹层与移动端选择器）；
+              有值时出现清除按钮
+            </span>
+            <div class="row row--wrap">
+              <WbDateInput v-model="dateValue" aria-label="日期演示" />
+              <WbDateInput v-model="dateTimeValue" include-time aria-label="日期时间演示" />
+              <WbDateInput :model-value="null" disabled aria-label="禁用演示" />
+            </div>
+
+            <WbDivider spacing="sm" />
+            <span class="hint">
+              WbRing：数据驱动（只吃 percent + 两行文案，不认识任何业务字段）；
+              换配色时浏览器直接重算 conic-gradient，零 JS 参与
+            </span>
+            <div class="row row--wrap">
+              <WbRing
+                :percent="0"
+                :size="88"
+                :thickness="7"
+                center-label="0%"
+                center-sub-label="未开始"
+              />
+              <WbRing
+                :percent="35"
+                :size="88"
+                :thickness="7"
+                center-label="35%"
+                center-sub-label="6 / 17"
+              />
+              <WbRing
+                :percent="68"
+                :size="88"
+                :thickness="7"
+                center-label="68%"
+                center-sub-label="13 / 19"
+              />
+              <WbRing
+                :percent="100"
+                :size="88"
+                :thickness="7"
+                center-label="100%"
+                center-sub-label="全部完成"
+              />
+              <WbRing
+                :percent="130"
+                :size="88"
+                :thickness="7"
+                center-label="越界"
+                center-sub-label="夹紧到 100"
               />
             </div>
           </div>

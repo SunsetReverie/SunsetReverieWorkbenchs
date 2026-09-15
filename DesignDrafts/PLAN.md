@@ -823,6 +823,11 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 | **audit-native**       | 扫描 486 包，识别 `.node`/gypfile/binary/node-gyp 系脚本；白名单豁免 3 个**开发期**工具链二进制（rolldown / lightningcss / fsevents）                       | `pnpm audit-native` exit 0                                            |
 | **git 初始化**         | `main` 分支 + `simple-git-hooks` pre-commit（lint-staged）已生效                                                                                            | 首次提交完成                                                          |
 | **组件单测**           | ui 包引入 `@vue/test-utils` + `jsdom`：反馈四件套（Promise/同键覆盖/上限丢弃）+ WbCheckbox + WbNav + WbPopover 键盘可达                                     | `pnpm -r test` 52/52                                                  |
+| **数据层（待办）**     | `tags` / `todos` / `todo_tags` 三表 + 部分索引；建立 drizzle 基线快照，runner 支持两种目录布局                                                              | 迁移实测通过，`_baseline` 正确跳过                                    |
+| **后端（待办）**       | tag / todo 的 repo-service-route 三层；筛选、搜索、标签、乐观锁、级联软删、统计                                                                             | 31 项接口验收全通过                                                   |
+| **前端（待办）**       | `stores/todos.ts` + 待办视图（筛选胶囊、关键词搜索、新建/编辑/删除/勾选、进度环、标签云）                                                                   | 页面可用，复用 12 个既有组件                                          |
+| **新增组件（4 个）**   | `WbPill` / `WbRing` / `WbDateInput`，以及 `WbInput.focus()`                                                                                                 | `/dev/ui` 已展示；60 项单测                                           |
+| **错误处理修正**       | 空 body + `application/json` 按 `{}` 处理；4xx 归一为 1000 而非 2000；新增 `INVALID_PASSWORD(1006)`                                                         | 见 API 文档 §6.1                                                      |
 
 ### 8.2 实测环境版本（与文档的差异已回写）
 
@@ -836,14 +841,18 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 | Drizzle              | `1.0.0-rc.4`（精确锁定） | `node-sqlite` 驱动仅存在于 v1.0                        |
 | ESLint / Stylelint   | 10.10.0 / 17.15.0        | —                                                      |
 
-### 8.3 待完成（Phase 0 剩余）
+### 8.3 待完成
 
 - [ ] `/dev/ui` 补上「9 套配色 × 亮暗」的完整矩阵（当前为 9 配色 + 当前配色的亮暗对照）
-- [ ] `WbTextarea` / `WbPill`（随待办与笔记模块补，不预先通用化）
 - [ ] 自动锁定的手动验收（临时把阈值调成 1 分钟，闲置观察锁屏 → 解锁 → 重置计时）
+- [ ] 待办的**拖拽排序**：`POST /todos/reorder` 接口已就绪并有实测用例，但前端还没接拖拽交互
+- [ ] 待办的**子任务 UI**：详情接口已返回 `subtasks`，列表页尚未展开显示
+- [ ] `WbTextarea`（随笔记模块补，正文用 CodeMirror，只有描述类字段需要它）
 
-> **Phase 0 到此收口。** 下一阶段进入 Phase 1（待办模块）：
-> `todos` 表 + CRUD API + 待办列表视图，复用 `WbInput` / `WbCheckbox` / `WbTag` / `WbEmpty`。
+> **Phase 0 与 Phase 1（待办）已收口。** 下一阶段（M3 笔记模块）从
+> `note_folders` / `notes` / `note_tags` 三表开始，编辑器按已定方案用
+> CodeMirror 6 + markdown-it 双栏。全局搜索（FTS5）建议与笔记模块一起做 ——
+> 它是笔记最主要的检索入口，先做笔记再做搜索会重复返工数据层。
 
 ### 8.4 本批踩到的两个静默失败（已归档到陷阱文档）
 

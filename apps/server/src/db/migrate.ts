@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -9,10 +9,50 @@ import type { DatabaseSync } from 'node:sqlite';
  * 为什么自己写而不是用 ORM 自带的 migrator：
  * `drizzle-orm/node-sqlite` 的迁移支持目前处于 RC，把「能否启动」押在它身上不划算。
  * SQL 文件本身与驱动无关，因此这里只做三件事：
- * 按文件名排序、校验校验和、用事务包裹执行。
- *
- * 迁移文件由 `pnpm db:generate`（drizzle-kit）产出，或手写 —— 两者格式一致。
+ * 按版本排序、校验校验和、用事务包裹执行。
  */
+
+/** 一条待执行的迁移 */
+interface MigrationEntry {
+  /** 版本标识（同时是幂等键，存在 schema_migrations.version） */
+  version: string;
+  /** SQL 文件绝对路径 */
+  file: string;
+}
+
+/**
+ * 收集迁移目录下的全部迁移，支持两种布局。
+ *
+ * drizzle-kit v1 已移除 `prefix: 'index'` 选项，只会产出
+ * 「时间戳目录 + 内部 migration.sql」；而 `0001_init.sql` 是手写的扁平文件。
+ * 两种布局都必须认，否则新迁移会被**静默跳过** ——
+ * 表现为「迁移文件明明写了，库里却没这张表」，排查成本很高。
+ *
+ * 排序按版本名，`0001_init` 会排在任何 `2026…` 之前（'0' < '2'），
+ * 因此手写的前缀编号与工具的时间戳能自然共存。
+ *
+ * @param dir 迁移目录
+ * @returns 按版本升序排列的迁移列表
+ */
+function collectMigrations(dir: string): MigrationEntry[] {
+  const entries: MigrationEntry[] = [];
+
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.sql')) {
+      entries.push({ version: entry.name.replace(/\.sql$/, ''), file: join(dir, entry.name) });
+      continue;
+    }
+
+    // drizzle-kit 的目录式布局：<时间戳_名称>/migration.sql
+    // 同级还有 meta/ 快照目录，它不含 migration.sql，会被这里自动跳过
+    if (entry.isDirectory()) {
+      const nested = join(dir, entry.name, 'migration.sql');
+      if (existsSync(nested)) entries.push({ version: entry.name, file: nested });
+    }
+  }
+
+  return entries.sort((a, b) => a.version.localeCompare(b.version));
+}
 
 /** 迁移记录表：已应用的版本与校验和 */
 const MIGRATION_TABLE = `
@@ -50,15 +90,12 @@ export function migrate(db: DatabaseSync, dir: string): string[] {
       }),
   );
 
-  const files = readdirSync(dir)
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
+  const migrations = collectMigrations(dir);
 
   const executed: string[] = [];
 
-  for (const file of files) {
-    const version = file.replace(/\.sql$/, '');
-    const sql = readFileSync(join(dir, file), 'utf8');
+  for (const { version, file } of migrations) {
+    const sql = readFileSync(file, 'utf8');
     const checksum = createHash('sha256').update(sql).digest('hex');
 
     if (applied.has(version)) {

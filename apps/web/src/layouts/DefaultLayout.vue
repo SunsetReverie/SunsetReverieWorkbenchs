@@ -17,11 +17,15 @@ import {
 } from '@workbench/ui';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
+import { useTodosStore } from '../stores/todos';
 import { useAutoLock } from '../composables/useAutoLock';
 import LockOverlay from '../components/LockOverlay.vue';
 
 /** 无操作自动锁定（阈值来自设置项 security.autoLockMinutes，0 = 从不） */
 const autoLock = useAutoLock();
+
+/** 待办 store：登出时需要清空，避免跨会话残留 */
+const todos = useTodosStore();
 
 /**
  * 侧栏导航配置。
@@ -33,7 +37,7 @@ const autoLock = useAutoLock();
 const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: string }> = [
   { key: 'dashboard', label: '仪表盘', icon: 'dashboard', to: '/dashboard' },
   { key: 'dev-ui', label: '组件预览', icon: 'palette', to: '/dev/ui' },
-  { key: 'todos', label: '待办事项', icon: 'todo' },
+  { key: 'todos', label: '待办事项', icon: 'todo', to: '/todos' },
   { key: 'notes', label: '笔记文档', icon: 'note' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
@@ -116,6 +120,8 @@ async function handleLogout(): Promise<void> {
   await auth.logout();
   // 复位设置标记：否则下一个会话会以为设置已加载，从而跳过拉取
   settings.reset();
+  // 业务 store 也要清：否则重新登录时列表会先闪出上一个会话的数据
+  todos.reset();
   void router.push({ name: 'login' });
 }
 </script>

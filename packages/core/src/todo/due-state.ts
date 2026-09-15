@@ -69,23 +69,40 @@ export function resolveDueState(
 }
 
 /**
+ * 由「完成数 / 总数」算进度。
+ *
+ * 单独的计数版本是必要的：后端统计接口拿到的是 SQL 聚合结果（两个数字），
+ * 前端列表页拿到的是数组。若两边各写一遍百分比公式，
+ * 迟早会出现「侧栏 60%、仪表盘 58%」这种对不上的数字。
+ * 因此 `summarizeProgress` 也复用本函数，全局只有这一份公式。
+ *
+ * @param done 已完成数
+ * @param total 总数
+ * @returns 进度（总数 0 时百分比为 0，避免除零与 NaN）
+ */
+export function progressFromCounts(
+  done: number,
+  total: number,
+): { done: number; total: number; percent: number } {
+  return {
+    done,
+    total,
+    percent: total === 0 ? 0 : Math.round((done / total) * 100),
+  };
+}
+
+/**
  * 统计待办的进度（用于仪表盘与待办页的进度环）。
  *
  * @param todos 待办列表（只需 status 字段）
- * @returns 完成数、总数与完成百分比（总数 0 时百分比为 0，避免除零）
+ * @returns 完成数、总数与完成百分比
  */
 export function summarizeProgress(todos: ReadonlyArray<{ status: string }>): {
   done: number;
   total: number;
   percent: number;
 } {
-  const total = todos.length;
-  const done = todos.filter((item) => item.status === 'done').length;
-  return {
-    done,
-    total,
-    percent: total === 0 ? 0 : Math.round((done / total) * 100),
-  };
+  return progressFromCounts(todos.filter((item) => item.status === 'done').length, todos.length);
 }
 
 /**

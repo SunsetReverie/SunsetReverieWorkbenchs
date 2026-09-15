@@ -1,6 +1,8 @@
 import type { AppFastify } from '../app';
 import { authRoutes } from './auth.route';
 import { settingsRoutes } from './settings.route';
+import { tagRoutes } from './tag.route';
+import { todoRoutes } from './todo.route';
 
 /**
  * 路由总入口。
@@ -13,4 +15,6 @@ import { settingsRoutes } from './settings.route';
 export async function registerRoutes(app: AppFastify): Promise<void> {
   await app.register(authRoutes);
   await app.register(settingsRoutes);
+  await app.register(tagRoutes);
+  await app.register(todoRoutes);
 }

@@ -9,7 +9,19 @@ import { defineConfig } from 'drizzle-kit';
  */
 export default defineConfig({
   dialect: 'sqlite',
-  schema: './src/db/schema.ts',
+  /**
+   * 允许用环境变量临时替换 schema 文件。
+   *
+   * 唯一用途是**建立基线快照**：`0001_init.sql` 是手写的，drizzle 手里
+   * 没有「上一次生成时的结构」，第一次 generate 会把整库再吐一遍。
+   * 建基线时用 `DRIZZLE_SCHEMA=./src/db/__baseline.ts pnpm db:generate`，
+   * 日常生成不需要设置它。
+   *
+   * 之所以走环境变量而不是 CLI `--schema`：CLI 一旦传参就**完全绕过本文件**，
+   * 连带丢掉下面的 `migrations.prefix`，于是又变回「时间戳目录」命名，
+   * 我们的 runner 会静默扫不到。
+   */
+  schema: process.env.DRIZZLE_SCHEMA ?? './src/db/schema.ts',
   // 迁移 SQL 与自研 runner 共用同一个目录（见 src/db/migrate.ts）
   out: './migrations',
   dbCredentials: {

@@ -91,6 +91,20 @@ function handleClear(): void {
 function togglePasswordVisible(): void {
   passwordVisible.value = !passwordVisible.value;
 }
+
+/**
+ * 聚焦到原生输入框。
+ *
+ * 之所以要显式暴露而不是让调用方写 `autofocus`：
+ * 本组件的根节点是包裹用的 div，且没有透传 attrs ——
+ * 外部传的 `autofocus` 会落在那个 div 上，**不报错也不生效**。
+ * 这类静默失效靠肉眼完全看不出来，只能从接口上避免。
+ */
+function focus(): void {
+  inputRef.value?.focus();
+}
+
+defineExpose({ focus });
 </script>
 
 <template>

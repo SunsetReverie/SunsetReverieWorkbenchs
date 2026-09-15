@@ -3,6 +3,7 @@ import {
   buildExcerpt,
   diffLocalDays,
   formatDuration,
+  progressFromCounts,
   resolveDueState,
   segmentForFts,
   summarizeProgress,
@@ -151,5 +152,28 @@ describe('buildExcerpt · 摘要生成', () => {
     const excerpt = buildExcerpt('前面内容关键词后面内容', '关键词', 2);
     expect(excerpt).toContain('关键词');
     expect(excerpt.startsWith('…')).toBe(true);
+  });
+});
+
+describe('progressFromCounts · 进度百分比', () => {
+  it('总数 0 时百分比为 0（不产生 NaN）', () => {
+    expect(progressFromCounts(0, 0)).toEqual({ done: 0, total: 0, percent: 0 });
+  });
+
+  it('正常四舍五入', () => {
+    expect(progressFromCounts(1, 3).percent).toBe(33);
+    expect(progressFromCounts(2, 3).percent).toBe(67);
+    expect(progressFromCounts(13, 20).percent).toBe(65);
+  });
+
+  it('全部完成与全未完成是边界值', () => {
+    expect(progressFromCounts(5, 5).percent).toBe(100);
+    expect(progressFromCounts(0, 5).percent).toBe(0);
+  });
+
+  it('summarizeProgress 与计数版本结果一致（前后端共用同一份公式）', () => {
+    const todos = [{ status: 'done' }, { status: 'todo' }, { status: 'doing' }, { status: 'done' }];
+
+    expect(summarizeProgress(todos)).toEqual(progressFromCounts(2, 4));
   });
 });

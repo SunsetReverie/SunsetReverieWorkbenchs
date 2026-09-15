@@ -1,4 +1,13 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 
 /**
  * Drizzle schema（TS 声明式）。
@@ -58,5 +67,85 @@ export const settings = sqliteTable('settings', {
   updatedAt: integer('updated_at').notNull(),
 });
 
+/** 标签（跨模块共用：待办 / 笔记 / 收藏） */
+export const tags = sqliteTable(
+  'tags',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    /** 可选色，对应设计稿 .tag 的配色 */
+    color: text('color'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    // 重名由数据库唯一约束兜底：并发创建时靠约束报冲突，比「先查再插」可靠
+    uniqueIndex('uq_tags_name').on(table.name),
+  ],
+);
+
+/** 待办 */
+export const todos = sqliteTable(
+  'todos',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description'),
+    /** todo | doing | done */
+    status: text('status').notNull().default('todo'),
+    /** high | mid | low */
+    priority: text('priority').notNull().default('mid'),
+    /** 截止时间（Unix 毫秒）；NULL 表示无截止 */
+    dueAt: integer('due_at'),
+    completedAt: integer('completed_at'),
+    /**
+     * 父任务 id；非空表示子任务（只支持一层）。
+     *
+     * 自引用外键必须用返回 `AnySQLiteColumn` 的回调写法 ——
+     * 直接写 `todos.id` 会命中「变量在初始化前被引用」的循环类型推导错误。
+     */
+    parentId: text('parent_id').references((): AnySQLiteColumn => todos.id, {
+      onDelete: 'cascade',
+    }),
+    /** 手动排序位；同层内升序 */
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    // 主列表查询：未删除 + 状态 + 排序
+    index('idx_todos_active').on(table.deletedAt, table.status, table.sortOrder),
+    /**
+     * 今日待办 / 逾期查询。
+     *
+     * 用**部分索引**：只覆盖「有截止时间且未删除」的行。
+     * 绝大多数待办没有截止时间，全量索引里这些行纯属占位，白白增大索引体积
+     * 与写入成本。见 docs/数据库设计.md §2.3。
+     */
+    index('idx_todos_due')
+      .on(table.dueAt)
+      .where(sql`due_at IS NOT NULL AND deleted_at IS NULL`),
+    // 子任务加载
+    index('idx_todos_parent').on(table.parentId),
+  ],
+);
+
+/** 待办 ↔ 标签关联 */
+export const todoTags = sqliteTable(
+  'todo_tags',
+  {
+    todoId: text('todo_id')
+      .notNull()
+      .references(() => todos.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.todoId, table.tagId] }),
+    index('idx_todo_tags_tag').on(table.tagId),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
-export const schema = { users, sessions, settings };
+export const schema = { users, sessions, settings, tags, todos, todoTags };

@@ -74,6 +74,33 @@ export function buildApp(env: Env): AppFastify {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  /**
+   * 允许「声明了 application/json 但 body 为空」的请求。
+   *
+   * 我们有一批天然没有请求体的 POST（`/auth/logout`、`/todos/:id/toggle`）。
+   * Fastify 默认会直接回 400「Body cannot be empty when content-type is set to
+   * 'application/json'」—— 而 curl、Postman 以及不少 HTTP 客户端在发 POST 时
+   * **会默认带上 Content-Type**，于是这些接口在手工调试时全部不可用，
+   * 报错信息还指向一个跟业务无关的地方。
+   *
+   * 空 body 一律按 `{}` 处理：
+   * - 无请求体的接口正常工作；
+   * - 需要字段的接口会走 Zod 校验，返回**字段级**错误（1000），
+   *   比一句「body 不能为空」有用得多。
+   */
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    const raw = typeof body === 'string' ? body.trim() : '';
+    if (raw === '') {
+      done(null, {});
+      return;
+    }
+    try {
+      done(null, JSON.parse(raw) as unknown);
+    } catch (error) {
+      done(error as Error, undefined);
+    }
+  });
+
   void app.register(cookie);
   void app.register(rateLimit, {
     max: 300,
@@ -152,7 +179,20 @@ export function buildApp(env: Env): AppFastify {
     // ---- 其他 ----
     const statusCode = typeof error.statusCode === 'number' ? error.statusCode : 500;
     const status = statusCode >= 400 ? statusCode : 500;
-    const code = status === 401 ? ERROR_CODES.UNAUTHORIZED : ERROR_CODES.DATABASE_ERROR;
+
+    /**
+     * 按状态码归类，**不能一律当成数据库错误**。
+     *
+     * Fastify 自身抛出的 4xx（body 解析失败、Content-Type 不支持等）是
+     * 「请求有问题」，归到 2000（本地数据异常）会把人往错误的方向带 ——
+     * 曾经就因此把一个请求格式问题排查成了数据库问题。
+     */
+    const code =
+      status === 401
+        ? ERROR_CODES.UNAUTHORIZED
+        : status >= 500
+          ? ERROR_CODES.DATABASE_ERROR
+          : ERROR_CODES.VALIDATION_FAILED;
 
     request.log.error({ traceId, err: error }, '请求处理失败');
     void reply.header('X-Trace-Id', traceId);

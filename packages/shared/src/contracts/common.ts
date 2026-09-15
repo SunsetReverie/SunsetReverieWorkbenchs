@@ -40,6 +40,18 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
+/**
+ * 路径参数：单实体 id。
+ *
+ * 刻意不校验「必须是 ULID」：主键形态将来可能变化（导入外部数据时），
+ * 把格式校验绑死在路由上会让那种变化变成一次全局改动。
+ * 长度上限只是防滥用。
+ */
+export const IdParam = z.object({
+  id: z.string().min(1).max(64),
+});
+export type IdParam = z.infer<typeof IdParam>;
+
 /** 所有实体共用的时间戳字段（Unix 毫秒，UTC） */
 export const Timestamps = z.object({
   createdAt: z.number().int(),

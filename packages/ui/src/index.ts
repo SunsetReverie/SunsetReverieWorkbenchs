@@ -33,13 +33,17 @@ export { default as WbBadge } from './components/badge/WbBadge.vue';
 export { default as WbButton } from './components/button/WbButton.vue';
 export { default as WbIconButton } from './components/button/WbIconButton.vue';
 export { default as WbCheckbox } from './components/checkbox/WbCheckbox.vue';
+export { default as WbDateInput } from './components/date-input/WbDateInput.vue';
 export { default as WbInput } from './components/input/WbInput.vue';
+export { default as WbPill } from './components/pill/WbPill.vue';
 export { default as WbSegmented } from './components/segmented/WbSegmented.vue';
 export { default as WbSwitch } from './components/switch/WbSwitch.vue';
 export { default as WbTag } from './components/tag/WbTag.vue';
 // 展示
 export { default as WbIcon } from './components/icon/WbIcon.vue';
 export { default as WbKbd } from './components/kbd/WbKbd.vue';
+// 数据展示（通用渲染器：只吃 { label, value }，不绑定业务语义）
+export { default as WbRing } from './components/ring/WbRing.vue';
 // 导航
 export { default as WbNav } from './components/nav/WbNav.vue';
 // 浮层与遮罩

@@ -30,6 +30,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '仪表盘' },
       },
       {
+        path: 'todos',
+        name: 'todos',
+        component: () => import('../views/TodosView.vue'),
+        meta: { title: '待办事项' },
+      },
+      {
         path: 'dev/ui',
         name: 'dev-ui',
         component: () => import('../views/DevUiView.vue'),
