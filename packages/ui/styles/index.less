@@ -9,10 +9,12 @@
      2. theme-var：L2 语义令牌。必须最先，后面的规则都依赖这些变量。
      3. reset：基础重置与全局排版。
      4. background：极光背景层。
-     5. overrides：需要「只出现一次」的全局覆盖（如 glass off 降级）。
-   ------------------------------------------------------------ */
+     5. glass：玻璃基类 .wb-glass（必须在 overrides 之前，降级规则要能盖住它）。
+     6. overrides：需要「只出现一次」的全局覆盖（如 glass off 降级）。
+    ------------------------------------------------------------ */
 
 @import './theme-var.less';
 @import './reset.less';
 @import './background.less';
+@import './glass.less';
 @import './overrides.less';

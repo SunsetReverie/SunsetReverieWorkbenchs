@@ -13,6 +13,16 @@
    用法：.glass(); .glass(strong); .glass(light);
    ⚠️ 组件用本配方时必须同时带上类名 `wb-glass`，
       因为 data-glass="off" 的全局纯色降级依赖它（见 overrides.less）。
+
+   ⚠️⚠️ 下面两行 backdrop-filter 的**书写顺序不可调换**：
+      必须 `-webkit-` 在前、标准属性在后。
+
+      原因：构建期的 CSS 压缩器会把「值完全相同的带前缀属性对」合并成一条，
+      并且**保留后者**。写成标准属性在前，压缩后会只剩 `-webkit-` 那一行 ——
+      Firefox 不认识它，毛玻璃在整个生产构建里直接失效。
+      开发服务器不压缩，所以这个问题只在 `pnpm build` 之后才出现。
+
+      已实测：标准属性放在后面时，压缩产物同时保留两条。
    ------------------------------------------------------------ */
 .glass(@material: standard) when (@material = standard) {
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
@@ -20,8 +30,8 @@
   box-shadow: var(--wb-shadow-panel);
   border-radius: var(--wb-radius-lg);
   // blur()/saturate() 用转义字符串，避免被 Less 当作内置函数求值
-  backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
   -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
+  backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
 }
 
 .glass(@material: strong) when (@material = strong) {
@@ -29,8 +39,8 @@
   border: 1px solid var(--wb-glass-border);
   box-shadow: var(--wb-shadow-panel);
   border-radius: var(--wb-radius-lg);
-  backdrop-filter: ~'blur(var(--wb-mat-blur-strong)) saturate(var(--wb-glass-saturate))';
   -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-strong)) saturate(var(--wb-glass-saturate))';
+  backdrop-filter: ~'blur(var(--wb-mat-blur-strong)) saturate(var(--wb-glass-saturate))';
 }
 
 .glass(@material: light) when (@material = light) {
@@ -38,8 +48,8 @@
   border: 1px solid var(--wb-glass-border-soft);
   box-shadow: var(--wb-shadow-sm);
   border-radius: var(--wb-radius-md);
-  backdrop-filter: ~'blur(var(--wb-mat-blur-light)) saturate(var(--wb-glass-saturate))';
   -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-light)) saturate(var(--wb-glass-saturate))';
+  backdrop-filter: ~'blur(var(--wb-mat-blur-light)) saturate(var(--wb-glass-saturate))';
 }
 
 /* 强玻璃的「仅换底色」变体：与 design 的 .glass-strong 行为一致 */

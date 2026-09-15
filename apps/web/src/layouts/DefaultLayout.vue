@@ -247,12 +247,31 @@ async function handleLogout(): Promise<void> {
 </template>
 
 <style scoped lang="less">
+/* ============================================================
+   应用外壳
+   ------------------------------------------------------------
+   三件事缺一不可（都直接对应设计稿的 .shell）：
+     1. padding      外层留白，否则卡片顶到窗口边缘；
+     2. gap          侧栏与主区之间的间隙；
+     3. max-width    超宽屏上限 + 居中。
+
+   第 3 点最容易被当成可选项而漏掉：只加 16px 内边距而不限宽，
+   在 2K 屏上那 16px 会显得「像没有」，而卡片会被拉成极扁的长条
+   （今日待办一行几百像素宽），可读性很差。
+   ============================================================ */
 .shell {
   display: flex;
+  gap: @space-4;
   min-height: 100vh;
+  max-width: @shell-max-w;
+  padding: @space-4;
+  margin: 0 auto;
 }
 
-/* ---------- 侧栏 ---------- */
+/* ---------- 侧栏 ----------
+   移动档：off-canvas 抽屉（fixed 贴左，滑出）
+   桌面档：sticky 浮动面板 —— 与设计稿一致，四周留白、四角全圆，
+           而不是一条从顶到底的贴边固定栏。 */
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -263,13 +282,22 @@ async function handleLogout(): Promise<void> {
   width: @sidebar-w;
   padding: @space-4 @space-3;
 
+  /* 抽屉态只需要圆右侧两角（左侧被窗口裁掉） */
   border-radius: 0 var(--wb-radius-xl) var(--wb-radius-xl) 0;
 
-  /* 手机档默认收起，由抽屉态展开 */
   transform: translateX(-100%);
   transition: transform @dur-base @ease-out;
 
   .bp-md({
+    position: sticky;
+    inset: auto;
+    top: @space-4;
+    flex: none;
+    align-self: flex-start;
+
+    /* 高度锁定在一屏之内，内部导航区自己滚动 */
+    height: calc(100vh - @space-4 * 2);
+    border-radius: var(--wb-radius-xl);
     transform: none;
   });
 }
@@ -360,24 +388,25 @@ async function handleLogout(): Promise<void> {
   color: var(--wb-color-text-3);
 }
 
-/* ---------- 主区 ---------- */
+/* ---------- 主区 ----------
+   侧栏在桌面档已改为参与布局的 sticky 面板，因此这里**
+   不再需要 margin-left** —— 间距由 .shell 的 gap 提供。
+   保留 margin-left 会让侧栏与主区之间多出一整条侧栏宽度。 */
 .main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-
-  .bp-md({
-    margin-left: @sidebar-w;
-  });
 }
 
+/* 顶栏只留很小的左右内边距（8px）：外层 .shell 已经给了 16px，
+   这里再加 20px 会让搜索框比下方的卡片明显内缩，两者对不齐。 */
 .topbar {
   display: flex;
   align-items: center;
   gap: @space-3;
 
-  padding: @space-3 @space-5;
+  padding: 0 @space-2 @space-3;
   min-height: @topbar-h;
 }
 
@@ -498,16 +527,11 @@ async function handleLogout(): Promise<void> {
   }
 }
 
+/* 内容区**不再自带左右内边距**：外层 .shell 已经提供了留白，
+   这里再加一层会让卡片与顶栏搜索框错位（设计稿里两者本就相差 8px）。 */
 .content {
   flex: 1;
   min-width: 0;
-  padding: 0 @space-5 @space-7;
+  padding-bottom: @space-5;
 }
-
-/* 手机档收紧内容内边距 */
-.bp-sm({
-  .content {
-    padding: 0 @space-4 @space-6;
-  }
-});
 </style>

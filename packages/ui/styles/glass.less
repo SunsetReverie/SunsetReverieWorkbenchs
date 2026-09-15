@@ -1,0 +1,32 @@
+/* ============================================================
+   玻璃基类 `.wb-glass`
+   ------------------------------------------------------------
+   这是全项目**唯一**提供「玻璃外观」的类。组件用 `.glass()` 配方时
+   也必须带上它，否则 `data-glass="off"` 的纯色降级钩子失效。
+
+   为什么必须有一个**真实的类**，而不是只靠 mixin：
+
+   `.glass()` 是 Less mixin，只能被某个选择器 `{}` 内部调用。
+   但有一批元素是「不属于任何组件」的纯标记元素 —— 侧栏、配色弹层、
+   锁屏卡片 —— 它们只写了 `class="... wb-glass"`，没有对应的 scoped 样式。
+   如果 `.wb-glass` 不是一个真实存在的类，这些元素就会**完全没有背景**：
+   不报错、DOM 正常、看起来只是「设计稿的背景色没做」。
+
+   这正是本项目真实踩过的坑：`<aside class="sidebar wb-glass">` 里的
+   `wb-glass` 此前只作为 `[data-glass='off'] .wb-glass` 的后代选择器存在，
+   于是侧栏一直是透明的一层空壳。
+   ============================================================ */
+
+.wb-glass {
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+  border: 1px solid var(--wb-glass-border);
+  box-shadow: var(--wb-shadow-panel);
+
+  // blur()/saturate() 用转义字符串，避免被 Less 当作内置函数求值
+  -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
+  backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
+
+  /* 默认圆角。元素需要别的圆角时在自己的 scoped 样式里覆盖即可 ——
+     scoped 选择器带 [data-v-x]，特异性高于单个类，能稳定胜出。 */
+  border-radius: var(--wb-radius-lg);
+}

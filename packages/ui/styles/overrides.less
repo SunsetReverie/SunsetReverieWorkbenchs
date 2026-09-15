@@ -15,16 +15,31 @@
       而不是把 blur 设为 0 —— 只要属性存在（哪怕值为 0），
       浏览器仍会为该元素创建合成层并触发背景采样，掉帧问题依旧。
    ------------------------------------------------------------ */
-[data-glass='off'] .wb-glass {
-  backdrop-filter: none;
+[data-glass='off'] .wb-glass.wb-glass {
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   background: var(--wb-color-surface-solid);
   border-color: var(--wb-glass-border-soft);
 }
 
 /* 不支持 backdrop-filter 的浏览器同理，用近实心底色兜住可读性 */
 @supports not (backdrop-filter: blur(1px)) {
-  .wb-glass {
+  .wb-glass.wb-glass {
     background: var(--wb-color-surface-solid);
   }
 }
+
+/* ------------------------------------------------------------
+   ⚠️ 为什么选择器写成 `.wb-glass.wb-glass`（同一个类写两遍）
+
+   这是**刻意**的，不是笔误。它把选择器特异性从 (0,1,0) 提到 (0,2,0)。
+
+   组件的 scoped 样式形如 `.wb-card--standard[data-v-xxxx]`，特异性同样是 (0,2,0)。
+   而样式注入顺序是：index.less（本文件）→ 组件样式。
+   特异性打平时按**靠后的胜出**，于是组件的渐变背景会盖掉这里的纯色降级 ——
+   结果是「关闭玻璃」这个开关**完全失效**：模糊没去掉、底色也没换成纯色，
+   而且没有任何报错。
+
+   把本文件的选择器提到 (0,3,0) 才能真正压过组件，且不必动用 `!important`。
+   改动这两行前请先确认组件的 scoped 特异性没有进一步变化。
+   ------------------------------------------------------------ */
