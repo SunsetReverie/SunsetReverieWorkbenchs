@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>我的工作台</title>
+    <script>
+      /*
+       * 首屏防闪烁（FOUC）：必须在任何样式与组件渲染之前同步写入 data-* 属性。
+       *
+       * 只前置 data-theme 是不够的：data-accent 与 data-glass 不前置的话，
+       * 会先出现默认配色（极光）再跳变到用户选的配色，观感上是一次明显的闪烁。
+       * data-bp 依赖窗口宽度，也在这里顺手写上，避免手机档闪一下桌面布局。
+       */
+      (function () {
+        try {
+          var d = document.documentElement;
+          var root = getComputedStyle(d);
+
+          var theme = localStorage.getItem('wb-theme') || 'auto';
+          if (theme === 'auto') {
+            theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          d.dataset.theme = theme;
+          d.dataset.accent = localStorage.getItem('wb-accent') || 'aurora';
+          d.dataset.glass = localStorage.getItem('wb-glass') || 'standard';
+
+          var w = window.innerWidth;
+          d.dataset.bp =
+            w >= 1280 ? 'xl' : w >= 1024 ? 'lg' : w >= 768 ? 'md' : w >= 640 ? 'sm' : 'xs';
+
+          // 移动端默认降到轻玻璃：性能与续航考虑（见 docs/响应式适配方案.md §7.3）
+          if (
+            (d.dataset.bp === 'xs' || d.dataset.bp === 'sm') &&
+            !localStorage.getItem('wb-glass')
+          ) {
+            d.dataset.glass = 'light';
+          }
+
+          void root;
+        } catch (e) {
+          /* 隐私模式下 localStorage 会抛错，忽略即可，用默认外观 */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

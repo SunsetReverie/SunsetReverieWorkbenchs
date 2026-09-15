@@ -1,0 +1,89 @@
+/* ============================================================
+   L1 · 原始值（编译期常量）
+   ------------------------------------------------------------
+   只放「不参与运行时切换」的常量：尺寸、间距、字号、断点、时长、层级。
+   可切换的视觉值（颜色 / 材质 / 模糊半径）一律是 L2 的 CSS 变量，
+   见 theme-var.less —— Less 变量编译后值已内联，运行时改不了。
+
+   来源：DesignDrafts/design/css/style.css（视觉唯一准绳）
+   ⚠️ 断点值必须与 src/theme/breakpoints.ts 同源，改一处要两边同步。
+   ============================================================ */
+
+/* ---------- 断点（与 breakpoints.ts 同源） ---------- */
+@bp-sm: 640px;
+@bp-md: 768px;
+@bp-lg: 1024px;
+@bp-xl: 1280px;
+
+/* ---------- 圆角 ---------- */
+@radius-xl: 28px; /* 登录卡 / Hero */
+@radius-lg: 22px; /* 标准卡片 */
+@radius-md: 16px; /* 列表内嵌块 */
+@radius-sm: 12px; /* 输入框 / 小组件 */
+@radius-pill: 99px; /* 强调元素 */
+
+/* ---------- 间距（8 的倍数为主） ---------- */
+@space-1: 4px;
+@space-2: 8px;
+@space-3: 12px;
+@space-4: 16px;
+@space-5: 20px; /* = --content-gap */
+@space-6: 24px;
+@space-7: 32px;
+@space-8: 40px;
+
+/* ---------- 字号 ---------- */
+@font-display: 34px; /* /900 */
+@font-h1: 22px; /* /800 */
+@font-h2: 17px; /* /700 */
+@font-body: 14px; /* /400，行高 1.6 */
+@font-caption: 12px;
+
+/* 小屏下限：正文不得低于 13px（见 docs/响应式适配方案.md §6） */
+@font-body-min: 13px;
+
+@line-height-body: 1.6;
+@line-height-tight: 1.3;
+
+/* ---------- 布局 ---------- */
+@sidebar-w: 236px;
+@sidebar-w-collapsed: 56px;
+@content-gap: 20px;
+@topbar-h: 64px;
+
+/* ---------- 动效 ---------- */
+@dur-fast: 0.16s;
+@dur-base: 0.22s;
+@dur-slow: 0.32s;
+@ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+@dur-blob-float: 28s; /* 光斑漂浮 */
+@dur-orb-bob: 9s; /* 登录页玻璃球 */
+
+/* ---------- 层级（禁止在别处写魔法数字） ---------- */
+@z-bg: -2;
+@z-decor: -1;
+@z-base: 1;
+@z-sidebar: 20;
+@z-topbar: 30;
+@z-dropdown: 60;
+@z-drawer: 70;
+@z-modal: 80;
+@z-lock: 90;
+@z-toast: 100;
+/* 提示浮在 toast 之上：toast 常常是「操作已完成」的反馈，
+   而用户此时可能正悬停在某个按钮上等提示。 */
+@z-tooltip: 110;
+
+/* ---------- 材质基准模糊半径 ----------
+   取自设计稿规范页的三档（强 / 标准 / 轻）。
+   全局浓度系数（data-glass）在 L2 里相乘，得到实际 blur。 */
+@mat-blur-strong: 30px;
+@mat-blur-standard: 26px;
+@mat-blur-light: 15px;
+/* 设计稿给「玻璃按钮」单独用了 10px，比轻玻璃更薄。
+   保留这个值而不是硬塞进三档，避免按钮出现不符合设计的厚重感。 */
+@mat-blur-xs: 10px;
+
+/* ---------- 尺寸细则 ---------- */
+@touch-target-min: 44px; /* 移动与平板档的可点元素下限 */
+@glass-layers-max: 12; /* 同屏玻璃层数量上限（性能约束，非 CSS 可强制） */

@@ -1,0 +1,18 @@
+/* ============================================================
+   @workbench/ui · 样式总入口
+   ------------------------------------------------------------
+   apps/web 只引这一个文件：import '@workbench/ui/styles/index.less'
+
+   引入顺序不可调换：
+     1. tokens / mixins 由 Vite 的 additionalData 自动注入到每个样式块，
+        这里无需再引（也**不能**引 —— 会造成重复输出）。
+     2. theme-var：L2 语义令牌。必须最先，后面的规则都依赖这些变量。
+     3. reset：基础重置与全局排版。
+     4. background：极光背景层。
+     5. overrides：需要「只出现一次」的全局覆盖（如 glass off 降级）。
+   ------------------------------------------------------------ */
+
+@import './theme-var.less';
+@import './reset.less';
+@import './background.less';
+@import './overrides.less';

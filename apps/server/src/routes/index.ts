@@ -1,0 +1,16 @@
+import type { AppFastify } from '../app';
+import { authRoutes } from './auth.route';
+import { settingsRoutes } from './settings.route';
+
+/**
+ * 路由总入口。
+ *
+ * 统一在 `buildApp` 里以 `/api/v1` 前缀注册，路由文件内部只写相对路径 ——
+ * 这样改前缀只需要动一处。
+ *
+ * @param app Fastify 实例
+ */
+export async function registerRoutes(app: AppFastify): Promise<void> {
+  await app.register(authRoutes);
+  await app.register(settingsRoutes);
+}

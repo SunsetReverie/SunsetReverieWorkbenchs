@@ -1,0 +1,61 @@
+{
+  "name": "workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "个人工作台 · Liquid Glass",
+  "engines": {
+    "node": ">=22.5",
+    "pnpm": ">=9"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @workbench/server --filter @workbench/web dev",
+    "dev:web": "pnpm --filter @workbench/web dev",
+    "dev:server": "pnpm --filter @workbench/server dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "eslint . && stylelint \"**/*.{css,less}\"",
+    "lint:js": "eslint .",
+    "lint:style": "stylelint \"**/*.{css,less}\"",
+    "format": "prettier --write .",
+    "db:generate": "pnpm --filter @workbench/server db:generate",
+    "db:migrate": "pnpm --filter @workbench/server db:migrate",
+    "init-user": "pnpm --filter @workbench/server init-user",
+    "reset-password": "pnpm --filter @workbench/server reset-password",
+    "backup": "pnpm --filter @workbench/server backup",
+    "audit-native": "tsx scripts/audit-native.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.10.0",
+    "eslint-plugin-vue": "^10.11.0",
+    "lint-staged": "^17.5.1",
+    "postcss-less": "^6.0.0",
+    "prettier": "^3.9.6",
+    "simple-git-hooks": "^2.14.0",
+    "stylelint": "^17.15.0",
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.70.0",
+    "vitest": "^5.0.1",
+    "vue-eslint-parser": "^10.3.0",
+    "vue-tsc": "^3.3.11"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged"
+  },
+  "lint-staged": {
+    "*.{ts,vue}": [
+      "eslint --fix"
+    ],
+    "*.{css,less}": [
+      "stylelint --fix"
+    ],
+    "*": [
+      "prettier --write --ignore-unknown"
+    ]
+  }
+}

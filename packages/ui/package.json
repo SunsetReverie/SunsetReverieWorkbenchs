@@ -1,0 +1,25 @@
+{
+  "name": "@workbench/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles/index.less": "./styles/index.less",
+    "./theme": "./src/theme/index.ts"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@workbench/shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "pinia": "^4.0.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "pinia": "^4.0.3",
+    "vue": "^3.5.42"
+  }
+}

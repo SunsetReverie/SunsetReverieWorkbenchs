@@ -1,0 +1,122 @@
+/* ============================================================
+   Reset + 全局排版
+   ------------------------------------------------------------
+   ⚠️ 本文件在 index.less 中只引入一次（不进 additionalData）。
+   ============================================================ */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+/* 防白屏兜底：html 的背景不会盖住负层级装饰层，可以安全保留。
+   但**页面底色不能铺在 body 上** —— 那会盖死 .wb-bg 里的光斑，
+   而且不报错、DOM 正常，只能靠像素比对发现。
+   见 docs/落地陷阱与验收清单.md §1。 */
+html {
+  background: var(--wb-color-surface-solid);
+}
+
+body {
+  font-family: var(--wb-font-family);
+  font-size: @font-body;
+  line-height: @line-height-body;
+  color: var(--wb-color-text-1);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  /* body 保持透明：底色与光斑一律交给 .wb-bg 承载 */
+  background: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+}
+
+svg {
+  display: block;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+/* 选区颜色随配色联动 */
+::selection {
+  background: color-mix(in srgb, var(--wb-color-primary) 26%, transparent);
+}
+
+/* 细滚动条（设计稿已定义） */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--wb-color-track);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 键盘可达性：设计稿的 button { outline: none } 会让键盘用户完全失去焦点指示 */
+:focus-visible {
+  outline: 2px solid var(--wb-color-primary);
+  outline-offset: 2px;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* 小屏正文下限 13px（靠收紧间距换空间，而不是牺牲可读性） */
+@media (max-width: 639px) {
+  body {
+    font-size: @font-body-min;
+  }
+}
+
+/* 动效降级（设计稿已有同一套规则，此处保持一致） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

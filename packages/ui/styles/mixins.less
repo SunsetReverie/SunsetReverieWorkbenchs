@@ -1,0 +1,149 @@
+/* ============================================================
+   Mixins
+   ------------------------------------------------------------
+   ⚠️ 本文件只允许包含 **mixin 定义**，不得发出任何 CSS 规则。
+      原因：它被 Vite 的 additionalData 注入到每一个组件样式块，
+      任何在此处直接写出的规则都会被重复输出 N 次，成品 CSS 会爆炸。
+      需要「只出现一次」的全局规则请放 overrides.less。
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   玻璃配方
+   ------------------------------------------------------------
+   用法：.glass(); .glass(strong); .glass(light);
+   ⚠️ 组件用本配方时必须同时带上类名 `wb-glass`，
+      因为 data-glass="off" 的全局纯色降级依赖它（见 overrides.less）。
+   ------------------------------------------------------------ */
+.glass(@material: standard) when (@material = standard) {
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+  border: 1px solid var(--wb-glass-border);
+  box-shadow: var(--wb-shadow-panel);
+  border-radius: var(--wb-radius-lg);
+  // blur()/saturate() 用转义字符串，避免被 Less 当作内置函数求值
+  backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
+  -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-standard)) saturate(var(--wb-glass-saturate))';
+}
+
+.glass(@material: strong) when (@material = strong) {
+  background: linear-gradient(135deg, var(--wb-glass-hi-strong), var(--wb-glass-lo-strong));
+  border: 1px solid var(--wb-glass-border);
+  box-shadow: var(--wb-shadow-panel);
+  border-radius: var(--wb-radius-lg);
+  backdrop-filter: ~'blur(var(--wb-mat-blur-strong)) saturate(var(--wb-glass-saturate))';
+  -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-strong)) saturate(var(--wb-glass-saturate))';
+}
+
+.glass(@material: light) when (@material = light) {
+  background: linear-gradient(135deg, var(--wb-glass-hi-light), var(--wb-glass-lo-light));
+  border: 1px solid var(--wb-glass-border-soft);
+  box-shadow: var(--wb-shadow-sm);
+  border-radius: var(--wb-radius-md);
+  backdrop-filter: ~'blur(var(--wb-mat-blur-light)) saturate(var(--wb-glass-saturate))';
+  -webkit-backdrop-filter: ~'blur(var(--wb-mat-blur-light)) saturate(var(--wb-glass-saturate))';
+}
+
+/* 强玻璃的「仅换底色」变体：与 design 的 .glass-strong 行为一致 */
+.glass-tint-strong() {
+  background: linear-gradient(135deg, var(--wb-glass-hi-strong), var(--wb-glass-lo-strong));
+}
+
+/* ------------------------------------------------------------
+   断点（移动优先：默认值面向 XS，用这些 mixin 逐级增强）
+   显式写成五个 mixin 而不是用变量间接引用，换取「一定不会错」。
+   ------------------------------------------------------------ */
+.bp-sm(@rules) {
+  @media (min-width: @bp-sm) {
+    @rules();
+  }
+}
+.bp-md(@rules) {
+  @media (min-width: @bp-md) {
+    @rules();
+  }
+}
+.bp-lg(@rules) {
+  @media (min-width: @bp-lg) {
+    @rules();
+  }
+}
+.bp-xl(@rules) {
+  @media (min-width: @bp-xl) {
+    @rules();
+  }
+}
+
+/* 仅在指定断点生效（读 <html data-bp>，由 useBreakpoint 写入）
+   适合「触控目标放大」这类不需要连续变化的规则。 */
+.only-bp(@key, @rules) {
+  [data-bp='@{key}'] & {
+    @rules();
+  }
+}
+
+/* ------------------------------------------------------------
+   焦点环：设计稿的 button { outline: none } 会让键盘用户失去焦点指示，
+   必须补 :focus-visible（见 docs/设计系统与组件库.md §7.1）。
+   ------------------------------------------------------------ */
+.focus-ring() {
+  &:focus-visible {
+    outline: 2px solid var(--wb-color-primary);
+    outline-offset: 2px;
+  }
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+/* ------------------------------------------------------------
+   文本与布局工具
+   ------------------------------------------------------------ */
+.truncate() {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clamp-lines(@lines: 2) {
+  display: -webkit-box;
+  -webkit-line-clamp: @lines;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.no-scrollbar() {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 隐藏但可被读屏软件识别 */
+.visually-hidden() {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 触控目标下限：移动与平板档的可点元素 ≥ 44×44px */
+.touch-target(@size: @touch-target-min) {
+  min-width: @size;
+  min-height: @size;
+}
+
+/* 卡片内边距：小屏收紧，用间距换空间而不是牺牲字号 */
+.card-padding() {
+  padding: @space-3;
+  .bp-sm({
+    padding: @space-4;
+  });
+  .bp-lg({
+    padding: @space-5;
+  });
+}

@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 运行期数据（数据库 / 附件 / 备份 / 日志）
+data/
+
+# 环境变量（.env.example 需提交）
+.env
+.env.local
+
+# 工具缓存
+.eslintcache
+.stylelintcache
+coverage/
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# 日志
+*.log
+npm-debug.log*

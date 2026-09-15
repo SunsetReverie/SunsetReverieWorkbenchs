@@ -1,0 +1,4413 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>个人工作台 · 移动端布局设计稿</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <style>
+      /* ============================================================
+     移动端设计稿专属样式
+     模拟 iPhone 14 Pro 逻辑分辨率 390 × 844（@1x）
+     ============================================================ */
+
+      /* ---------- 画框布局 ---------- */
+      .frames {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 30px 26px;
+        justify-content: center;
+      }
+      .frame {
+        width: 390px;
+        flex: none;
+      }
+      .frame-cap {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin: 0 4px 12px;
+      }
+      .frame-cap b {
+        font-size: 13.5px;
+        font-weight: 800;
+      }
+      .frame-cap span {
+        font-size: 11.5px;
+        color: var(--text-3);
+      }
+      .frame-no {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 7px;
+        flex: none;
+        background: var(--grad);
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 800;
+      }
+
+      /* ---------- 手机外壳 ---------- */
+      .phone {
+        width: 390px;
+        height: 844px;
+        border-radius: 46px;
+        padding: 9px;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.34));
+        border: 1px solid var(--glass-brd);
+        box-shadow: var(--panel-shadow);
+        position: relative;
+      }
+      [data-theme='dark'] .phone {
+        background: linear-gradient(160deg, rgba(48, 53, 88, 0.72), rgba(31, 35, 60, 0.4));
+      }
+      .phone::after {
+        /* 灵动岛 */
+        content: '';
+        position: absolute;
+        z-index: 30;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 104px;
+        height: 28px;
+        border-radius: 99px;
+        background: #10121c;
+      }
+
+      /* ---------- 屏幕内容 ---------- */
+      .m-screen {
+        width: 100%;
+        height: 100%;
+        border-radius: 38px;
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        /* 移动端玻璃降级：默认轻玻璃（见规范区说明） */
+        --blur: 14px;
+        background: linear-gradient(160deg, #eef1ff 0%, #fdf3f9 46%, #e8fbff 100%);
+      }
+      [data-theme='dark'] .m-screen {
+        background: linear-gradient(160deg, #0d1024 0%, #141833 50%, #0d1a2b 100%);
+      }
+      .m-bg {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+      }
+      .m-bg i {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(52px);
+        opacity: 0.5;
+      }
+      .m-bg i:nth-child(1) {
+        width: 300px;
+        height: 300px;
+        left: -100px;
+        top: -90px;
+        background: radial-gradient(circle at 32% 32%, #93a5ff, #5b6cff 60%, transparent 74%);
+      }
+      .m-bg i:nth-child(2) {
+        width: 260px;
+        height: 260px;
+        right: -90px;
+        top: 60px;
+        background: radial-gradient(circle at 30% 30%, #f0a7ff, #c26bff 58%, transparent 74%);
+      }
+      .m-bg i:nth-child(3) {
+        width: 280px;
+        height: 280px;
+        left: 10%;
+        bottom: -120px;
+        background: radial-gradient(circle at 30% 30%, #7ef0e0, #2dd4bf 58%, transparent 74%);
+      }
+      [data-theme='dark'] .m-bg i {
+        opacity: 0.26;
+      }
+
+      /* 内容层需要盖在背景之上 */
+      .m-status,
+      .m-topbar,
+      .m-body,
+      .m-tabbar,
+      .m-fab,
+      .m-dock {
+        position: relative;
+        z-index: 10;
+      }
+
+      /* 状态栏 */
+      .m-status {
+        height: 54px;
+        flex: none;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        padding: 0 30px 4px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.2px;
+      }
+      .m-status .ico {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        opacity: 0.85;
+      }
+
+      /* 顶栏 */
+      .m-topbar {
+        flex: none;
+        height: 52px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px;
+      }
+      .m-title {
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: 0.2px;
+      }
+      .m-topbar .spacer {
+        margin-left: auto;
+      }
+      .m-ibtn {
+        width: 38px;
+        height: 38px;
+        border-radius: 13px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo));
+        border: 1px solid var(--glass-brd-soft);
+        color: var(--text-2);
+        position: relative;
+      }
+      .m-dot-badge {
+        position: absolute;
+        top: 8px;
+        right: 9px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #f4567a, #ec4899);
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+      }
+
+      /* 滚动内容区 */
+      .m-body {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        padding: 4px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .m-body.flush {
+        padding-left: 0;
+        padding-right: 0;
+      }
+
+      /* 移动端卡片：更紧凑的内边距 */
+      .m-card {
+        padding: 15px 16px;
+        border-radius: var(--r-md);
+      }
+      .m-card-t {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13.5px;
+        font-weight: 700;
+        margin-bottom: 11px;
+      }
+      .m-card-t span {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-3);
+      }
+
+      /* 列表条目 */
+      .m-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        padding: 10px 0;
+      }
+      .m-row + .m-row {
+        border-top: 1px solid var(--glass-brd-soft);
+      }
+      .m-row-t {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.45;
+      }
+      .m-row-m {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--text-3);
+      }
+
+      /* 横向滚动筛选条 */
+      .m-scroll-x {
+        display: flex;
+        gap: 8px;
+        overflow: hidden;
+        padding: 2px 16px 2px;
+        flex: none;
+      }
+      .m-scroll-x .pill {
+        flex: none;
+      }
+
+      /* 底部 Tab Bar */
+      .m-tabbar {
+        flex: none;
+        height: 74px;
+        display: flex;
+        align-items: flex-start;
+        padding: 9px 6px 0;
+        background: linear-gradient(180deg, var(--glass-hi), var(--glass-lo));
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border-top: 1px solid var(--glass-brd);
+      }
+      .m-tab {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        color: var(--text-3);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+      .m-tab.active {
+        color: var(--accent);
+      }
+      .m-tab.active svg {
+        filter: drop-shadow(0 3px 7px var(--glow));
+      }
+
+      /* 悬浮新建按钮 */
+      .m-fab {
+        position: absolute;
+        z-index: 20;
+        right: 18px;
+        bottom: 92px;
+        width: 54px;
+        height: 54px;
+        border-radius: 19px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        background: var(--grad);
+        box-shadow:
+          var(--shadow-btn),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+
+      /* 底部常驻条（番茄钟胶囊的移动端形态） */
+      .m-dock {
+        position: absolute;
+        z-index: 20;
+        left: 16px;
+        right: 16px;
+        bottom: 86px;
+        height: 50px;
+        padding: 0 16px;
+        border-radius: var(--r-md);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12.5px;
+        font-weight: 700;
+      }
+      .m-dock .dot-run {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex: none;
+        background: linear-gradient(135deg, #ff7a6b, #f4567a);
+        box-shadow: 0 0 9px rgba(244, 86, 122, 0.65);
+      }
+      .m-dock .pomo-t {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ---------- 抽屉导航 ---------- */
+      .m-mask {
+        position: absolute;
+        inset: 0;
+        z-index: 40;
+        background: rgba(20, 24, 46, 0.34);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+      }
+      .m-drawer {
+        position: absolute;
+        z-index: 50;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 286px;
+        padding: 16px 14px;
+        border-radius: 0 var(--r-lg) var(--r-lg) 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        background: linear-gradient(135deg, var(--glass-hi-strong), var(--glass-lo-strong));
+        backdrop-filter: blur(26px) saturate(170%);
+        -webkit-backdrop-filter: blur(26px) saturate(170%);
+        border-right: 1px solid var(--glass-brd);
+        box-shadow: 0 12px 40px rgba(24, 26, 60, 0.3);
+      }
+      .m-drawer-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px 16px;
+      }
+      .m-drawer-brand .lg {
+        width: 38px;
+        height: 38px;
+        border-radius: 13px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        background: var(--grad);
+        box-shadow:
+          0 8px 20px rgba(139, 92, 246, 0.42),
+          inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+      .m-nav {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 12px 12px;
+        border-radius: 13px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-2);
+      }
+      .m-nav.active {
+        color: #fff;
+        background: var(--grad);
+        box-shadow: 0 8px 20px rgba(91, 108, 255, 0.34);
+      }
+      .m-nav .n-badge {
+        margin-left: auto;
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 99px;
+        background: rgba(122, 130, 160, 0.2);
+        color: var(--text-2);
+      }
+      .m-nav.active .n-badge {
+        background: rgba(255, 255, 255, 0.25);
+        color: #fff;
+      }
+      .m-drawer-foot {
+        margin-top: auto;
+        padding: 12px 8px 4px;
+        border-top: 1px solid var(--glass-brd-soft);
+        font-size: 11px;
+        color: var(--text-3);
+      }
+      .m-sep {
+        font-size: 10.5px;
+        font-weight: 700;
+        color: var(--text-3);
+        letter-spacing: 0.6px;
+        padding: 12px 12px 6px;
+      }
+
+      /* ---------- 规范区 ---------- */
+      .bp-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .bp-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: var(--r-sm);
+        background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo));
+        border: 1px solid var(--glass-brd-soft);
+        font-size: 12.5px;
+      }
+      .bp-row b {
+        font-size: 12.5px;
+        font-weight: 800;
+        color: var(--accent);
+        min-width: 74px;
+      }
+      .bp-row span {
+        color: var(--text-3);
+      }
+
+      .collapse-demo {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+      .cd-box {
+        flex: none;
+      }
+      .cd-label {
+        font-size: 11px;
+        color: var(--text-3);
+        margin-bottom: 8px;
+        font-weight: 600;
+      }
+      .cd-grid {
+        display: grid;
+        gap: 6px;
+        padding: 10px;
+        border-radius: var(--r-sm);
+        background: rgba(122, 130, 160, 0.12);
+      }
+      .cd-grid.desktop {
+        grid-template-columns: repeat(12, 1fr);
+        width: 330px;
+      }
+      .cd-grid.mobile {
+        grid-template-columns: 1fr;
+        width: 118px;
+      }
+      .cd-cell {
+        height: 22px;
+        border-radius: 6px;
+        background: linear-gradient(135deg, var(--glass-hi-strong), var(--glass-lo-strong));
+        border: 1px solid var(--glass-brd-soft);
+      }
+      .cd-grid.desktop .cd-cell.k {
+        background: var(--grad);
+        border-color: transparent;
+        opacity: 0.85;
+      }
+      .cd-arrow {
+        font-size: 20px;
+        color: var(--text-3);
+      }
+
+      @media (max-width: 480px) {
+        .frames {
+          gap: 24px;
+        }
+        .frame,
+        .phone {
+          width: 100%;
+          max-width: 390px;
+        }
+        .phone {
+          height: 760px;
+        }
+      }
+
+      /* 规范区：中文描述不该用等宽字体（style.css 的 .token span 是给代码值用的），卡片也放宽一些 */
+      .spec-section .token-list {
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      }
+      .spec-section .token span {
+        font-family: var(--font);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      /* ---------- 平板画框 ---------- */
+      .tb {
+        flex: none;
+        position: relative;
+        border-radius: 30px;
+        padding: 10px;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.34));
+        border: 1px solid var(--glass-brd);
+        box-shadow: var(--panel-shadow);
+      }
+      [data-theme='dark'] .tb {
+        background: linear-gradient(160deg, rgba(48, 53, 88, 0.72), rgba(31, 35, 60, 0.4));
+      }
+      .tb-screen {
+        width: 100%;
+        height: 100%;
+        border-radius: 22px;
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        --blur: 18px; /* 平板档用「标准玻璃」 */
+        background: linear-gradient(160deg, #eef1ff 0%, #fdf3f9 46%, #e8fbff 100%);
+      }
+      [data-theme='dark'] .tb-screen {
+        background: linear-gradient(160deg, #0d1024 0%, #141833 50%, #0d1a2b 100%);
+      }
+      .tb-md {
+        width: 768px;
+        height: 1024px;
+      }
+      .tb-lg {
+        width: 1024px;
+        height: 768px;
+      }
+
+      /* 平板上的紧凑顶栏 */
+      .tb-topbar {
+        flex: none;
+        height: 58px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 22px;
+        position: relative;
+        z-index: 10;
+      }
+      .tb-title {
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: 0.2px;
+      }
+      .tb-search {
+        height: 38px;
+        padding: 0 14px;
+        border-radius: var(--r-sm);
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+        color: var(--text-3);
+        background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo));
+        border: 1px solid var(--glass-brd-soft);
+      }
+
+      /* 折叠侧栏（MD 档）：56px 图标态 */
+      .tb-rail {
+        width: 56px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 16px 0;
+        position: relative;
+        z-index: 10;
+        background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo));
+        border-right: 1px solid var(--glass-brd);
+      }
+      .tb-rail .rail-logo {
+        width: 34px;
+        height: 34px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        background: var(--grad);
+        box-shadow:
+          0 7px 18px rgba(139, 92, 246, 0.4),
+          inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        margin-bottom: 12px;
+      }
+      .tb-rail .rail-item {
+        width: 38px;
+        height: 38px;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        color: var(--text-3);
+      }
+      .tb-rail .rail-item.active {
+        color: #fff;
+        background: var(--grad);
+        box-shadow: 0 7px 18px rgba(91, 108, 255, 0.32);
+      }
+
+      /* 平板内容区 */
+      .tb-body {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        padding: 4px 22px 20px;
+        position: relative;
+        z-index: 10;
+      }
+
+      /* 迷你柱状图 —— app.html 的同名样式定义在它自己的页内 <style> 里，
+     本页的要复用它必须自行声明，否则柱状图会完全不显示（只有标签意外排成一行） */
+      .bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 7px;
+        height: 74px;
+      }
+      .bar {
+        flex: 1;
+        border-radius: 7px;
+        background: linear-gradient(180deg, var(--accent-2), var(--accent));
+        opacity: 0.45;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      }
+      .bar:hover {
+        opacity: 0.8;
+      }
+      .bar.hot {
+        opacity: 1;
+        box-shadow:
+          0 4px 12px var(--glow),
+          inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+      .bar-labels {
+        display: flex;
+        gap: 7px;
+        margin-top: 6px;
+      }
+      .bar-labels span {
+        flex: 1;
+        text-align: center;
+        font-size: 10px;
+        color: var(--text-3);
+      }
+
+      /* 简易表格（演示 LG 档切回表格形态） */
+      .tb-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      .tb-table th {
+        text-align: left;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--text-3);
+        padding: 0 12px 11px;
+        border-bottom: 1px solid var(--glass-brd-soft);
+      }
+      .tb-table td {
+        padding: 12px;
+        border-bottom: 1px solid var(--glass-brd-soft);
+      }
+      .tb-table tr:last-child td {
+        border-bottom: 0;
+      }
+      .tb-table tbody tr:hover {
+        background: rgba(255, 255, 255, 0.3);
+      }
+      [data-theme='dark'] .tb-table tbody tr:hover {
+        background: rgba(255, 255, 255, 0.05);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bg" aria-hidden="true">
+      <div class="blob b1"></div>
+      <div class="blob b2"></div>
+      <div class="blob b3"></div>
+      <div class="blob b4"></div>
+    </div>
+
+    <!-- 顶部工具 -->
+    <div class="spec-topbar">
+      <div class="palette-wrap">
+        <button class="icon-btn" id="paletteBtn" title="配色方案">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 1.4-3.4c-.9-.9-.3-2.6 1.1-2.6H18a4 4 0 0 0 4-4c0-4.4-4.5-8-10-8Z"
+            />
+            <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+            <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+            <circle cx="15" cy="7.5" r="1" fill="currentColor" stroke="none" />
+            <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <div class="palette-pop glass" id="palettePop"></div>
+      </div>
+      <button class="icon-btn" id="themeToggle" title="切换主题">
+        <svg
+          id="iconSun"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <circle cx="12" cy="12" r="4.5" />
+          <path
+            d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"
+          />
+        </svg>
+        <svg
+          id="iconMoon"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          style="display: none"
+        >
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+        </svg>
+      </button>
+      <a class="icon-btn" href="app.html" title="桌面版设计稿">
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="4" width="18" height="13" rx="2.5" />
+          <path d="M8 20.5h8" />
+        </svg>
+      </a>
+    </div>
+
+    <div class="spec-wrap">
+      <!-- Hero -->
+      <section class="spec-hero glass">
+        <h1>响应式布局 · <span class="grad-text">Responsive</span></h1>
+        <p>
+          手机 + 平板适配稿 —— 五档断点（XS / SM / MD / LG / XL）· 抽屉导航 · 栅格塌陷 · 表格卡片化
+          · 触控 44px
+        </p>
+        <p style="font-size: 12.5px; color: var(--text-3); margin-top: 6px">
+          手机画框 390 × 844 ｜ 平板画框 768 × 1024（MD）、1024 × 768（LG）
+        </p>
+        <p style="font-size: 12.5px; color: var(--text-3); margin-top: 8px; line-height: 1.7">
+          本文件是<b>设计参考</b>，不是第二套实现 —— 移动端与桌面端共用同一套 Vue 代码、路由与接口
+        </p>
+        <div class="hero-links">
+          <a class="btn btn-primary" href="app.html">打开桌面版设计稿 →</a>
+          <a class="btn btn-glass" href="index.html">设计规范</a>
+        </div>
+      </section>
+
+      <!-- 01 断点与策略 -->
+      <section class="spec-section glass">
+        <div class="spec-h">
+          <span class="no">01</span>
+          <h2>断点与适配策略</h2>
+          <span class="hint">移动优先 · min-width 向上叠加</span>
+        </div>
+        <div class="bp-list">
+          <div class="bp-row">
+            <b>&lt; 640px · XS</b
+            ><span
+              >小屏手机 —— 单列布局，<b>宫格降为 3 列</b>，底部 Tab Bar，筛选条横向滚动（基准 360 /
+              375）</span
+            >
+          </div>
+          <div class="bp-row">
+            <b>≥ 640px · SM</b><span>手机 —— 单列布局，宫格 4 列，Tab Bar 保留（基准 390）</span>
+          </div>
+          <div class="bp-row">
+            <b>≥ 768px · MD</b
+            ><span
+              >平板竖屏 —— 侧栏<b>折叠为图标态 56px</b>，6 栅格，卡片列表 3 列，Tab Bar 隐藏</span
+            >
+          </div>
+          <div class="bp-row">
+            <b>≥ 1024px · LG</b
+            ><span
+              >平板横屏 / 小笔记本 —— 侧栏 236px，12 栅格，待办可用表格（见
+              <a href="app.html" style="color: var(--accent); font-weight: 700">桌面稿</a>）</span
+            >
+          </div>
+          <div class="bp-row">
+            <b>≥ 1280px · XL</b
+            ><span
+              >标准桌面 —— 设计稿原值（见
+              <a href="app.html" style="color: var(--accent); font-weight: 700">桌面稿</a>）</span
+            >
+          </div>
+        </div>
+        <p style="font-size: 12px; color: var(--text-3); line-height: 1.75; margin-top: 14px">
+          <b>说明</b>：本页画框针对 XS / SM 两档（手机）。<b>MD / LG 两档（平板）暂无独立画框</b>，
+          布局依据来自 <code style="font-size: 11.5px">PLAN.md</code> §2.7.1 的五档矩阵 —— 折叠侧栏
+          + 6 栅格 + 卡片列表 3 列。 实现时若遇歧义，先补一张平板画框再动手。
+        </p>
+        <hr class="divider" />
+        <div class="spec-h" style="margin-bottom: 14px">
+          <span class="no">01+</span>
+          <h2>栅格塌陷规则</h2>
+          <span class="hint">12 列 → 1 列</span>
+        </div>
+        <div class="collapse-demo">
+          <div class="cd-box">
+            <div class="cd-label">桌面 · 12 栅格</div>
+            <div class="cd-grid desktop">
+              <div class="cd-cell k" style="grid-column: span 12"></div>
+              <div class="cd-cell k" style="grid-column: span 9"></div>
+              <div class="cd-cell" style="grid-column: span 3"></div>
+              <div class="cd-cell k" style="grid-column: span 4"></div>
+              <div class="cd-cell" style="grid-column: span 4"></div>
+              <div class="cd-cell" style="grid-column: span 4"></div>
+            </div>
+          </div>
+          <div class="cd-arrow">→</div>
+          <div class="cd-box">
+            <div class="cd-label">移动 · 单列</div>
+            <div class="cd-grid mobile">
+              <div class="cd-cell k"></div>
+              <div class="cd-cell k"></div>
+              <div class="cd-cell"></div>
+              <div class="cd-cell k"></div>
+              <div class="cd-cell"></div>
+              <div class="cd-cell"></div>
+            </div>
+          </div>
+        </div>
+        <hr class="divider" />
+        <div class="spec-h" style="margin-bottom: 12px">
+          <span class="no">01++</span>
+          <h2>关键约束</h2>
+        </div>
+        <div class="token-list">
+          <div class="token">
+            <b>触控目标 ≥ 44px</b
+            ><span
+              >导航项、开关、复选、筛选 pill 的可点区域。<b>平板同样是触控</b>，MD/LG
+              档不得直接套用桌面的 32~38px 尺寸</span
+            >
+          </div>
+          <div class="token">
+            <b>折叠导航（平板）</b
+            ><span
+              >MD 档侧栏折叠为图标态 56px —— 这是组件库原生能力（collapsed +
+              collapsedWidth），不需要自己实现</span
+            >
+          </div>
+          <div class="token">
+            <b>玻璃默认降级</b
+            ><span>XS/SM 档默认「轻玻璃 blur(14px)」，可在设置中调回标准 —— 兼顾性能与续航</span>
+          </div>
+          <div class="token">
+            <b>抽屉 ↔ 路由联动</b><span>点击导航项后抽屉自动关闭，避免遮挡内容</span>
+          </div>
+          <div class="token">
+            <b>表格卡片化</b
+            ><span>待办 / 文件 / 记录在 XS~MD 一律从表格改为卡片列表，不做横向滚动</span>
+          </div>
+          <div class="token">
+            <b>图表 resize</b
+            ><span>用 ResizeObserver 而非只监听 orientationchange —— 桌面缩窗不触发后者</span>
+          </div>
+          <div class="token">
+            <b>安全区</b><span>底部 Tab Bar 需适配 iOS 安全区（env(safe-area-inset-bottom)）</span>
+          </div>
+          <div class="token">
+            <b>断点变化要订阅</b
+            ><span
+              >useBreakpoint() 必须监听 matchMedia 的 change 事件，否则横竖屏切换后 v-if
+              分支不更新</span
+            >
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 画框 -->
+      <section class="spec-section glass">
+        <div class="spec-h">
+          <span class="no">02</span>
+          <h2>手机画框</h2>
+          <span class="hint">XS / SM 两档 · 390 × 844 · 点击顶栏可切换主题与配色</span>
+        </div>
+
+        <div class="frames">
+          <!-- ============ 01 仪表盘 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">1</span><b>仪表盘</b><span>单列卡片 · 常驻番茄钟条</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+
+                <div class="m-topbar">
+                  <button class="m-ibtn" title="打开导航">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h11" />
+                    </svg>
+                  </button>
+                  <div class="m-title">我的工作台</div>
+                  <span class="spacer"></span>
+                  <button class="m-ibtn" title="通知">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 9.5a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5" />
+                      <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
+                    </svg>
+                    <span class="m-dot-badge"></span>
+                  </button>
+                </div>
+
+                <div class="m-body">
+                  <!-- Hero -->
+                  <div class="glass m-card">
+                    <div style="display: flex; align-items: center; gap: 11px">
+                      <div
+                        class="avatar"
+                        style="width: 38px; height: 38px; border-radius: 13px; font-size: 14px"
+                      >
+                        X
+                      </div>
+                      <div style="min-width: 0">
+                        <div style="font-size: 15px; font-weight: 800">早上好，Ximeng ☀️</div>
+                        <div style="font-size: 11.5px; color: var(--text-3); margin-top: 2px">
+                          今天 <b style="color: var(--accent)">3</b> 个待办 ·
+                          <b style="color: var(--accent)">2</b> 个临近截止
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 时钟（月历默认收起） -->
+                  <div class="glass m-card" style="display: flex; align-items: center">
+                    <div>
+                      <div
+                        style="
+                          font-size: 30px;
+                          font-weight: 800;
+                          font-variant-numeric: tabular-nums;
+                          line-height: 1.1;
+                        "
+                      >
+                        09:41
+                      </div>
+                      <div style="font-size: 11.5px; color: var(--text-3); margin-top: 3px">
+                        9月15日 星期一 · 多云 24°
+                      </div>
+                    </div>
+                    <button
+                      class="btn btn-glass"
+                      style="margin-left: auto; height: 36px; padding: 0 14px; font-size: 12.5px"
+                    >
+                      月历
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m6 9.5 6 6 6-6" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <!-- 快捷入口 -->
+                  <div class="glass m-card">
+                    <div class="m-card-t">快捷入口 <span>全部 →</span></div>
+                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px">
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 7px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="background: linear-gradient(135deg, #7b8cff, #5b6cff)"
+                        >
+                          <svg
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                            <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                          >待办</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 7px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="background: linear-gradient(135deg, #22d3ee, #0ea5e9)"
+                        >
+                          <svg
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                            <path d="M15 3.5V7h4" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                          >笔记</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 7px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="background: linear-gradient(135deg, #b473ff, #8b5cf6)"
+                        >
+                          <svg
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                            <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                          >工具</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 7px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="background: linear-gradient(135deg, #fbbf24, #f59e0b)"
+                        >
+                          <svg
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9L4.5 10.8 10.2 9Z"
+                            />
+                          </svg>
+                        </span>
+                        <span style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                          >AI</span
+                        >
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 今日待办 -->
+                  <div class="glass m-card" style="flex: 1; min-height: 0; overflow: hidden">
+                    <div class="m-card-t">今日待办 <span>3 / 5</span></div>
+                    <div class="m-row" style="padding-top: 0">
+                      <span class="check"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">回复合作邮件并确认排期</div>
+                        <div class="m-row-m"><span class="dot high"></span>今天 14:00</div>
+                      </div>
+                    </div>
+                    <div class="m-row">
+                      <span class="check"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">评审待办模块交互稿</div>
+                        <div class="m-row-m">
+                          <span class="dot mid"></span><span class="tag c-blue">设计</span
+                          ><span class="due soon">今天 18:00</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="m-row">
+                      <span class="check checked"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div
+                          class="m-row-t"
+                          style="color: var(--text-3); text-decoration: line-through"
+                        >
+                          整理 Phase 0 技术选型结论
+                        </div>
+                        <div class="m-row-m"><span class="dot low"></span>已完成 · 09:12</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 番茄钟常驻条（移动端形态） -->
+                <div class="glass m-dock">
+                  <span class="dot-run"></span>
+                  <span>专注中 · 番茄钟</span>
+                  <span class="pomo-t">18:24</span>
+                </div>
+
+                <div class="m-tabbar">
+                  <div class="m-tab active">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m3 10.5 9-7 9 7" />
+                      <path d="M5 9.5V20h14V9.5" />
+                    </svg>
+                    仪表盘
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                      <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                    </svg>
+                    待办
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                      <path d="M15 3.5V7h4" />
+                    </svg>
+                    笔记
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                      <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                    </svg>
+                    工具箱
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="8.5" r="3.8" />
+                      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+                    </svg>
+                    我的
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 02 抽屉导航 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">2</span><b>抽屉导航</b><span>侧栏完整搬入 · 遮罩点击关闭</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span><span class="ico" style="opacity: 0.5">—</span>
+                </div>
+                <div class="m-topbar" style="opacity: 0.25">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h11" />
+                    </svg>
+                  </button>
+                  <div class="m-title">我的工作台</div>
+                </div>
+                <div class="m-body" style="opacity: 0.25">
+                  <div class="glass m-card" style="height: 76px"></div>
+                  <div class="glass m-card" style="height: 96px"></div>
+                  <div class="glass m-card" style="flex: 1"></div>
+                </div>
+
+                <!-- 遮罩 + 抽屉 -->
+                <div class="m-mask"></div>
+                <aside class="m-drawer">
+                  <div class="m-drawer-brand">
+                    <span class="lg">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z"
+                        />
+                        <path d="M8 9.5h8M8 13h5" />
+                      </svg>
+                    </span>
+                    <div style="min-width: 0">
+                      <div style="font-size: 14.5px; font-weight: 800">我的工作台</div>
+                      <div style="font-size: 11px; color: var(--text-3)">Liquid Glass · 移动版</div>
+                    </div>
+                  </div>
+
+                  <div class="m-nav active">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m3 10.5 9-7 9 7" />
+                      <path d="M5 9.5V20h14V9.5" />
+                    </svg>
+                    仪表盘
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                      <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                    </svg>
+                    待办事项
+                    <span class="n-badge">3</span>
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                      <path d="M15 3.5V7h4" />
+                    </svg>
+                    笔记文档
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                      <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                    </svg>
+                    工具箱
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9L4.5 10.8 10.2 9Z" />
+                    </svg>
+                    AI 助手
+                    <span class="n-badge">New</span>
+                  </div>
+
+                  <div class="m-sep">更多</div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="8.5" />
+                      <path d="M12 7.5V12l3 2" />
+                    </svg>
+                    番茄钟
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6.5 4h11v16l-5.5-3.6L6.5 20Z" />
+                    </svg>
+                    收藏夹
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"
+                      />
+                    </svg>
+                    文件管理
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M4 19V9M9.3 19V5M14.7 19v-6M20 19v-9" />
+                    </svg>
+                    数据看板
+                  </div>
+                  <div class="m-nav">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="3" />
+                      <path
+                        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+                      />
+                    </svg>
+                    设置
+                  </div>
+
+                  <div class="m-drawer-foot">
+                    <div style="display: flex; align-items: center; gap: 9px">
+                      <div
+                        class="avatar"
+                        style="width: 32px; height: 32px; border-radius: 11px; font-size: 12px"
+                      >
+                        X
+                      </div>
+                      <div style="min-width: 0">
+                        <div style="font-size: 12.5px; font-weight: 700; color: var(--text-2)">
+                          Ximeng
+                        </div>
+                        <div style="font-size: 10.5px">本地模式 · v0.1.0</div>
+                      </div>
+                    </div>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 03 待办 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">3</span><b>待办事项</b><span>表格 → 卡片列表 + FAB</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h11" />
+                    </svg>
+                  </button>
+                  <div class="m-title">待办事项</div>
+                  <span class="spacer"></span>
+                  <button class="m-ibtn">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M4 6h16M7 12h10M10 18h4" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="m-scroll-x" style="padding-top: 6px; padding-bottom: 10px">
+                  <button class="pill active">全部 12</button>
+                  <button class="pill">今天 3</button>
+                  <button class="pill">重要 2</button>
+                  <button class="pill">进行中 7</button>
+                  <button class="pill">已完成 5</button>
+                </div>
+
+                <div class="m-body" style="padding-top: 0; gap: 10px">
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span class="check"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">回复合作邮件并确认排期</div>
+                        <div
+                          style="
+                            font-size: 11.5px;
+                            color: var(--text-3);
+                            line-height: 1.55;
+                            margin-top: 4px;
+                          "
+                        >
+                          确认下周三的评审时间，附上最新排期表
+                        </div>
+                        <div class="m-row-m" style="margin-top: 7px">
+                          <span class="dot high"></span><span>高</span>
+                          <span class="tag c-blue">工作</span>
+                          <span class="due soon">⏰ 今天 14:00</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span class="check"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">评审待办模块交互稿</div>
+                        <div class="m-row-m" style="margin-top: 7px">
+                          <span class="dot mid"></span><span>中</span>
+                          <span class="tag c-pink">设计</span>
+                          <span class="due">9月16日 18:00</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span class="check"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">整理 Phase 0 技术选型结论</div>
+                        <div class="m-row-m" style="margin-top: 7px">
+                          <span class="dot mid"></span><span>中</span>
+                          <span class="tag c-green">技术</span>
+                          <span class="due over">⚠ 已逾期 1 天</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px; opacity: 0.6">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span class="check checked"
+                        ><svg
+                          viewBox="0 0 12 12"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                      ></span>
+                      <div style="min-width: 0; flex: 1">
+                        <div
+                          class="m-row-t"
+                          style="color: var(--text-3); text-decoration: line-through"
+                        >
+                          调研 AI 助手流式方案
+                        </div>
+                        <div class="m-row-m" style="margin-top: 7px">
+                          <span class="dot low"></span>已完成 · 08:20
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <button class="m-fab" title="新建任务">
+                  <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    stroke-linecap="round"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+
+                <div class="m-tabbar">
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m3 10.5 9-7 9 7" />
+                      <path d="M5 9.5V20h14V9.5" />
+                    </svg>
+                    仪表盘
+                  </div>
+                  <div class="m-tab active">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                      <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                    </svg>
+                    待办
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                      <path d="M15 3.5V7h4" />
+                    </svg>
+                    笔记
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                      <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                    </svg>
+                    工具箱
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="8.5" r="3.8" />
+                      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+                    </svg>
+                    我的
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 04 笔记（两级导航） ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">4</span><b>笔记 · 第二级</b
+              ><span>目录树与编辑器分两级，不做左右分栏</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m14 6-6 6 6 6" />
+                    </svg>
+                  </button>
+                  <div class="m-title" style="font-size: 15px">技术 / Vue 3</div>
+                  <span class="spacer"></span>
+                  <button class="m-ibtn">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m20 20-3.2-3.2" />
+                    </svg>
+                  </button>
+                  <button class="m-ibtn">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.4"
+                      stroke-linecap="round"
+                    >
+                      <circle cx="12" cy="5" r="1.6" />
+                      <circle cx="12" cy="12" r="1.6" />
+                      <circle cx="12" cy="19" r="1.6" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="m-body" style="padding-top: 0; gap: 0">
+                  <div
+                    class="glass m-card"
+                    style="flex: 1; min-height: 0; overflow: hidden; padding: 16px 17px"
+                  >
+                    <div style="font-size: 17px; font-weight: 800; line-height: 1.4">
+                      Vue 3 响应式原理笔记
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px">
+                      <span class="tag c-blue">技术</span>
+                      <span class="tag c-green">已完成</span>
+                      <span style="font-size: 11px; color: var(--text-3)"
+                        >昨天 21:04 · 1,284 字</span
+                      >
+                    </div>
+                    <hr class="divider" />
+                    <div style="font-size: 13px; color: var(--text-2); line-height: 1.85">
+                      <div
+                        style="
+                          font-weight: 700;
+                          color: var(--text-1);
+                          font-size: 14px;
+                          margin-bottom: 6px;
+                        "
+                      >
+                        响应式系统的三个角色
+                      </div>
+                      <div style="margin-bottom: 10px">
+                        <code
+                          style="
+                            font-size: 12px;
+                            padding: 1px 6px;
+                            border-radius: 6px;
+                            background: rgba(122, 130, 160, 0.16);
+                          "
+                          >reactive()</code
+                        >
+                        负责把对象包装成 Proxy，拦截读写；
+                        <code
+                          style="
+                            font-size: 12px;
+                            padding: 1px 6px;
+                            border-radius: 6px;
+                            background: rgba(122, 130, 160, 0.16);
+                          "
+                          >effect()</code
+                        >
+                        负责登记副作用，建立依赖关系。
+                      </div>
+                      <div
+                        style="
+                          font-weight: 700;
+                          color: var(--text-1);
+                          font-size: 14px;
+                          margin-bottom: 6px;
+                        "
+                      >
+                        依赖收集的时机
+                      </div>
+                      <div>
+                        只有当副作用函数正在执行时，才会把当前的 effect 记录到
+                        <code
+                          style="
+                            font-size: 12px;
+                            padding: 1px 6px;
+                            border-radius: 6px;
+                            background: rgba(122, 130, 160, 0.16);
+                          "
+                          >track()</code
+                        >
+                        的依赖表里 —— 这也是为什么必须在 effect 内部读取属性才会被追踪。
+                      </div>
+                    </div>
+                    <hr class="divider" />
+                    <div style="display: flex; gap: 8px">
+                      <span class="tag c-orange"># 响应式</span>
+                      <span class="tag c-orange"># Proxy</span>
+                      <span class="tag c-orange"># 依赖收集</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 底部编辑工具条（移动端替代双栏预览切换） -->
+                <div class="m-dock glass" style="bottom: 24px; height: 46px; padding: 0 12px">
+                  <button
+                    class="btn btn-glass"
+                    style="height: 34px; padding: 0 13px; font-size: 12.5px"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    class="btn btn-glass"
+                    style="height: 34px; padding: 0 13px; font-size: 12.5px"
+                  >
+                    预览
+                  </button>
+                  <span style="margin-left: auto; font-size: 11px; color: var(--text-3)"
+                    >已自动保存 · 21:06</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 05 工具箱 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">5</span><b>工具箱</b><span>4 列宫格 · 搜索 + 分类</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                    >
+                      <path d="M4 7h16M4 12h16M4 17h11" />
+                    </svg>
+                  </button>
+                  <div class="m-title">工具箱</div>
+                </div>
+
+                <div class="m-body" style="padding-top: 0; gap: 12px">
+                  <div
+                    class="input"
+                    style="
+                      height: 42px;
+                      display: flex;
+                      align-items: center;
+                      gap: 9px;
+                      padding: 0 14px;
+                    "
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      style="color: var(--text-3)"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m20 20-3.2-3.2" />
+                    </svg>
+                    <span style="font-size: 13px; color: var(--text-3)">搜索工具…</span>
+                  </div>
+
+                  <div class="seg" style="width: 100%">
+                    <button class="active" style="flex: 1">全部</button>
+                    <button style="flex: 1">格式化</button>
+                    <button style="flex: 1">转换</button>
+                    <button style="flex: 1">生成</button>
+                  </div>
+
+                  <div class="glass m-card" style="flex: 1; min-height: 0; overflow: hidden">
+                    <div
+                      style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 8px"
+                    >
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #7b8cff, #5b6cff);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path
+                              d="M8 4h8M8 20h8M6 4v3c0 3 6 4 6 6s-6 3-6 6v1M18 4v3c0 3-6 4-6 6s6 3 6 6v1"
+                            />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >JSON</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #b473ff, #8b5cf6);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M4 7h5M4 12h9M4 17h5" />
+                            <circle cx="17" cy="16" r="3.5" />
+                            <path d="m19.6 18.6 2.4 2.4" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >正则</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #22d3ee, #0ea5e9);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+                            <path d="M8 10h8M8 14h5" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >Base64</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #3ed6a7, #0fb981);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <circle cx="12" cy="12" r="8.5" />
+                            <path d="M12 7.5V12l3 2" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >时间戳</span
+                        >
+                      </div>
+
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #fbbf24, #f59e0b);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <rect x="4" y="8" width="16" height="12" rx="3" />
+                            <path d="M8 8V6.5a4 4 0 0 1 8 0V8" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >UUID</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #ff7ab8, #ec4899);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M5 7V5h14v2" />
+                            <path d="M12 5v14M9 19h6" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >字数</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #2dd4bf, #0d9488);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <circle cx="12" cy="12" r="8" />
+                            <circle cx="12" cy="12" r="3" fill="#fff" stroke="none" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >颜色</span
+                        >
+                      </div>
+                      <div
+                        style="display: flex; flex-direction: column; align-items: center; gap: 8px"
+                      >
+                        <span
+                          class="ico-tile"
+                          style="
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 16px;
+                            background: linear-gradient(135deg, #fb7185, #f4567a);
+                          "
+                        >
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#fff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M4 6h16M4 18h16M8 6l3 12M13 6l3 12" />
+                          </svg>
+                        </span>
+                        <span style="font-size: 11px; font-weight: 600; color: var(--text-2)"
+                          >单位</span
+                        >
+                      </div>
+                    </div>
+                    <hr class="divider" />
+                    <div class="m-card-t">使用最多 <span>本周</span></div>
+                    <div class="m-row" style="padding-top: 0">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 32px;
+                          height: 32px;
+                          border-radius: 11px;
+                          background: linear-gradient(135deg, #7b8cff, #5b6cff);
+                        "
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                        >
+                          <circle cx="12" cy="12" r="8.5" />
+                          <path d="M12 7.5V12l3 2" />
+                        </svg>
+                      </span>
+                      <div style="flex: 1">
+                        <div class="m-row-t" style="font-size: 12.5px">时间戳转换</div>
+                      </div>
+                      <span style="font-size: 11px; color: var(--text-3)">42 次</span>
+                    </div>
+                    <div class="m-row">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 32px;
+                          height: 32px;
+                          border-radius: 11px;
+                          background: linear-gradient(135deg, #7b8cff, #5b6cff);
+                        "
+                      >
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                        >
+                          <path d="M8 4h8M8 20h8" />
+                        </svg>
+                      </span>
+                      <div style="flex: 1">
+                        <div class="m-row-t" style="font-size: 12.5px">JSON 格式化</div>
+                      </div>
+                      <span style="font-size: 11px; color: var(--text-3)">28 次</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="m-tabbar">
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m3 10.5 9-7 9 7" />
+                      <path d="M5 9.5V20h14V9.5" />
+                    </svg>
+                    仪表盘
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                      <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                    </svg>
+                    待办
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                      <path d="M15 3.5V7h4" />
+                    </svg>
+                    笔记
+                  </div>
+                  <div class="m-tab active">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                      <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                    </svg>
+                    工具箱
+                  </div>
+                  <div class="m-tab">
+                    <svg
+                      width="21"
+                      height="21"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="8.5" r="3.8" />
+                      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+                    </svg>
+                    我的
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 06 番茄钟 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">6</span><b>番茄钟</b><span>计时环缩小 · 全宽操作按钮</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m14 6-6 6 6 6" />
+                    </svg>
+                  </button>
+                  <div class="m-title">番茄钟</div>
+                  <span class="spacer"></span>
+                  <button class="m-ibtn">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M4.5 12a7.5 7.5 0 0 1 15 0" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="m-body" style="gap: 0">
+                  <div
+                    class="glass m-card"
+                    style="
+                      flex: 1;
+                      min-height: 0;
+                      display: flex;
+                      flex-direction: column;
+                      align-items: center;
+                      padding: 20px 16px;
+                    "
+                  >
+                    <span class="pomo-phase-tag">专注中</span>
+                    <div style="font-size: 11.5px; color: var(--text-3); margin-top: 9px">
+                      第 1 轮 · 本轮第 3 个番茄
+                    </div>
+
+                    <div class="pomo-ring-wrap" style="width: 208px; margin: 18px 0 4px">
+                      <svg class="pomo-ring" width="208" height="208" viewBox="0 0 264 264">
+                        <defs>
+                          <linearGradient id="mPomoGrad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#5b6cff" />
+                            <stop offset=".5" stop-color="#a855f7" />
+                            <stop offset="1" stop-color="#ec4899" />
+                          </linearGradient>
+                        </defs>
+                        <circle class="pomo-track" cx="132" cy="132" r="118" />
+                        <circle
+                          class="pomo-prog"
+                          cx="132"
+                          cy="132"
+                          r="118"
+                          stroke="url(#mPomoGrad)"
+                          stroke-dasharray="741"
+                          stroke-dashoffset="270"
+                        />
+                      </svg>
+                      <div class="pomo-center">
+                        <div class="pomo-time" style="font-size: 40px">18:24</div>
+                        <div style="font-size: 11.5px; color: var(--text-3)">剩余时间</div>
+                      </div>
+                    </div>
+
+                    <div style="display: flex; gap: 9px; margin: 10px 0 14px">
+                      <i
+                        style="
+                          width: 9px;
+                          height: 9px;
+                          border-radius: 50%;
+                          background: var(--grad);
+                          box-shadow: 0 0 9px var(--glow);
+                        "
+                      ></i>
+                      <i
+                        style="
+                          width: 9px;
+                          height: 9px;
+                          border-radius: 50%;
+                          background: var(--grad);
+                          box-shadow: 0 0 9px var(--glow);
+                        "
+                      ></i>
+                      <i
+                        style="
+                          width: 9px;
+                          height: 9px;
+                          border-radius: 50%;
+                          border: 2px solid var(--accent);
+                          background: transparent;
+                        "
+                      ></i>
+                      <i
+                        style="
+                          width: 9px;
+                          height: 9px;
+                          border-radius: 50%;
+                          border: 2px solid rgba(122, 130, 160, 0.32);
+                        "
+                      ></i>
+                    </div>
+
+                    <div style="font-size: 12px; color: var(--text-3); margin-bottom: 9px">
+                      正在专注
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
+                      <span class="chip">评审待办模块交互稿</span>
+                      <span class="chip">整理技术选型</span>
+                      <span class="chip">不关联任务</span>
+                    </div>
+
+                    <div style="display: flex; gap: 10px; width: 100%; margin-top: auto">
+                      <button class="btn btn-glass" style="flex: 1; height: 46px">跳过</button>
+                      <button class="btn btn-primary" style="flex: 2; height: 46px">暂停</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 07 通知中心 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">7</span><b>通知中心</b
+              ><span>与桌面稿同信息架构，压缩为单列</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m14 6-6 6 6 6" />
+                    </svg>
+                  </button>
+                  <div class="m-title">通知中心</div>
+                  <span class="spacer"></span>
+                  <button
+                    class="btn btn-glass"
+                    style="height: 36px; padding: 0 13px; font-size: 12.5px"
+                  >
+                    全部已读
+                  </button>
+                </div>
+
+                <div class="m-scroll-x" style="padding-top: 6px; padding-bottom: 10px">
+                  <button class="pill active">全部 8</button>
+                  <button class="pill">未读 3</button>
+                  <button class="pill">待办 3</button>
+                  <button class="pill">番茄钟 2</button>
+                  <button class="pill">系统 3</button>
+                </div>
+
+                <div class="m-body" style="padding-top: 0; gap: 10px">
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      color: var(--text-3);
+                      letter-spacing: 0.5px;
+                      margin-left: 2px;
+                    "
+                  >
+                    今天
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 36px;
+                          height: 36px;
+                          border-radius: 12px;
+                          background: linear-gradient(135deg, #7b8cff, #5b6cff);
+                        "
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <circle cx="12" cy="12" r="8.5" />
+                          <path d="M12 7.5V12l3 2" />
+                        </svg>
+                      </span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">「回复合作邮件并确认排期」即将到期</div>
+                        <div style="font-size: 11.5px; color: var(--text-3); margin-top: 4px">
+                          截止 14:00，还剩 36 分钟
+                        </div>
+                        <div class="m-row-m" style="margin-top: 6px">
+                          <span class="tag c-orange">待办</span><span>14:24</span>
+                        </div>
+                      </div>
+                      <span
+                        style="
+                          width: 8px;
+                          height: 8px;
+                          border-radius: 50%;
+                          flex: none;
+                          margin-top: 5px;
+                          background: linear-gradient(135deg, var(--accent-2), var(--accent-3));
+                          box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+                        "
+                      ></span>
+                    </div>
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 36px;
+                          height: 36px;
+                          border-radius: 12px;
+                          background: linear-gradient(135deg, #ff7a6b, #f4567a);
+                        "
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <circle cx="12" cy="12" r="8.5" />
+                          <path d="M12 7.5V12l3 2" />
+                        </svg>
+                      </span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">第 3 个番茄完成 🍅</div>
+                        <div style="font-size: 11.5px; color: var(--text-3); margin-top: 4px">
+                          专注 25 分钟 · 已进入短休息
+                        </div>
+                        <div class="m-row-m" style="margin-top: 6px">
+                          <span class="tag c-pink">番茄钟</span><span>14:05</span>
+                        </div>
+                      </div>
+                      <span
+                        style="
+                          width: 8px;
+                          height: 8px;
+                          border-radius: 50%;
+                          flex: none;
+                          margin-top: 5px;
+                          background: linear-gradient(135deg, var(--accent-2), var(--accent-3));
+                          box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+                        "
+                      ></span>
+                    </div>
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 36px;
+                          height: 36px;
+                          border-radius: 12px;
+                          background: linear-gradient(135deg, #fbbf24, #f59e0b);
+                        "
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M12 4.5 21 19.5H3Z" />
+                          <path d="M12 10v3.5" />
+                        </svg>
+                      </span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">任务已逾期：「整理 Phase 0 技术选型结论」</div>
+                        <div style="font-size: 11.5px; color: var(--text-3); margin-top: 4px">
+                          已逾期 1 天
+                        </div>
+                        <div class="m-row-m" style="margin-top: 6px">
+                          <span class="tag c-orange">待办</span><span>09:12</span>
+                        </div>
+                      </div>
+                      <span
+                        style="
+                          width: 8px;
+                          height: 8px;
+                          border-radius: 50%;
+                          flex: none;
+                          margin-top: 5px;
+                          background: linear-gradient(135deg, var(--accent-2), var(--accent-3));
+                          box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+                        "
+                      ></span>
+                    </div>
+                  </div>
+
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      color: var(--text-3);
+                      letter-spacing: 0.5px;
+                      margin: 6px 0 0 2px;
+                    "
+                  >
+                    昨天
+                  </div>
+
+                  <div class="glass m-card" style="padding: 13px 15px; opacity: 0.6">
+                    <div style="display: flex; align-items: flex-start; gap: 11px">
+                      <span
+                        class="ico-tile"
+                        style="
+                          width: 36px;
+                          height: 36px;
+                          border-radius: 12px;
+                          background: linear-gradient(135deg, #3ed6a7, #0fb981);
+                        "
+                      >
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <ellipse cx="12" cy="6" rx="6.5" ry="2.6" />
+                          <path d="M5.5 6v12c0 1.4 2.9 2.6 6.5 2.6s6.5-1.2 6.5-2.6V6" />
+                        </svg>
+                      </span>
+                      <div style="min-width: 0; flex: 1">
+                        <div class="m-row-t">自动备份已完成</div>
+                        <div style="font-size: 11.5px; color: var(--text-3); margin-top: 4px">
+                          workbench-20260915.zip（2.1 MB）
+                        </div>
+                        <div class="m-row-m" style="margin-top: 6px">
+                          <span class="tag c-green">系统</span><span>08:30</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 08 设置 ============ -->
+          <div class="frame">
+            <div class="frame-cap">
+              <span class="frame-no">8</span><b>设置</b><span>左侧分区导航改为分组列表</span>
+            </div>
+            <div class="phone">
+              <div class="m-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div class="m-status">
+                  <span>9:41</span>
+                  <span class="ico">
+                    <svg width="15" height="11" viewBox="0 0 18 12" fill="currentColor">
+                      <rect x="0" y="8" width="3" height="4" rx="1" />
+                      <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+                      <rect x="10" y="3" width="3" height="9" rx="1" />
+                      <rect x="15" y="0" width="3" height="12" rx="1" />
+                    </svg>
+                    <svg width="14" height="11" viewBox="0 0 16 12" fill="currentColor">
+                      <path d="M8 11.2 5.6 8.6A3.4 3.4 0 0 1 10.4 8.6Z" />
+                      <path
+                        d="M8 5.6a6 6 0 0 0-4.2 1.7L1.9 5.4a8.6 8.6 0 0 1 12.2 0l-1.9 1.9A6 6 0 0 0 8 5.6Z"
+                      />
+                    </svg>
+                    <svg width="22" height="11" viewBox="0 0 26 12" fill="none">
+                      <rect
+                        x="0.5"
+                        y="0.5"
+                        width="21"
+                        height="11"
+                        rx="3.2"
+                        stroke="currentColor"
+                        opacity=".5"
+                      />
+                      <rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor" />
+                      <path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".5" />
+                    </svg>
+                  </span>
+                </div>
+                <div class="m-topbar">
+                  <button class="m-ibtn">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="m14 6-6 6 6 6" />
+                    </svg>
+                  </button>
+                  <div class="m-title">设置</div>
+                </div>
+
+                <div class="m-body" style="padding-top: 0; gap: 12px">
+                  <!-- 账户 -->
+                  <div class="glass m-card" style="display: flex; align-items: center; gap: 12px">
+                    <div
+                      class="avatar"
+                      style="width: 46px; height: 46px; border-radius: 16px; font-size: 17px"
+                    >
+                      X
+                    </div>
+                    <div style="min-width: 0">
+                      <div style="font-size: 15px; font-weight: 800">Ximeng</div>
+                      <div style="font-size: 11.5px; color: var(--text-3); margin-top: 2px">
+                        本地模式 · 数据留在本机
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 外观 -->
+                  <div class="glass m-card">
+                    <div class="m-card-t">外观</div>
+                    <div style="font-size: 11.5px; color: var(--text-3); margin-bottom: 7px">
+                      主题模式
+                    </div>
+                    <div class="seg" style="width: 100%">
+                      <button style="flex: 1">浅色</button>
+                      <button class="active" style="flex: 1">跟随系统</button>
+                      <button style="flex: 1">深色</button>
+                    </div>
+                    <div style="font-size: 11.5px; color: var(--text-3); margin: 14px 0 8px">
+                      配色方案
+                    </div>
+                    <div style="display: flex; gap: 9px; flex-wrap: wrap">
+                      <button class="acc-chip active" style="font-size: 11.5px">
+                        <span
+                          class="acc-dot"
+                          style="background: linear-gradient(135deg, #5b6cff, #a855f7, #ec4899)"
+                        ></span
+                        >极光
+                      </button>
+                      <button class="acc-chip" style="font-size: 11.5px">
+                        <span
+                          class="acc-dot"
+                          style="background: linear-gradient(135deg, #f97316, #f43f5e, #d946ef)"
+                        ></span
+                        >晚霞
+                      </button>
+                      <button class="acc-chip" style="font-size: 11.5px">
+                        <span class="acc-dot" style="background: #3b82f6"></span>海洋
+                      </button>
+                      <button class="acc-chip" style="font-size: 11.5px">
+                        <span class="acc-dot" style="background: #64748b"></span>石墨
+                      </button>
+                    </div>
+                    <div style="font-size: 11.5px; color: var(--text-3); margin: 14px 0 8px">
+                      玻璃浓度 · 移动端默认「轻」以降耗电
+                    </div>
+                    <div class="seg" style="width: 100%">
+                      <button style="flex: 1">强</button>
+                      <button style="flex: 1">标准</button>
+                      <button class="active" style="flex: 1">轻</button>
+                      <button style="flex: 1">关闭</button>
+                    </div>
+                  </div>
+
+                  <!-- 通知 -->
+                  <div class="glass m-card">
+                    <div class="m-card-t">通知</div>
+                    <div class="set-row" style="padding-top: 0">
+                      <div><div class="set-label" style="font-size: 13px">待办到期提醒</div></div>
+                      <div class="set-control"><span class="switch on"></span></div>
+                    </div>
+                    <div class="set-row">
+                      <div><div class="set-label" style="font-size: 13px">番茄钟结束提醒</div></div>
+                      <div class="set-control"><span class="switch on"></span></div>
+                    </div>
+                    <div class="set-row">
+                      <div><div class="set-label" style="font-size: 13px">每日专注摘要</div></div>
+                      <div class="set-control"><span class="switch"></span></div>
+                    </div>
+                  </div>
+
+                  <!-- 数据与备份 -->
+                  <div class="glass m-card">
+                    <div class="m-card-t">数据与备份</div>
+                    <div class="m-row" style="padding-top: 0">
+                      <div style="flex: 1">
+                        <div class="m-row-t" style="font-size: 12.5px">立即备份</div>
+                      </div>
+                      <span style="font-size: 11px; color: var(--text-3)">上次 08:30</span>
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--text-3)"
+                        stroke-width="2.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </div>
+                    <div class="m-row">
+                      <div style="flex: 1">
+                        <div class="m-row-t" style="font-size: 12.5px">导出数据（JSON）</div>
+                      </div>
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--text-3)"
+                        stroke-width="2.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </div>
+                    <div class="m-row">
+                      <div style="flex: 1">
+                        <div class="m-row-t" style="font-size: 12.5px; color: var(--danger)">
+                          清空全部数据
+                        </div>
+                        <div style="font-size: 11px; color: var(--text-3); margin-top: 3px">
+                          危险操作 · 需二次确认
+                        </div>
+                      </div>
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--text-3)"
+                        stroke-width="2.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <!-- 关于 -->
+                  <div class="glass m-card" style="opacity: 0.9">
+                    <div class="m-card-t" style="margin-bottom: 4px">关于</div>
+                    <div style="font-size: 11.5px; color: var(--text-3); line-height: 1.7">
+                      夕梦工作台 v0.1.0 · Liquid Glass<br />
+                      Vue 3 + 自研组件库 · 单用户本地模式
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 平板画框 -->
+      <section class="spec-section glass">
+        <div class="spec-h">
+          <span class="no">03</span>
+          <h2>平板布局</h2>
+          <span class="hint">MD 折叠侧栏 + 6 栅格 · LG 完整侧栏 + 表格</span>
+        </div>
+
+        <div class="frames" style="flex-direction: column; align-items: center">
+          <!-- ============ 09 平板竖屏 MD ============ -->
+          <div class="frame" style="width: auto">
+            <div class="frame-cap">
+              <span class="frame-no">9</span><b>平板竖屏 · MD</b>
+              <span
+                >768 × 1024 —— 侧栏折叠为 56px 图标态 · 内容 2 列 · 无底部 Tab Bar · 触控目标仍
+                ≥44px</span
+              >
+            </div>
+            <div class="tb tb-md">
+              <div class="tb-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div style="display: flex; flex: 1; min-height: 0">
+                  <!-- 折叠侧栏（56px） -->
+                  <aside class="tb-rail">
+                    <span class="rail-logo">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z"
+                        />
+                        <path d="M8 9.5h8M8 13h5" />
+                      </svg>
+                    </span>
+                    <span class="rail-item active" title="仪表盘">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m3 10.5 9-7 9 7" />
+                        <path d="M5 9.5V20h14V9.5" />
+                      </svg>
+                    </span>
+                    <span class="rail-item" title="待办事项">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                        <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                      </svg>
+                    </span>
+                    <span class="rail-item" title="笔记文档">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                        <path d="M15 3.5V7h4" />
+                      </svg>
+                    </span>
+                    <span class="rail-item" title="工具箱">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                        <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                      </svg>
+                    </span>
+                    <span class="rail-item" title="AI 助手">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9L4.5 10.8 10.2 9Z"
+                        />
+                      </svg>
+                    </span>
+                    <span style="flex: 1"></span>
+                    <span class="rail-item" title="设置">
+                      <svg
+                        width="19"
+                        height="19"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="3" />
+                        <path
+                          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82 2 2 0 1 1-2.83 2.83 1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51 2 2 0 0 1-4 0 1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33 2 2 0 1 1-2.83-2.83A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1 2 2 0 0 1 0-4 1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82 2 2 0 1 1 2.83-2.83A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51 2 2 0 0 1 4 0 1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33 2 2 0 1 1 2.83 2.83 1.65 1.65 0 0 0-.33 1.82 1.65 1.65 0 0 0 1.51 1 2 2 0 0 1 0 4 1.65 1.65 0 0 0-1.51 1Z"
+                        />
+                      </svg>
+                    </span>
+                  </aside>
+
+                  <!-- 内容 -->
+                  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                    <div class="tb-topbar">
+                      <div class="tb-title">仪表盘</div>
+                      <div class="tb-search" style="margin-left: auto; width: 238px">
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                        >
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="m20 20-3.2-3.2" />
+                        </svg>
+                        搜索笔记、待办、收藏…
+                      </div>
+                      <span class="m-ibtn" title="配色">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path
+                            d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 1.4-3.4c-.9-.9-.3-2.6 1.1-2.6H18a4 4 0 0 0 4-4c0-4.4-4.5-8-10-8Z"
+                          />
+                          <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="15" cy="7.5" r="1" fill="currentColor" stroke="none" />
+                          <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                      </span>
+                      <span class="m-ibtn" title="主题">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                        >
+                          <circle cx="12" cy="12" r="4.5" />
+                          <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5" />
+                        </svg>
+                      </span>
+                      <span class="m-ibtn" title="通知" style="position: relative">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M6 9.5a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5" />
+                          <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
+                        </svg>
+                        <span class="m-dot-badge"></span>
+                      </span>
+                      <div class="avatar">X</div>
+                    </div>
+
+                    <div class="tb-body">
+                      <div
+                        style="
+                          display: grid;
+                          grid-template-columns: 1fr 1fr;
+                          gap: 14px;
+                          align-content: start;
+                        "
+                      >
+                        <!-- 左列 -->
+                        <div style="display: flex; flex-direction: column; gap: 14px">
+                          <div class="glass m-card">
+                            <div style="display: flex; align-items: center; gap: 11px">
+                              <div
+                                class="avatar"
+                                style="
+                                  width: 40px;
+                                  height: 40px;
+                                  border-radius: 14px;
+                                  font-size: 15px;
+                                "
+                              >
+                                X
+                              </div>
+                              <div style="min-width: 0">
+                                <div style="font-size: 15.5px; font-weight: 800">
+                                  早上好，Ximeng ☀️
+                                </div>
+                                <div
+                                  style="font-size: 11.5px; color: var(--text-3); margin-top: 2px"
+                                >
+                                  今天 <b style="color: var(--accent)">3</b> 个待办 ·
+                                  <b style="color: var(--accent)">2</b> 个临近截止
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="glass m-card" style="display: flex; align-items: center">
+                            <div>
+                              <div
+                                style="
+                                  font-size: 32px;
+                                  font-weight: 800;
+                                  font-variant-numeric: tabular-nums;
+                                  line-height: 1.1;
+                                "
+                              >
+                                09:41
+                              </div>
+                              <div style="font-size: 11.5px; color: var(--text-3); margin-top: 3px">
+                                9月15日 星期一 · 多云 24°
+                              </div>
+                            </div>
+                            <button
+                              class="btn btn-glass"
+                              style="
+                                margin-left: auto;
+                                height: 36px;
+                                padding: 0 14px;
+                                font-size: 12.5px;
+                              "
+                            >
+                              月历 ▾
+                            </button>
+                          </div>
+
+                          <div class="glass m-card">
+                            <div class="m-card-t">快捷入口 <span>全部 →</span></div>
+                            <div
+                              style="
+                                display: grid;
+                                grid-template-columns: repeat(4, 1fr);
+                                gap: 10px;
+                              "
+                            >
+                              <div
+                                style="
+                                  display: flex;
+                                  flex-direction: column;
+                                  align-items: center;
+                                  gap: 7px;
+                                "
+                              >
+                                <span
+                                  class="ico-tile"
+                                  style="background: linear-gradient(135deg, #7b8cff, #5b6cff)"
+                                >
+                                  <svg
+                                    width="17"
+                                    height="17"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#fff"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  >
+                                    <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                                    <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                                  </svg>
+                                </span>
+                                <span
+                                  style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                                  >待办</span
+                                >
+                              </div>
+                              <div
+                                style="
+                                  display: flex;
+                                  flex-direction: column;
+                                  align-items: center;
+                                  gap: 7px;
+                                "
+                              >
+                                <span
+                                  class="ico-tile"
+                                  style="background: linear-gradient(135deg, #22d3ee, #0ea5e9)"
+                                >
+                                  <svg
+                                    width="17"
+                                    height="17"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#fff"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  >
+                                    <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                                    <path d="M15 3.5V7h4" />
+                                  </svg>
+                                </span>
+                                <span
+                                  style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                                  >笔记</span
+                                >
+                              </div>
+                              <div
+                                style="
+                                  display: flex;
+                                  flex-direction: column;
+                                  align-items: center;
+                                  gap: 7px;
+                                "
+                              >
+                                <span
+                                  class="ico-tile"
+                                  style="background: linear-gradient(135deg, #b473ff, #8b5cf6)"
+                                >
+                                  <svg
+                                    width="17"
+                                    height="17"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#fff"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  >
+                                    <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                                    <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                                  </svg>
+                                </span>
+                                <span
+                                  style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                                  >工具</span
+                                >
+                              </div>
+                              <div
+                                style="
+                                  display: flex;
+                                  flex-direction: column;
+                                  align-items: center;
+                                  gap: 7px;
+                                "
+                              >
+                                <span
+                                  class="ico-tile"
+                                  style="background: linear-gradient(135deg, #fbbf24, #f59e0b)"
+                                >
+                                  <svg
+                                    width="17"
+                                    height="17"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#fff"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  >
+                                    <path d="M4 19V9M9.3 19V5M14.7 19v-6M20 19v-9" />
+                                  </svg>
+                                </span>
+                                <span
+                                  style="font-size: 10.5px; color: var(--text-2); font-weight: 600"
+                                  >看板</span
+                                >
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="glass m-card">
+                            <div class="m-card-t">最近笔记 <span>全部 →</span></div>
+                            <div class="m-row" style="padding-top: 0">
+                              <span
+                                class="ico-tile"
+                                style="
+                                  width: 32px;
+                                  height: 32px;
+                                  border-radius: 11px;
+                                  background: linear-gradient(135deg, #22d3ee, #0ea5e9);
+                                "
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                                  <path d="M15 3.5V7h4" />
+                                </svg>
+                              </span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t" style="font-size: 12.5px">
+                                  Vue 3 响应式原理笔记
+                                </div>
+                                <div class="m-row-m">
+                                  <span class="tag c-blue">技术</span><span>昨天 21:04</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="m-row">
+                              <span
+                                class="ico-tile"
+                                style="
+                                  width: 32px;
+                                  height: 32px;
+                                  border-radius: 11px;
+                                  background: linear-gradient(135deg, #3ed6a7, #0fb981);
+                                "
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                                  <path d="M9 12h6.5M9 15.5h4.5" />
+                                </svg>
+                              </span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t" style="font-size: 12.5px">
+                                  自研组件库组件速查
+                                </div>
+                                <div class="m-row-m">
+                                  <span class="tag c-green">前端</span><span>9月13日</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="glass m-card">
+                            <div class="m-card-t">收藏精选 <span>全部 →</span></div>
+                            <div class="m-row" style="padding-top: 0">
+                              <span
+                                class="ico-tile"
+                                style="
+                                  width: 32px;
+                                  height: 32px;
+                                  border-radius: 11px;
+                                  background: linear-gradient(135deg, #b473ff, #8b5cf6);
+                                "
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path
+                                    d="M12 4l2.3 4.9 5.2.7-3.8 3.7 1 5.2L12 16l-4.7 2.5 1-5.2L4.5 9.6l5.2-.7Z"
+                                  />
+                                </svg>
+                              </span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t" style="font-size: 12.5px">
+                                  Vue 3 官方文档 · 响应式基础
+                                </div>
+                                <div class="m-row-m">
+                                  <span class="tag c-blue">技术</span><span>cn.vuejs.org</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="m-row">
+                              <span
+                                class="ico-tile"
+                                style="
+                                  width: 32px;
+                                  height: 32px;
+                                  border-radius: 11px;
+                                  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+                                "
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path
+                                    d="M12 4l2.3 4.9 5.2.7-3.8 3.7 1 5.2L12 16l-4.7 2.5 1-5.2L4.5 9.6l5.2-.7Z"
+                                  />
+                                </svg>
+                              </span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t" style="font-size: 12.5px">
+                                  玻璃拟态设计参考合集
+                                </div>
+                                <div class="m-row-m">
+                                  <span class="tag c-pink">灵感</span><span>dribbble.com</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- 右列 -->
+                        <div style="display: flex; flex-direction: column; gap: 14px">
+                          <div class="glass m-card">
+                            <div class="m-card-t">今日待办 <span>3 / 5</span></div>
+                            <div class="m-row" style="padding-top: 0">
+                              <span class="check"
+                                ><svg
+                                  viewBox="0 0 12 12"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2.4"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                              ></span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t">回复合作邮件并确认排期</div>
+                                <div class="m-row-m"><span class="dot high"></span>今天 14:00</div>
+                              </div>
+                            </div>
+                            <div class="m-row">
+                              <span class="check"
+                                ><svg
+                                  viewBox="0 0 12 12"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2.4"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                              ></span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t">评审待办模块交互稿</div>
+                                <div class="m-row-m">
+                                  <span class="dot mid"></span><span class="tag c-blue">设计</span
+                                  ><span class="due soon">18:00</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="m-row">
+                              <span class="check"
+                                ><svg
+                                  viewBox="0 0 12 12"
+                                  fill="none"
+                                  stroke="#fff"
+                                  stroke-width="2.4"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                              ></span>
+                              <div style="min-width: 0; flex: 1">
+                                <div class="m-row-t">整理 Phase 0 技术选型结论</div>
+                                <div class="m-row-m">
+                                  <span class="dot mid"></span><span class="tag c-green">技术</span
+                                  ><span class="due over">⚠ 逾期 1 天</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="glass m-card">
+                            <div class="m-card-t">本周专注 <span>近 7 天</span></div>
+                            <div class="stat-row">
+                              <span class="stat-num">12.5</span><span class="stat-label">小时</span>
+                            </div>
+                            <div class="bars" style="height: 56px; margin-top: 12px">
+                              <span class="bar" style="height: 42%"></span>
+                              <span class="bar" style="height: 68%"></span>
+                              <span class="bar" style="height: 55%"></span>
+                              <span class="bar" style="height: 88%"></span>
+                              <span class="bar hot" style="height: 100%"></span>
+                              <span class="bar" style="height: 36%"></span>
+                              <span class="bar" style="height: 24%"></span>
+                            </div>
+                            <div class="bar-labels">
+                              <span>一</span><span>二</span><span>三</span><span>四</span
+                              ><span>五</span><span>六</span><span>日</span>
+                            </div>
+                          </div>
+
+                          <div class="glass m-card">
+                            <div class="m-card-t">待办完成率 <span>本周</span></div>
+                            <div style="display: flex; align-items: baseline; gap: 9px">
+                              <span class="stat-num" style="font-size: 26px">68</span>
+                              <span class="stat-label">%</span>
+                              <span class="trend" style="color: var(--success); margin-left: auto">
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2.4"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                >
+                                  <path d="M12 19V6M6 12l6-6 6 6" />
+                                </svg>
+                                8%
+                              </span>
+                            </div>
+                            <div
+                              style="
+                                height: 9px;
+                                border-radius: 99px;
+                                background: rgba(122, 130, 160, 0.18);
+                                overflow: hidden;
+                                margin: 12px 0 9px;
+                              "
+                            >
+                              <div
+                                style="
+                                  width: 68%;
+                                  height: 100%;
+                                  border-radius: 99px;
+                                  background: var(--grad);
+                                "
+                              ></div>
+                            </div>
+                            <div
+                              style="
+                                display: flex;
+                                gap: 14px;
+                                font-size: 11.5px;
+                                color: var(--text-3);
+                              "
+                            >
+                              <span>已完成 <b style="color: var(--text-2)">17</b></span>
+                              <span>未完成 <b style="color: var(--text-2)">8</b></span>
+                              <span>逾期 <b style="color: var(--danger)">1</b></span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 10 平板横屏 LG ============ -->
+          <div class="frame" style="width: auto">
+            <div class="frame-cap">
+              <span class="frame-no">10</span><b>平板横屏 · LG</b>
+              <span
+                >1024 × 768 —— 侧栏恢复完整宽度 · 待办切回表格形态（次要列已隐藏）· 无底部 Tab
+                Bar</span
+              >
+            </div>
+            <div class="tb tb-lg">
+              <div class="tb-screen">
+                <div class="m-bg"><i></i><i></i><i></i></div>
+                <div style="display: flex; flex: 1; min-height: 0">
+                  <!-- 完整侧栏 -->
+                  <aside
+                    style="
+                      width: 236px;
+                      flex: none;
+                      padding: 16px 14px;
+                      display: flex;
+                      flex-direction: column;
+                      gap: 3px;
+                      position: relative;
+                      z-index: 10;
+                      background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo));
+                      border-right: 1px solid var(--glass-brd);
+                    "
+                  >
+                    <div class="m-drawer-brand" style="padding: 4px 8px 14px; gap: 10px">
+                      <span class="lg" style="width: 34px; height: 34px; border-radius: 12px">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path
+                            d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z"
+                          />
+                          <path d="M8 9.5h8M8 13h5" />
+                        </svg>
+                      </span>
+                      <div style="min-width: 0">
+                        <div style="font-size: 13.5px; font-weight: 800">我的工作台</div>
+                        <div style="font-size: 10.5px; color: var(--text-3)">Liquid Glass</div>
+                      </div>
+                    </div>
+
+                    <div class="m-nav" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="m3 10.5 9-7 9 7" />
+                        <path d="M5 9.5V20h14V9.5" />
+                      </svg>
+                      仪表盘
+                    </div>
+                    <div class="m-nav active" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+                        <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+                      </svg>
+                      待办事项
+                      <span class="n-badge">3</span>
+                    </div>
+                    <div class="m-nav" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M6 3.5h9.5L19 7v13.5H6Z" />
+                        <path d="M15 3.5V7h4" />
+                      </svg>
+                      笔记文档
+                    </div>
+                    <div class="m-nav" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <rect x="3.5" y="7.5" width="17" height="12.5" rx="3" />
+                        <path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5" />
+                      </svg>
+                      工具箱
+                    </div>
+                    <div class="m-nav" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9L4.5 10.8 10.2 9Z"
+                        />
+                      </svg>
+                      AI 助手
+                      <span class="n-badge">New</span>
+                    </div>
+                    <div class="m-nav" style="padding: 10px 12px; font-size: 13.5px">
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="3" />
+                        <path
+                          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82 2 2 0 1 1-2.83 2.83 1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51 2 2 0 0 1-4 0 1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33 2 2 0 1 1-2.83-2.83A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1 2 2 0 0 1 0-4 1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82 2 2 0 1 1 2.83-2.83A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51 2 2 0 0 1 4 0 1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33 2 2 0 1 1 2.83 2.83 1.65 1.65 0 0 0-.33 1.82 1.65 1.65 0 0 0 1.51 1 2 2 0 0 1 0 4 1.65 1.65 0 0 0-1.51 1Z"
+                        />
+                      </svg>
+                      设置
+                    </div>
+
+                    <div style="flex: 1"></div>
+                    <div class="m-drawer-foot" style="padding: 12px 4px 2px">
+                      <div style="display: flex; align-items: center; gap: 9px">
+                        <div
+                          class="avatar"
+                          style="width: 32px; height: 32px; border-radius: 11px; font-size: 12px"
+                        >
+                          X
+                        </div>
+                        <div style="min-width: 0">
+                          <div style="font-size: 12.5px; font-weight: 700; color: var(--text-2)">
+                            Ximeng
+                          </div>
+                          <div style="font-size: 10.5px">本地模式 · v0.1.0</div>
+                        </div>
+                      </div>
+                    </div>
+                  </aside>
+
+                  <!-- 内容 -->
+                  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                    <div class="tb-topbar">
+                      <div class="tb-title">待办事项</div>
+                      <div class="tb-search" style="margin-left: auto; width: 216px">
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                        >
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="m20 20-3.2-3.2" />
+                        </svg>
+                        搜索任务…
+                      </div>
+                      <span class="m-ibtn" title="通知" style="position: relative">
+                        <svg
+                          width="17"
+                          height="17"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M6 9.5a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5" />
+                          <path d="M10 19.5a2.2 2.2 0 0 0 4 0" />
+                        </svg>
+                        <span class="m-dot-badge"></span>
+                      </span>
+                      <div class="avatar">X</div>
+                    </div>
+
+                    <div class="tb-body">
+                      <div
+                        style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px"
+                      >
+                        <button class="pill active">全部 12</button>
+                        <button class="pill">今天 3</button>
+                        <button class="pill">重要 2</button>
+                        <button class="pill">进行中 7</button>
+                        <button class="pill">已完成 5</button>
+                        <button
+                          class="btn btn-primary"
+                          style="margin-left: auto; height: 38px; padding: 0 18px; font-size: 13px"
+                        >
+                          新建任务
+                        </button>
+                      </div>
+
+                      <div class="glass card" style="padding: 18px 14px 6px">
+                        <table class="tb-table">
+                          <thead>
+                            <tr>
+                              <th style="width: 40%">任务</th>
+                              <th style="width: 12%">优先级</th>
+                              <th style="width: 20%">标签</th>
+                              <th style="width: 16%">截止</th>
+                              <th style="width: 12%">状态</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td>
+                                <div style="display: flex; align-items: center; gap: 10px">
+                                  <span class="check"
+                                    ><svg
+                                      viewBox="0 0 12 12"
+                                      fill="none"
+                                      stroke="#fff"
+                                      stroke-width="2.4"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    >
+                                      <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                                  ></span>
+                                  <span style="font-weight: 600">回复合作邮件并确认排期</span>
+                                </div>
+                              </td>
+                              <td><span class="dot high"></span> 高</td>
+                              <td><span class="tag c-blue">工作</span></td>
+                              <td><span class="due soon">今天 14:00</span></td>
+                              <td><span class="badge">进行中</span></td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <div style="display: flex; align-items: center; gap: 10px">
+                                  <span class="check"
+                                    ><svg
+                                      viewBox="0 0 12 12"
+                                      fill="none"
+                                      stroke="#fff"
+                                      stroke-width="2.4"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    >
+                                      <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                                  ></span>
+                                  <span style="font-weight: 600">评审待办模块交互稿</span>
+                                </div>
+                              </td>
+                              <td><span class="dot mid"></span> 中</td>
+                              <td>
+                                <span class="tag c-pink">设计</span
+                                ><span class="tag c-blue" style="margin-left: 5px">灵感</span>
+                              </td>
+                              <td><span class="due">9月16日 18:00</span></td>
+                              <td><span class="badge">待开始</span></td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <div style="display: flex; align-items: center; gap: 10px">
+                                  <span class="check"
+                                    ><svg
+                                      viewBox="0 0 12 12"
+                                      fill="none"
+                                      stroke="#fff"
+                                      stroke-width="2.4"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    >
+                                      <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                                  ></span>
+                                  <span style="font-weight: 600">整理 Phase 0 技术选型结论</span>
+                                </div>
+                              </td>
+                              <td><span class="dot mid"></span> 中</td>
+                              <td><span class="tag c-green">技术</span></td>
+                              <td><span class="due over">⚠ 逾期 1 天</span></td>
+                              <td>
+                                <span
+                                  class="badge"
+                                  style="
+                                    color: var(--danger);
+                                    background: rgba(244, 86, 122, 0.12);
+                                    border-color: rgba(244, 86, 122, 0.25);
+                                  "
+                                  >逾期</span
+                                >
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <div style="display: flex; align-items: center; gap: 10px">
+                                  <span class="check checked"
+                                    ><svg
+                                      viewBox="0 0 12 12"
+                                      fill="none"
+                                      stroke="#fff"
+                                      stroke-width="2.4"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                    >
+                                      <path d="M2 6.2 4.8 9 10 3.2" /></svg
+                                  ></span>
+                                  <span
+                                    style="
+                                      font-weight: 600;
+                                      color: var(--text-3);
+                                      text-decoration: line-through;
+                                    "
+                                    >调研 AI 助手流式方案</span
+                                  >
+                                </div>
+                              </td>
+                              <td><span class="dot low"></span> 低</td>
+                              <td><span class="tag c-orange">调研</span></td>
+                              <td><span class="due">9月18日</span></td>
+                              <td><span class="badge">已完成</span></td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <p
+                        style="
+                          font-size: 11.5px;
+                          color: var(--text-3);
+                          margin-top: 12px;
+                          text-align: center;
+                        "
+                      >
+                        LG 档起待办恢复为表格；MD 档及以下仍用卡片列表（见上一节 §02）
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="spec-footer">
+      移动端设计稿 · 数据为示意内容 · 配套桌面稿见 app.html · Liquid Glass Design Language v0.1
+    </footer>
+
+    <script>
+      /* ---------- 主题 ---------- */
+      const root = document.documentElement;
+      const sun = document.getElementById('iconSun'),
+        moon = document.getElementById('iconMoon');
+      function applyTheme(t) {
+        root.setAttribute('data-theme', t);
+        sun.style.display = t === 'dark' ? 'none' : 'block';
+        moon.style.display = t === 'dark' ? 'block' : 'none';
+      }
+      document.getElementById('themeToggle').addEventListener('click', () => {
+        const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(t);
+        try {
+          localStorage.setItem('wb-theme', t);
+        } catch (e) {}
+      });
+      try {
+        applyTheme(
+          new URLSearchParams(location.search).get('theme') ||
+            localStorage.getItem('wb-theme') ||
+            'light',
+        );
+      } catch (e) {}
+
+      /* ---------- 配色方案（与 index.html / app.html 共用同一份数据与存储键） ---------- */
+      const ACCENTS = {
+        aurora: {
+          name: '极光',
+          stops: ['#5b6cff', '#a855f7', '#ec4899'],
+          dot: 'linear-gradient(135deg,#5b6cff,#a855f7,#ec4899)',
+        },
+        sunset: {
+          name: '晚霞',
+          stops: ['#f97316', '#f43f5e', '#d946ef'],
+          dot: 'linear-gradient(135deg,#f97316,#f43f5e,#d946ef)',
+        },
+        mint: {
+          name: '薄荷',
+          stops: ['#06b6d4', '#14b8a6', '#34d399'],
+          dot: 'linear-gradient(135deg,#06b6d4,#14b8a6,#34d399)',
+        },
+        ocean: { name: '海洋', stops: ['#3b82f6', '#3b82f6', '#60a5fa'], dot: '#3b82f6' },
+        rose: { name: '玫红', stops: ['#f43f5e', '#f43f5e', '#fb7185'], dot: '#f43f5e' },
+        emerald: { name: '翡翠', stops: ['#10b981', '#10b981', '#34d399'], dot: '#10b981' },
+        graphite: { name: '石墨', stops: ['#64748b', '#64748b', '#94a3b8'], dot: '#64748b' },
+        indigo: { name: '靛蓝', stops: ['#4f46e5', '#4f46e5', '#818cf8'], dot: '#4f46e5' },
+        amber: { name: '蜜橙', stops: ['#ea580c', '#ea580c', '#fb923c'], dot: '#ea580c' },
+      };
+      function applyAccent(key) {
+        if (!ACCENTS[key]) key = 'aurora';
+        document.documentElement.setAttribute('data-accent', key);
+        const grad = 'linear-gradient(135deg,' + ACCENTS[key].stops.join(',') + ')';
+        document.querySelectorAll('.acc-chip .acc-dot').forEach((d) => {
+          const k = d.closest('.acc-chip').dataset.accentKey;
+          if (k && ACCENTS[k]) d.style.background = ACCENTS[k].dot;
+        });
+        document
+          .querySelectorAll('[data-accent-key]')
+          .forEach((el) => el.classList.toggle('active', el.dataset.accentKey === key));
+        try {
+          localStorage.setItem('wb-accent', key);
+        } catch (e) {}
+      }
+      const palettePop = document.getElementById('palettePop');
+      if (palettePop) {
+        Object.entries(ACCENTS).forEach(([key, acc]) => {
+          const b = document.createElement('button');
+          b.className = 'acc-chip' + ' stacked';
+          b.dataset.accentKey = key;
+          b.innerHTML =
+            '<span class="acc-dot" style="background:' +
+            acc.dot +
+            '"></span>' +
+            acc.name +
+            '<svg class="acc-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+          b.addEventListener('click', () => {
+            applyAccent(key);
+            palettePop.classList.remove('open');
+          });
+          palettePop.appendChild(b);
+        });
+        document.getElementById('paletteBtn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          palettePop.classList.toggle('open');
+        });
+        document.addEventListener('click', () => palettePop.classList.remove('open'));
+      }
+      (function initAccent() {
+        let saved = null;
+        try {
+          saved = localStorage.getItem('wb-accent');
+        } catch (e) {}
+        const q = new URLSearchParams(location.search).get('accent');
+        applyAccent(q || saved || 'aurora');
+      })();
+
+      /* ---------- 分段控件与开关（静态演示：仅切换选中态） ---------- */
+      document.querySelectorAll('.seg').forEach((seg) => {
+        seg.querySelectorAll('button').forEach((b) =>
+          b.addEventListener('click', () => {
+            seg.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+            b.classList.add('active');
+          }),
+        );
+      });
+      document
+        .querySelectorAll('.switch')
+        .forEach((s) => s.addEventListener('click', () => s.classList.toggle('on')));
+      document
+        .querySelectorAll('.check')
+        .forEach((c) => c.addEventListener('click', () => c.classList.toggle('checked')));
+      document.querySelectorAll('.chip').forEach((c) =>
+        c.addEventListener('click', () => {
+          c.parentElement.querySelectorAll('.chip').forEach((x) => x.classList.remove('active'));
+          c.classList.add('active');
+        }),
+      );
+    </script>
+  </body>
+</html>

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 · 个人工作台</title>
+    <link rel="stylesheet" href="css/style.css" />
+  </head>
+  <body>
+    <div class="bg" aria-hidden="true">
+      <div class="blob b1"></div>
+      <div class="blob b2"></div>
+      <div class="blob b3"></div>
+      <div class="blob b4"></div>
+    </div>
+
+    <div class="login-stage">
+      <!-- 漂浮玻璃球装饰 -->
+      <div class="orb o1" aria-hidden="true"></div>
+      <div class="orb o2" aria-hidden="true"></div>
+      <div class="orb o3" aria-hidden="true"></div>
+      <div class="orb o4" aria-hidden="true"></div>
+
+      <!-- 顶部工具：配色 + 主题 -->
+      <div style="position: absolute; top: 24px; right: 24px; display: flex; gap: 10px">
+        <div class="palette-wrap">
+          <button class="icon-btn" id="paletteBtn" title="配色方案">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 1.4-3.4c-.9-.9-.3-2.6 1.1-2.6H18a4 4 0 0 0 4-4c0-4.4-4.5-8-10-8Z"
+              />
+              <circle cx="7.5" cy="11" r="1" fill="currentColor" stroke="none" />
+              <circle cx="10.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+              <circle cx="15" cy="7.5" r="1" fill="currentColor" stroke="none" />
+              <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <div class="palette-pop glass" id="palettePop"></div>
+        </div>
+        <button class="icon-btn" id="themeToggle" title="切换主题">
+          <svg
+            id="iconSun"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <circle cx="12" cy="12" r="4.5" />
+            <path
+              d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"
+            />
+          </svg>
+          <svg
+            id="iconMoon"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            style="display: none"
+          >
+            <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- 登录卡 -->
+      <form class="login-card glass glass-strong" onsubmit="return false;">
+        <div class="login-logo">
+          <svg
+            width="30"
+            height="30"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z"
+            />
+            <path d="M8 9.5h8M8 13h5" />
+            <circle cx="16.2" cy="16" r="1" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <h1 class="login-title">欢迎回来 👋</h1>
+        <p class="login-sub">登录你的个人工作台</p>
+
+        <div class="field">
+          <label class="field-label">密码</label>
+          <input
+            class="input"
+            type="password"
+            placeholder="••••••••"
+            autocomplete="current-password"
+          />
+        </div>
+
+        <div class="login-row">
+          <label class="check-row">
+            <span class="check checked" id="remember">
+              <svg
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="#fff"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M2 6.2 4.8 9 10 3.2" />
+              </svg>
+            </span>
+            记住我（7 天）
+          </label>
+          <a href="#">忘记密码？</a>
+        </div>
+
+        <button class="btn btn-primary btn-lg btn-block" type="submit">
+          进入工作台
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 12h13M13 6l6 6-6 6" />
+          </svg>
+        </button>
+
+        <p class="login-foot">单用户模式 · 数据保存在本机 🔒</p>
+      </form>
+    </div>
+
+    <script>
+      // 主题切换（与规范页一致）
+      const root = document.documentElement;
+      const sun = document.getElementById('iconSun'),
+        moon = document.getElementById('iconMoon');
+      function applyTheme(t) {
+        root.setAttribute('data-theme', t);
+        sun.style.display = t === 'dark' ? 'none' : 'block';
+        moon.style.display = t === 'dark' ? 'block' : 'none';
+      }
+      document.getElementById('themeToggle').addEventListener('click', () => {
+        const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(t);
+        try {
+          localStorage.setItem('wb-theme', t);
+        } catch (e) {}
+      });
+      try {
+        applyTheme(
+          new URLSearchParams(location.search).get('theme') ||
+            localStorage.getItem('wb-theme') ||
+            'light',
+        );
+      } catch (e) {}
+
+      /* ---------- 配色方案 ---------- */
+      const ACCENTS = {
+        aurora: {
+          name: '极光 · 渐变',
+          stops: ['#5b6cff', '#a855f7', '#ec4899'],
+          dot: 'linear-gradient(135deg,#5b6cff,#a855f7,#ec4899)',
+        },
+        sunset: {
+          name: '晚霞 · 渐变',
+          stops: ['#f97316', '#f43f5e', '#d946ef'],
+          dot: 'linear-gradient(135deg,#f97316,#f43f5e,#d946ef)',
+        },
+        mint: {
+          name: '薄荷 · 渐变',
+          stops: ['#06b6d4', '#14b8a6', '#34d399'],
+          dot: 'linear-gradient(135deg,#06b6d4,#14b8a6,#34d399)',
+        },
+        ocean: { name: '海洋 · 纯色', stops: ['#3b82f6', '#3b82f6', '#60a5fa'], dot: '#3b82f6' },
+        rose: { name: '玫红 · 纯色', stops: ['#f43f5e', '#f43f5e', '#fb7185'], dot: '#f43f5e' },
+        forest: { name: '翡翠 · 纯色', stops: ['#10b981', '#10b981', '#34d399'], dot: '#10b981' },
+        graphite: { name: '石墨 · 素底', stops: ['#64748b', '#64748b', '#94a3b8'], dot: '#64748b' },
+        indigo: { name: '靛蓝 · 素底', stops: ['#4f46e5', '#4f46e5', '#818cf8'], dot: '#4f46e5' },
+        amber: { name: '蜜橙 · 素底', stops: ['#ea580c', '#ea580c', '#fb923c'], dot: '#ea580c' },
+      };
+      function applyAccent(key, save) {
+        if (!ACCENTS[key]) key = 'aurora';
+        document.documentElement.setAttribute('data-accent', key);
+        document
+          .querySelectorAll('#gradRing stop')
+          .forEach((s, i) => s.setAttribute('stop-color', ACCENTS[key].stops[i]));
+        document
+          .querySelectorAll('[data-accent-key]')
+          .forEach((el) => el.classList.toggle('active', el.dataset.accentKey === key));
+        if (save !== false) {
+          try {
+            localStorage.setItem('wb-accent', key);
+          } catch (e) {}
+        }
+      }
+      function buildAccentChips(container, stacked) {
+        if (!container) return;
+        Object.entries(ACCENTS).forEach(([key, acc]) => {
+          const b = document.createElement('button');
+          b.className = 'acc-chip' + (stacked ? ' stacked' : '');
+          b.dataset.accentKey = key;
+          b.innerHTML =
+            '<span class="acc-dot" style="background:' +
+            acc.dot +
+            '"></span>' +
+            acc.name +
+            '<svg class="acc-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+          b.addEventListener('click', () => applyAccent(key));
+          container.appendChild(b);
+        });
+      }
+      buildAccentChips(document.getElementById('palettePop'), true);
+      const paletteBtn = document.getElementById('paletteBtn');
+      const palettePop = document.getElementById('palettePop');
+      if (paletteBtn && palettePop) {
+        paletteBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          palettePop.classList.toggle('open');
+        });
+        document.addEventListener('click', (e) => {
+          if (!palettePop.contains(e.target)) palettePop.classList.remove('open');
+        });
+        if (new URLSearchParams(location.search).get('palette') === '1')
+          palettePop.classList.add('open');
+      }
+      (function initAccent() {
+        let saved = null;
+        try {
+          saved = localStorage.getItem('wb-accent');
+        } catch (e) {}
+        const q = new URLSearchParams(location.search).get('accent');
+        applyAccent(q || saved || 'aurora', !q);
+      })();
+
+      // 记住我 复选框演示
+      document.getElementById('remember').addEventListener('click', function () {
+        this.classList.toggle('checked');
+      });
+    </script>
+  </body>
+</html>

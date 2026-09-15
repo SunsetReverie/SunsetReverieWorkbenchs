@@ -1,0 +1,121 @@
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import pluginVue from 'eslint-plugin-vue';
+
+/**
+ * 依赖方向禁令（对应 docs/工程规范与交付.md §1.1）。
+ * 用机器校验而不是靠自觉 —— 靠自觉一定会破。
+ */
+const NO_FRAMEWORK_OR_IO = [
+  { group: ['fastify', 'fastify/*'], message: 'core 不得依赖 HTTP 框架' },
+  {
+    group: ['drizzle-orm', 'drizzle-orm/*', 'node:sqlite', 'node:fs', 'node:fs/*', 'node:path'],
+    message: 'core 不得依赖数据库与文件系统（必须可被前端复用、可单测）',
+  },
+  { group: ['vue', 'vue/*', 'pinia', 'vue-router'], message: 'core 不得依赖前端框架' },
+  {
+    group: ['@workbench/ui', '@workbench/ui/*', '@workbench/platform', '@workbench/server'],
+    message: 'core 不得依赖 ui / platform / server',
+  },
+];
+
+const NO_UI_UPWARD = [
+  {
+    group: ['@workbench/core', '@workbench/core/*', '@workbench/platform', '@workbench/platform/*'],
+    message: 'ui 是通用组件库，不得依赖业务逻辑与平台能力',
+  },
+  {
+    group: ['@workbench/server', '@workbench/server/*', '@workbench/web', '@workbench/web/*'],
+    message: 'ui 不得依赖应用层',
+  },
+];
+
+const NO_CROSS_APP = [
+  {
+    group: ['@workbench/server', '@workbench/server/*'],
+    message: 'apps/web 不得 import 后端代码；共享类型一律走 @workbench/shared',
+  },
+];
+
+export default tseslint.config(
+  {
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/coverage/**',
+      'DesignDrafts/**',
+      'apps/server/drizzle/**',
+      'data/**',
+    ],
+  },
+
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  ...pluginVue.configs['flat/recommended'],
+
+  {
+    files: ['**/*.vue'],
+    languageOptions: {
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: ['.vue'],
+        sourceType: 'module',
+      },
+    },
+  },
+
+  // ---- 依赖方向 ----
+  {
+    files: ['packages/core/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: NO_FRAMEWORK_OR_IO }] },
+  },
+  {
+    files: ['packages/ui/**/*.{ts,vue}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: NO_UI_UPWARD }] },
+  },
+  {
+    files: ['apps/web/**/*.{ts,vue}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: NO_CROSS_APP }] },
+  },
+
+  // ---- 通用规则 ----
+  {
+    rules: {
+      // 基础组件名是 WbXxx，天然多词；这条对业务视图没有意义
+      'vue/multi-word-component-names': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+      ],
+      // 显式 import 比自动引入更利于 strict TS 与依赖追踪
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
+      ],
+    },
+  },
+
+  // ---- TS / Vue 源码：放宽与语言特性冲突的规则 ----
+  {
+    files: ['**/*.{ts,vue}'],
+    rules: {
+      // TS 自己会报未定义标识符；在 .vue 的 <script setup> 里 ESLint 拿不到 DOM 全局类型
+      'no-undef': 'off',
+      // 属性换行、单行元素内容换行等纯排版规则交给 Prettier，
+      // 两套格式化规则同时开启只会互相打架
+      'vue/max-attributes-per-line': 'off',
+      'vue/singleline-html-element-content-newline': 'off',
+      'vue/html-self-closing': 'off',
+      'vue/html-indent': 'off',
+      'vue/attributes-order': 'off',
+      // 我们统一用 withDefaults 提供默认值，该规则识别不到那种写法
+      'vue/require-default-prop': 'off',
+    },
+  },
+
+  // ---- 脚本与配置文件放宽 ----
+  {
+    files: ['scripts/**/*.ts', '*.config.js', '*.config.ts'],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+);

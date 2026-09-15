@@ -1,0 +1,29 @@
+{
+  "name": "@workbench/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@workbench/core": "workspace:*",
+    "@workbench/platform": "workspace:*",
+    "@workbench/shared": "workspace:*",
+    "@workbench/ui": "workspace:*",
+    "axios": "^1.20.0",
+    "pinia": "^4.0.3",
+    "vue": "^3.5.42",
+    "vue-router": "^5.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.9",
+    "less": "^4.9.1",
+    "vite": "^8.3.0",
+    "vue-tsc": "^3.3.11"
+  }
+}

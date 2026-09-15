@@ -1,0 +1,129 @@
+import { computed, ref, watch } from 'vue';
+import { defineStore } from 'pinia';
+import type { AccentKey, GlassLevel, ThemeMode } from '@workbench/shared';
+import {
+  applyAppearance,
+  getSystemDark,
+  persistAppearance,
+  readStoredAppearance,
+  resolveTheme,
+  watchSystemTheme,
+  type ResolvedTheme,
+} from '../theme/apply-theme';
+
+/**
+ * 外观状态（主题 / 配色 / 玻璃浓度）。
+ *
+ * 设计要点：
+ * - 状态变化只做两件事：写 `<html>` 的 data-* 属性、写 localStorage。
+ *   **不做任何组件级重渲染** —— 样式切换完全由 CSS 变量完成，切换成本接近 0。
+ * - 每个必填属性都会被无条件写入，避免「切配色后旧变量残留」。
+ * - 系统主题监听在 store 首次创建时注册一次，生命周期与应用一致
+ *   （store 是单例，不存在泄漏；这也避免了组件反复挂载导致监听器累积）。
+ */
+export const useThemeStore = defineStore('wb-theme', () => {
+  const initial = readStoredAppearance();
+
+  /** 主题模式：light / dark / auto（跟随系统） */
+  const mode = ref<ThemeMode>(initial.theme);
+  /** 配色方案 key */
+  const accent = ref<AccentKey>(initial.accent);
+  /** 全局玻璃浓度 */
+  const glass = ref<GlassLevel>(initial.glass);
+  /** 系统当前是否为暗色（仅 mode === 'auto' 时影响结果） */
+  const systemDark = ref(getSystemDark());
+
+  /** 实际生效的主题（auto 已解析） */
+  const resolved = computed<ResolvedTheme>(() => resolveTheme(mode.value, systemDark.value));
+
+  /** 当前是否为暗色（供需要分支判断的极少数场景使用） */
+  const isDark = computed(() => resolved.value === 'dark');
+
+  /** 当前外观状态快照（供持久化与上报服务端） */
+  const state = computed(() => ({
+    theme: mode.value,
+    accent: accent.value,
+    glass: glass.value,
+  }));
+
+  // 系统主题变化 → 更新 systemDark；resolved 会自动跟着变
+  watchSystemTheme((dark) => {
+    systemDark.value = dark;
+  });
+
+  // 任一项变化 → 写入 DOM（immediate 保证首帧就有正确的属性）
+  watch(
+    [resolved, accent, glass],
+    () => {
+      applyAppearance(state.value, resolved.value);
+    },
+    { immediate: true },
+  );
+
+  // 任一项变化 → 持久化（首次不写，避免无意义的写入）
+  watch([mode, accent, glass], () => persistAppearance(state.value));
+
+  /**
+   * 设置主题模式。
+   * @param next 新的主题模式
+   */
+  function setTheme(next: ThemeMode): void {
+    mode.value = next;
+  }
+
+  /**
+   * 在 light / dark 之间切换。
+   * 当前为 auto 时，切到与系统相反的一档（符合直觉：用户主动点击就是想要相反效果）。
+   */
+  function toggleTheme(): void {
+    mode.value = systemDark.value ? 'light' : 'dark';
+  }
+
+  /**
+   * 设置配色方案。
+   * @param next 配色 key
+   */
+  function setAccent(next: AccentKey): void {
+    accent.value = next;
+  }
+
+  /**
+   * 设置全局玻璃浓度。
+   * @param next 浓度档位（off 为纯色降级）
+   */
+  function setGlass(next: GlassLevel): void {
+    glass.value = next;
+  }
+
+  /**
+   * 用服务端的设置覆盖本地外观（登录后同步）。
+   *
+   * 只在字段确实存在时覆盖，避免服务端返回不完整数据时把本地值清空。
+   *
+   * @param partial 服务端返回的外观设置片段
+   */
+  function hydrateFromServer(partial: {
+    theme?: ThemeMode;
+    accent?: AccentKey;
+    glass?: GlassLevel;
+  }): void {
+    if (partial.theme) mode.value = partial.theme;
+    if (partial.accent) accent.value = partial.accent;
+    if (partial.glass) glass.value = partial.glass;
+  }
+
+  return {
+    mode,
+    accent,
+    glass,
+    systemDark,
+    resolved,
+    isDark,
+    state,
+    setTheme,
+    toggleTheme,
+    setAccent,
+    setGlass,
+    hydrateFromServer,
+  };
+});

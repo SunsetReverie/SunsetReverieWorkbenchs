@@ -1,0 +1,358 @@
+/* ============================================================
+   L2 · 语义令牌（CSS 变量）
+   ------------------------------------------------------------
+   ⚠️ 这里是**唯一允许出现裸色值**的地方（stylelint 白名单）。
+      业务与组件样式一律用 var(--wb-*)。
+
+   三个（准确说是四个）属性驱动全部外观，写在 <html> 上：
+     data-theme  light | dark
+     data-accent aurora | sunset | mint | ocean | rose | forest | graphite | indigo | amber
+     data-glass  light | standard | rich | off
+     data-bp     xs | sm | md | lg | xl（不影响外观，供「只在某档生效」的样式使用）
+
+   命名对照（设计稿 → 本项目）见 docs/设计系统与组件库.md §1.1.1。
+   ============================================================ */
+
+/* ============================================================
+   基础（亮色）
+   ============================================================ */
+:root {
+  --wb-font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
+    'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+
+  /* 文字三级 */
+  --wb-color-text-1: #171c2e;
+  --wb-color-text-2: #4c556b;
+  --wb-color-text-3: #8a92a8;
+
+  /* 品牌强调（默认 = 极光） */
+  --wb-color-primary: #5b6cff;
+  --wb-color-primary-2: #a855f7;
+  --wb-color-primary-3: #ec4899;
+  --wb-gradient: linear-gradient(135deg, #5b6cff 0%, #a855f7 55%, #ec4899 100%);
+  --wb-gradient-soft: linear-gradient(135deg, rgba(91, 108, 255, 0.16), rgba(168, 85, 247, 0.16));
+  --wb-glow: rgba(139, 92, 246, 0.42);
+  --wb-glow-soft: rgba(168, 85, 247, 0.22);
+  --wb-color-on-primary: #fff;
+
+  /* 功能色（不随配色方案变化） */
+  --wb-color-success: #0fb981;
+  --wb-color-warning: #f7a94a;
+  --wb-color-danger: #f4567a;
+
+  /* 玻璃材质：三档各自的高/低透明度（亮色） */
+  --wb-glass-hi: rgba(255, 255, 255, 0.66);
+  --wb-glass-lo: rgba(255, 255, 255, 0.3);
+  --wb-glass-hi-strong: rgba(255, 255, 255, 0.82);
+  --wb-glass-lo-strong: rgba(255, 255, 255, 0.46);
+  --wb-glass-hi-light: rgba(255, 255, 255, 0.42);
+  --wb-glass-lo-light: rgba(255, 255, 255, 0.16);
+  --wb-glass-border: rgba(255, 255, 255, 0.65);
+  --wb-glass-border-soft: rgba(255, 255, 255, 0.42);
+  --wb-color-surface-solid: #f7f8fc; /* data-glass="off" 的纯色降级底色 */
+
+  /* 阴影三级 */
+  --wb-shadow-panel:
+    0 10px 34px rgba(44, 46, 110, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.2);
+  --wb-shadow-sm: 0 4px 16px rgba(44, 46, 110, 0.1);
+  --wb-shadow-btn: 0 8px 22px rgba(91, 108, 255, 0.38);
+  --wb-shadow-knob: 0 2px 6px rgba(0, 0, 0, 0.28);
+
+  /* 中性控件色（不属于强调色体系，也不随配色方案变化） */
+  --wb-color-border-neutral: rgba(122, 130, 160, 0.45); /* 复选框描边等 */
+  --wb-color-track: rgba(122, 130, 160, 0.35); /* 开关滑轨 */
+  --wb-color-knob: #fff; /* 开关滑块 */
+
+  /* 标签语义色：取自设计稿规范页的色板（Success / Warning / Danger / Accent 三段）。
+     标签本身不随配色方案变化，否则「设计 × 12」这类标签云会失去色彩层次。 */
+  --wb-tone-blue: #5b6cff;
+  --wb-tone-purple: #8b5cf6;
+  --wb-tone-pink: #ec4899;
+  --wb-tone-green: #10b981;
+  --wb-tone-orange: #f59e0b;
+  --wb-tone-red: #f4567a;
+
+  /* 页面底色（由 .wb-bg 承载，**不要铺到 body 上**，见 docs/落地陷阱与验收清单.md §1） */
+  --wb-bg-gradient: linear-gradient(160deg, #eef1ff 0%, #fdf3f9 46%, #e8fbff 100%);
+
+  /* 极光光斑：每套配色覆盖这 8 个值（素底三套会隐藏光斑） */
+  --wb-blob-1a: #93a5ff;
+  --wb-blob-1b: #5b6cff;
+  --wb-blob-2a: #f0a7ff;
+  --wb-blob-2b: #c26bff;
+  --wb-blob-3a: #7ef0e0;
+  --wb-blob-3b: #2dd4bf;
+  --wb-blob-4a: #ffb1cf;
+  --wb-blob-4b: #ec4899;
+  --wb-blob-opacity: 0.55;
+
+  /* 圆角（供 CSS 侧使用；Less 侧另有 @radius-* 常量） */
+  --wb-radius-xl: 28px;
+  --wb-radius-lg: 22px;
+  --wb-radius-md: 16px;
+  --wb-radius-sm: 12px;
+  --wb-radius-pill: 99px;
+
+  /* 液体玻璃：材质基准 × 全局浓度系数，得到实际 blur */
+  --wb-mat-blur-strong: calc(30px * var(--wb-glass-scale));
+  --wb-mat-blur-standard: calc(26px * var(--wb-glass-scale));
+  --wb-mat-blur-light: calc(15px * var(--wb-glass-scale));
+}
+
+/* ============================================================
+   暗色
+   ============================================================ */
+[data-theme='dark'] {
+  --wb-color-text-1: #f0f3ff;
+  --wb-color-text-2: #c6cde6;
+  --wb-color-text-3: #848da9;
+
+  --wb-glass-hi: rgba(48, 53, 88, 0.82);
+  --wb-glass-lo: rgba(31, 35, 60, 0.58);
+  --wb-glass-hi-strong: rgba(60, 66, 106, 0.88);
+  --wb-glass-lo-strong: rgba(40, 44, 74, 0.66);
+  --wb-glass-hi-light: rgba(255, 255, 255, 0.1);
+  --wb-glass-lo-light: rgba(255, 255, 255, 0.04);
+  --wb-glass-border: rgba(255, 255, 255, 0.17);
+  --wb-glass-border-soft: rgba(255, 255, 255, 0.09);
+  --wb-color-surface-solid: #171a2b;
+
+  --wb-shadow-panel:
+    0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --wb-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.32);
+  --wb-shadow-btn: 0 8px 22px rgba(91, 108, 255, 0.3);
+  --wb-shadow-knob: 0 2px 6px rgba(0, 0, 0, 0.45);
+
+  --wb-color-border-neutral: rgba(255, 255, 255, 0.22);
+  --wb-color-track: rgba(255, 255, 255, 0.18);
+  --wb-color-knob: #f0f3ff;
+
+  /* 暗色下换成同一色板的浅端，保证在深底上的对比度 */
+  --wb-tone-blue: #6d8bff;
+  --wb-tone-purple: #b473ff;
+  --wb-tone-pink: #ff7ab8;
+  --wb-tone-green: #34d399;
+  --wb-tone-orange: #fbbf24;
+  --wb-tone-red: #fb7185;
+
+  --wb-bg-gradient: linear-gradient(160deg, #0d1024 0%, #141833 50%, #0d1a2b 100%);
+  --wb-blob-opacity: 0.28;
+}
+
+/* ============================================================
+   全局玻璃浓度（用户可切换）
+   ------------------------------------------------------------
+   系数只缩放「每档材质各自的基准半径」，不改变某个元素用哪一档。
+   off 档额外要求彻底移除 backdrop-filter，见 mixins.less。
+   ============================================================ */
+:root {
+  --wb-glass-scale: 1;
+  --wb-glass-saturate: 170%;
+}
+[data-glass='light'] {
+  --wb-glass-scale: 0.58;
+  --wb-glass-saturate: 150%;
+}
+[data-glass='standard'] {
+  --wb-glass-scale: 1;
+  --wb-glass-saturate: 170%;
+}
+[data-glass='rich'] {
+  --wb-glass-scale: 1.38;
+  --wb-glass-saturate: 180%;
+}
+[data-glass='off'] {
+  --wb-glass-scale: 0;
+  --wb-glass-saturate: 100%;
+}
+
+/* ============================================================
+   九套配色方案
+   ------------------------------------------------------------
+   每套都必须把 **全部** 相关变量无条件写一遍（包括 blob 与 glow），
+   否则从 A 切到 B 时，A 独有而 B 未覆盖的变量会残留 —— 这类问题极难排查。
+   ============================================================ */
+
+/* 极光（默认，见上面的 :root） */
+
+[data-accent='sunset'] {
+  --wb-color-primary: #f97316;
+  --wb-color-primary-2: #f43f5e;
+  --wb-color-primary-3: #d946ef;
+  --wb-gradient: linear-gradient(135deg, #f97316 0%, #f43f5e 55%, #d946ef 100%);
+  --wb-glow: rgba(244, 100, 90, 0.42);
+  --wb-glow-soft: rgba(249, 115, 22, 0.22);
+  --wb-shadow-btn: 0 8px 22px rgba(244, 100, 90, 0.38);
+  --wb-blob-1a: #fdba74;
+  --wb-blob-1b: #f97316;
+  --wb-blob-2a: #fda4af;
+  --wb-blob-2b: #f43f5e;
+  --wb-blob-3a: #f0abfc;
+  --wb-blob-3b: #c026d3;
+  --wb-blob-4a: #fcd34d;
+  --wb-blob-4b: #fb923c;
+}
+
+[data-accent='mint'] {
+  --wb-color-primary: #06b6d4;
+  --wb-color-primary-2: #14b8a6;
+  --wb-color-primary-3: #34d399;
+  --wb-gradient: linear-gradient(135deg, #06b6d4 0%, #14b8a6 55%, #34d399 100%);
+  --wb-glow: rgba(20, 184, 166, 0.42);
+  --wb-glow-soft: rgba(6, 182, 212, 0.22);
+  --wb-shadow-btn: 0 8px 22px rgba(20, 184, 166, 0.38);
+  --wb-blob-1a: #7dd3fc;
+  --wb-blob-1b: #06b6d4;
+  --wb-blob-2a: #99f6e4;
+  --wb-blob-2b: #14b8a6;
+  --wb-blob-3a: #a7f3d0;
+  --wb-blob-3b: #10b981;
+  --wb-blob-4a: #bae6fd;
+  --wb-blob-4b: #0ea5e9;
+}
+
+/* ---- 纯色三套：渐变两端同色（不是取消渐变，而是两段同值） ---- */
+
+[data-accent='ocean'] {
+  --wb-color-primary: #3b82f6;
+  --wb-color-primary-2: #3b82f6;
+  --wb-color-primary-3: #60a5fa;
+  --wb-gradient: linear-gradient(135deg, #3b82f6, #3b82f6);
+  --wb-glow: rgba(59, 130, 246, 0.42);
+  --wb-glow-soft: rgba(59, 130, 246, 0.2);
+  --wb-shadow-btn: 0 8px 22px rgba(59, 130, 246, 0.38);
+  --wb-blob-1a: #bfdbfe;
+  --wb-blob-1b: #3b82f6;
+  --wb-blob-2a: #a5b4fc;
+  --wb-blob-2b: #6366f1;
+  --wb-blob-3a: #7dd3fc;
+  --wb-blob-3b: #0ea5e9;
+  --wb-blob-4a: #c7d2fe;
+  --wb-blob-4b: #818cf8;
+}
+
+[data-accent='rose'] {
+  --wb-color-primary: #f43f5e;
+  --wb-color-primary-2: #f43f5e;
+  --wb-color-primary-3: #fb7185;
+  --wb-gradient: linear-gradient(135deg, #f43f5e, #f43f5e);
+  --wb-glow: rgba(244, 63, 94, 0.42);
+  --wb-glow-soft: rgba(244, 63, 94, 0.2);
+  --wb-shadow-btn: 0 8px 22px rgba(244, 63, 94, 0.38);
+  --wb-blob-1a: #fecdd3;
+  --wb-blob-1b: #f43f5e;
+  --wb-blob-2a: #fda4af;
+  --wb-blob-2b: #e11d48;
+  --wb-blob-3a: #fbcfe8;
+  --wb-blob-3b: #ec4899;
+  --wb-blob-4a: #fed7aa;
+  --wb-blob-4b: #fb923c;
+}
+
+[data-accent='forest'] {
+  --wb-color-primary: #10b981;
+  --wb-color-primary-2: #10b981;
+  --wb-color-primary-3: #34d399;
+  --wb-gradient: linear-gradient(135deg, #10b981, #10b981);
+  --wb-glow: rgba(16, 185, 129, 0.42);
+  --wb-glow-soft: rgba(16, 185, 129, 0.2);
+  --wb-shadow-btn: 0 8px 22px rgba(16, 185, 129, 0.38);
+  --wb-blob-1a: #6ee7b7;
+  --wb-blob-1b: #10b981;
+  --wb-blob-2a: #bbf7d0;
+  --wb-blob-2b: #22c55e;
+  --wb-blob-3a: #99f6e4;
+  --wb-blob-3b: #14b8a6;
+  --wb-blob-4a: #d9f99d;
+  --wb-blob-4b: #84cc16;
+}
+
+/* ---- 素底三套：强调色纯色 + 背景纯色 + 隐藏光斑 ---- */
+
+[data-accent='graphite'] {
+  --wb-color-primary: #64748b;
+  --wb-color-primary-2: #64748b;
+  --wb-color-primary-3: #94a3b8;
+  --wb-gradient: linear-gradient(135deg, #64748b, #64748b);
+  --wb-glow: rgba(100, 116, 139, 0.38);
+  --wb-glow-soft: rgba(100, 116, 139, 0.16);
+  --wb-shadow-btn: 0 8px 22px rgba(100, 116, 139, 0.32);
+  --wb-bg-gradient: #f2f4f7;
+  --wb-color-surface-solid: #fff;
+}
+[data-theme='dark'][data-accent='graphite'] {
+  --wb-bg-gradient: #101216;
+  --wb-color-surface-solid: #191b20;
+}
+
+[data-accent='indigo'] {
+  --wb-color-primary: #4f46e5;
+  --wb-color-primary-2: #4f46e5;
+  --wb-color-primary-3: #818cf8;
+  --wb-gradient: linear-gradient(135deg, #4f46e5, #4f46e5);
+  --wb-glow: rgba(79, 70, 229, 0.42);
+  --wb-glow-soft: rgba(79, 70, 229, 0.2);
+  --wb-shadow-btn: 0 8px 22px rgba(79, 70, 229, 0.38);
+  --wb-bg-gradient: #eef0fb;
+  --wb-color-surface-solid: #fff;
+}
+[data-theme='dark'][data-accent='indigo'] {
+  --wb-bg-gradient: #0f1022;
+  --wb-color-surface-solid: #171a33;
+}
+
+[data-accent='amber'] {
+  --wb-color-primary: #ea580c;
+  --wb-color-primary-2: #ea580c;
+  --wb-color-primary-3: #fb923c;
+  --wb-gradient: linear-gradient(135deg, #ea580c, #ea580c);
+  --wb-glow: rgba(234, 88, 12, 0.4);
+  --wb-glow-soft: rgba(234, 88, 12, 0.18);
+  --wb-shadow-btn: 0 8px 22px rgba(234, 88, 12, 0.36);
+  --wb-bg-gradient: #fdf4ec;
+  --wb-color-surface-solid: #fff;
+}
+[data-theme='dark'][data-accent='amber'] {
+  --wb-bg-gradient: #181109;
+  --wb-color-surface-solid: #221709;
+}
+
+/* ------------------------------------------------------------
+   配色预览小圆点（调色板 chips 用）
+   渐变三套用品牌渐变，其余六套用纯色主色 —— 与设计稿的 acc-dot 一致。
+   这样 TS 侧不必写死任何色值，只引用 var(--wb-accent-dot)。
+   ------------------------------------------------------------ */
+:root {
+  --wb-accent-dot: var(--wb-gradient);
+}
+[data-accent='ocean'],
+[data-accent='rose'],
+[data-accent='forest'],
+[data-accent='graphite'],
+[data-accent='indigo'],
+[data-accent='amber'] {
+  --wb-accent-dot: var(--wb-color-primary);
+}
+
+/* 素底三套：隐藏光斑（不是调低透明度 —— 那会留下脏点） */
+[data-accent='graphite'] .wb-blob,
+[data-accent='indigo'] .wb-blob,
+[data-accent='amber'] .wb-blob {
+  display: none;
+}
+
+/* 素底模式下背景无色彩变化，玻璃卡片会失去「透出光斑」的层次，
+   因此把玻璃底色稍微提亮，避免卡片边界消失。 */
+[data-accent='graphite'],
+[data-accent='indigo'],
+[data-accent='amber'] {
+  --wb-glass-lo: rgba(255, 255, 255, 0.52);
+}
+[data-theme='dark'][data-accent='graphite'],
+[data-theme='dark'][data-accent='indigo'],
+[data-theme='dark'][data-accent='amber'] {
+  --wb-glass-lo: rgba(41, 45, 66, 0.72);
+}

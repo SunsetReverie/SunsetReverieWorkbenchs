@@ -1,0 +1,425 @@
+# 个人工作台 · API 接口清单
+
+> 版本：v1.0 · 更新日期：2026-09
+>
+> 配套文档：[`PLAN.md`](../PLAN.md) · [`数据库设计.md`](数据库设计.md) ·
+> [`工程规范与交付.md`](工程规范与交付.md) · [`落地陷阱与验收清单.md`](落地陷阱与验收清单.md)
+>
+> 技术栈：Fastify 5 + Zod（`fastify-type-provider-zod`）· 前缀 `/api/v1`
+
+---
+
+## 1. 通用约定
+
+### 1.1 响应结构
+
+```jsonc
+// 成功
+{ "code": 0, "data": { /* 业务数据 */ }, "message": "ok" }
+
+// 失败
+{ "code": 1003, "data": null, "message": "任务不存在" }
+```
+
+- `code = 0` 表示成功，非 0 为业务错误码（见 §6）。
+- HTTP 状态码同时保持语义化（400/401/404/409/500），**不要一律 200**，否则前端拦截器与浏览器调试都不好用。
+
+### 1.2 统一规则
+
+| 项       | 约定                                                                                      |
+| -------- | ----------------------------------------------------------------------------------------- |
+| 时间     | 请求与响应统一 **Unix 毫秒整数**（UTC）；前端负责本地化展示                               |
+| ID       | ULID 字符串                                                                               |
+| 分页     | 请求 `?page=1&pageSize=20`（`pageSize` 上限 100），响应 `{ list, total, page, pageSize }` |
+| 排序     | `?sort=updated_at:desc`，多字段用逗号分隔；未指定则用各模块默认排序                       |
+| 批量     | 关联标签等小数据用 `tagIds: string[]` 整体替换，不做增量接口                              |
+| 软删除   | `DELETE` 默认软删除，`?hard=true` 为彻底删除（仅回收站场景使用）                          |
+| 乐观锁   | 涉及并发编辑的 `PATCH` 可携带 `expectedUpdatedAt`；不匹配返回 `409 / 1004`                |
+| 幂等     | 创建类接口支持 `Idempotency-Key` 请求头，服务端缓存 10 分钟结果                           |
+| 鉴权     | 除 `/auth/login`、`/system/health` 外全部需要有效会话 Cookie；未登录返回 `401 / 1001`     |
+| 字段裁剪 | `PATCH` 语义为「只更新传入字段」；显式传 `null` 表示清空该字段                            |
+
+### 1.3 会话与 Cookie
+
+```
+Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-Age=<按有效期>
+```
+
+- 库内只存 `sha256(token)`（见 `sessions.token_hash`）。
+- 「记住我」勾选时 `Max-Age` 取 `settings.security.sessionDays`（7 / 30 / 0=浏览器会话）。
+- **不设置 `Secure`**：本地运行是 `http://localhost`，加了会导致 Cookie 完全不生效。**桌面端同样走 127.0.0.1，保持此策略。**
+- 「自动锁定」是**前端行为**（遮罩 + 需重新输入密码），复用 `POST /auth/unlock` 校验，不销毁会话。
+
+---
+
+## 2. 认证与设置
+
+| 方法  | 路径             | 说明               | 关键参数 / 响应                                                            |
+| ----- | ---------------- | ------------------ | -------------------------------------------------------------------------- |
+| POST  | `/auth/login`    | 登录               | `{ password, rememberMe? }` → `{ user, expiresAt }`                        |
+| POST  | `/auth/logout`   | 退出并销毁当前会话 | —                                                                          |
+| GET   | `/auth/me`       | 当前用户与权限     | → `{ user, settingsSummary }`                                              |
+| POST  | `/auth/unlock`   | 解锁（自动锁定后） | `{ password }`                                                             |
+| PATCH | `/auth/password` | 修改密码           | `{ currentPassword, newPassword }`；成功后**销毁其他所有会话**，仅保留当前 |
+| GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                          |
+| PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                    |
+
+> 登录失败连续 5 次后指数退避（1s → 2s → 4s…，上限 60s），失败信息统一为「密码错误」，不区分不存在/错误。
+
+---
+
+## 3. 业务模块
+
+### 3.1 待办 `/todos`
+
+| 方法   | 路径                | 说明                                                                                                                                             |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/todos`            | 列表。`?filter=all\|today\|important\|doing\|done`、`?priority=high\|mid\|low`、`?tagIds=`、`?q=`、`?dueBefore=`、`?includeSubtasks=false`、分页 |
+| POST   | `/todos`            | 创建。`{ title, description?, priority?, dueAt?, tagIds?, parentId? }`                                                                           |
+| GET    | `/todos/:id`        | 详情（含子任务与标签）                                                                                                                           |
+| PATCH  | `/todos/:id`        | 更新，可传 `expectedUpdatedAt`                                                                                                                   |
+| DELETE | `/todos/:id`        | 软删除（级联软删子任务）                                                                                                                         |
+| POST   | `/todos/:id/toggle` | 切换完成态。完成时写入 `completed_at`；若有未完成子任务，响应带 `warning` 字段                                                                   |
+| POST   | `/todos/reorder`    | 拖拽排序。`{ items: [{ id, sortOrder, parentId? }] }`                                                                                            |
+| GET    | `/todos/stats`      | 侧栏统计：`{ progress: { done, total, percent }, counts: { doing, overdue, done }, tagCloud: [...] }`                                            |
+
+**筛选器与设计稿 pill 的对应**
+
+| UI pill | 参数                                    |
+| ------- | --------------------------------------- |
+| 全部    | `filter=all`                            |
+| 今天    | `filter=today`（`due_at` 落在本地当天） |
+| 重要    | `filter=important`（`priority=high`）   |
+| 进行中  | `filter=doing`                          |
+| 已完成  | `filter=done`                           |
+
+### 3.2 标签 `/tags`
+
+| 方法   | 路径        | 说明                                              |
+| ------ | ----------- | ------------------------------------------------- |
+| GET    | `/tags`     | 全部标签（含 `usageCount`，按用量倒序，供标签云） |
+| POST   | `/tags`     | 创建（重名返回 409）                              |
+| PATCH  | `/tags/:id` | 改名 / 改色                                       |
+| DELETE | `/tags/:id` | 删除并解除所有关联（不删除实体）                  |
+
+### 3.3 笔记 `/notes`
+
+| 方法   | 路径                  | 说明                                                                                                                        |
+| ------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/notes`              | 列表。`?folderId=`（`root` 表示未归类）、`?tagIds=`、`?q=`、`?pinned=`、分页；**不返回 `content_md`**（列表只需 `excerpt`） |
+| POST   | `/notes`              | 创建。`{ title?, folderId?, contentMd?, tagIds? }`                                                                          |
+| GET    | `/notes/:id`          | 详情（含完整 `content_md` 与标签）                                                                                          |
+| PATCH  | `/notes/:id`          | 保存（自动保存即走此接口）。可传 `expectedUpdatedAt` 实现冲突提示                                                           |
+| DELETE | `/notes/:id`          | 软删除                                                                                                                      |
+| POST   | `/notes/:id/pin`      | 置顶 / 取消置顶                                                                                                             |
+| POST   | `/notes/import`       | 导入 `.md`（multipart，支持多文件）；响应 `{ imported, skipped, errors[] }`                                                 |
+| GET    | `/notes/:id/export`   | 导出为 `.md`（`Content-Disposition: attachment`）                                                                           |
+| GET    | `/notes/:id/versions` | 历史版本列表（v0.2 预留，落库为 `note_versions`，可后置）                                                                   |
+
+**自动保存契约**：前端防抖 800ms 调用 `PATCH`；服务端更新 `updated_at` 并同步 `search_index`；
+若返回 `409 / 1004`（他人或另一标签页已改），前端弹出「保留本地 / 用云端」二选一，不做静默覆盖。
+
+### 3.4 笔记目录 `/note-folders`
+
+标准 CRUD：`GET /note-folders`（返回树形）、`POST`、`PATCH /:id`、`DELETE /:id`。
+删除文件夹时其笔记 **移动到父级**（而非一并删除），响应返回受影响的笔记数。
+
+### 3.5 收藏 `/bookmarks`
+
+| 方法   | 路径                        | 说明                                                                                                     |
+| ------ | --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| GET    | `/bookmarks`                | `?categoryId=`、`?tagIds=`、`?starred=`、`?q=`、分页                                                     |
+| POST   | `/bookmarks`                | 创建。`{ url, title?, description?, categoryId?, tagIds? }`；`url_key` 重复返回 409                      |
+| PATCH  | `/bookmarks/:id`            | 更新                                                                                                     |
+| DELETE | `/bookmarks/:id`            | 软删除                                                                                                   |
+| POST   | `/bookmarks/:id/star`       | 星标切换                                                                                                 |
+| POST   | `/bookmarks/fetch-meta`     | **预抓取**（不落库），用于「新建收藏」表单预填。`{ url }` → `{ title, description, domain, faviconUrl }` |
+| POST   | `/bookmarks/:id/fetch-meta` | **刷新**并写库，用于修正失效信息                                                                         |
+
+> 抓取安全：仅允许 `http/https`；禁止解析到内网/回环地址（SSRF 防护，见 `docs/工程规范与交付.md` §5）；
+> 超时 8s、响应体上限 512 KB、只读 `<head>`；抓取失败不阻塞收藏创建，`meta_status='failed'`。
+
+### 3.6 收藏分类 `/bookmark-categories`
+
+标准 CRUD。删除分类时其下收藏归入「未分类」（`category_id` 置 NULL）。
+
+### 3.7 文件 `/files`
+
+| 方法   | 路径                      | 说明                                                                                                              |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GET    | `/files`                  | `?folderId=`、`?ext=`、`?starred=`、`?q=`、`?sort=created_at:desc`、分页                                          |
+| POST   | `/files`                  | 上传（`multipart/form-data`，字段名 `files`，支持多文件）。响应 `{ succeeded[], failed[] }`，单文件失败不影响其他 |
+| PATCH  | `/files/:id`              | 重命名 / 移动文件夹 / 改分类                                                                                      |
+| DELETE | `/files/:id`              | 软删除（物理文件延迟清理，见下）                                                                                  |
+| POST   | `/files/:id/star`         | 星标切换                                                                                                          |
+| GET    | `/files/:id/raw`          | 鉴权读取文件流。`?disposition=inline\|attachment`，支持 `Range` 请求（图片/PDF 预览需要）                         |
+| GET    | `/files/storage-overview` | 存储概览：总量、按分类/类型占比（对应设计稿「存储概览」条）                                                       |
+
+**上传约束**：单文件 ≤ 200 MB；扩展名白名单（图片 / 文档 / 压缩包 / 代码文本四类）；MIME 以**嗅探结果**为准而非客户端声明；落盘用 `YYYY/MM/<ulid>.<ext>`，原始文件名只存库（防路径穿越）。
+**物理删除**：软删除后文件仍保留 7 天（回收站语义），由 `pnpm gc:files` 清理，避免误删即丢。
+
+### 3.8 文件文件夹 `/file-folders`
+
+标准 CRUD，额外支持 `isStarred`（设计稿「快捷文件夹」）与 `autoRule: 'month'`（自动按月归档）。
+
+### 3.9 番茄钟 `/pomodoro`
+
+| 方法  | 路径                     | 说明                                                                                        |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| GET   | `/pomodoro/sessions`     | `?date=2026-09-15` 或 `?from=&to=`；默认返回今日                                            |
+| POST  | `/pomodoro/sessions`     | 创建会话（阶段开始时）。`{ todoId?, phase, plannedSeconds, startedAt, taskLabel? }`         |
+| PATCH | `/pomodoro/sessions/:id` | 更新（结束时）。`{ endedAt, actualSeconds, completed, interrupted }`                        |
+| GET   | `/pomodoro/stats`        | `?range=today\|week` → `{ doneCount, focusSeconds, completionRate, streakDays, records[] }` |
+
+> **计时状态在客户端**（刷新可恢复，见 `settings.pomodoro.runningSession`），服务端只做「会话记账」。
+> 这样即使服务重启或网络中断，计时也不会错乱 —— 这也是不用服务端定时器的原因。
+
+### 3.10 仪表盘 `/dashboard`
+
+| 方法  | 路径                 | 说明                                                       |
+| ----- | -------------------- | ---------------------------------------------------------- |
+| GET   | `/dashboard/summary` | **一次请求聚合首页全部卡片数据**（避免 6 个卡片 6 个请求） |
+| GET   | `/dashboard/widgets` | 卡片布局与显隐                                             |
+| PATCH | `/dashboard/widgets` | 更新布局（拖拽排序后保存）                                 |
+
+```jsonc
+// GET /dashboard/summary 响应
+{
+  "greeting": { "period": "morning", "todoCount": 3, "dueSoonCount": 2 },
+  "clock": { "serverTime": 1789000000000 },
+  "calendar": { "month": "2026-09", "daysWithEvents": [1, 5, 12, 15] },
+  "todayTodos": { "total": 5, "done": 2, "items": [/* 最多 4 条 */] },
+  "recentNotes": { "total": 128, "items": [/* 3 条 */] },
+  "starredBookmarks": [/* 4 条 */],
+  "weekFocus": { "hours": 23.5, "deltaPercent": 12, "days": [/* 7 天 */] },
+}
+```
+
+### 3.11 数据看板 `/stats`
+
+| 方法 | 路径                       | 说明                                                                                                      |
+| ---- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| GET  | `/stats/overview`          | `?range=week\|month\|year` → 4 张统计卡（专注时长 / 完成待办 / 新增笔记 / 连续专注，均含 `deltaPercent`） |
+| GET  | `/stats/focus-daily`       | 每日专注时长柱状图 `?days=7`                                                                              |
+| GET  | `/stats/todo-completion`   | 完成率环形 + 准时/逾期/进行中明细                                                                         |
+| GET  | `/stats/time-distribution` | 按标签分类的时间分布                                                                                      |
+| GET  | `/stats/focus-heatmap`     | `?weeks=14` → `[{ date, level: 0..4, seconds }]`                                                          |
+| GET  | `/stats/export.csv`        | 导出统计明细 CSV                                                                                          |
+
+> 全部走 `packages/core/src/stats/` 的纯函数聚合，服务层只负责取数与组装。
+
+### 3.12 全局搜索 `/search`
+
+| 方法 | 路径      | 说明                                         |
+| ---- | --------- | -------------------------------------------- |
+| GET  | `/search` | `?q=&types=note,todo,bookmark,file&limit=20` |
+
+```jsonc
+{
+  "query": "玻璃",
+  "groups": [
+    {
+      "type": "note",
+      "total": 3,
+      "items": [
+        {
+          "id": "...",
+          "title": "...",
+          "snippet": "…核心是<b>玻璃</b>拟态…",
+          "updatedAt": 1789000000000,
+        },
+      ],
+    },
+  ],
+  "tookMs": 4,
+}
+```
+
+- 查询词经 CJK 逐字切分后以 FTS5 短语匹配（见 `数据库设计.md` §3.2）。
+- `snippet` 用 FTS5 的 `snippet()` 函数直接产出，前端高亮 `<b>` 标签。
+
+### 3.13 AI 助手 `/ai`
+
+| 方法   | 路径                                | 说明                                                                              |
+| ------ | ----------------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/ai/sessions`                      | 会话列表，按 `updated_at` 倒序；`?q=` 搜索；`?cursor=` 游标分页（会话数可能较多） |
+| POST   | `/ai/sessions`                      | 新建会话                                                                          |
+| PATCH  | `/ai/sessions/:id`                  | 重命名                                                                            |
+| DELETE | `/ai/sessions/:id`                  | 软删除                                                                            |
+| GET    | `/ai/sessions/:id/messages`         | 历史消息（含 `tool_calls` 与 `status`）                                           |
+| POST   | `/ai/chat`                          | **SSE** 发送消息并流式接收（见 §4）                                               |
+| POST   | `/ai/chat/abort`                    | 中断生成。`{ messageId }`                                                         |
+| POST   | `/ai/sessions/:id/export`           | 导出对话为 Markdown                                                               |
+| POST   | `/ai/tools/invocations/:id/confirm` | 确认 / 拒绝写操作。`{ approve: boolean }`                                         |
+| GET    | `/ai/tools/invocations`             | `?status=pending` 待确认列表                                                      |
+| POST   | `/ai/test-connection`               | 测试 API Key 连通性（服务端发起一次最小请求）                                     |
+
+### 3.14 通知 `/notifications`
+
+| 方法   | 路径                          | 说明                                                       |
+| ------ | ----------------------------- | ---------------------------------------------------------- |
+| GET    | `/notifications`              | 列表。`?type=`、`?isRead=`、分页；默认按 `created_at` 倒序 |
+| GET    | `/notifications/unread-count` | 未读数（顶栏红点轮询，建议 30s 间隔）                      |
+| GET    | `/notifications/summary`      | 右侧「未读概览」卡片：按类型分组的未读数                   |
+| PATCH  | `/notifications/:id/read`     | 单条已读                                                   |
+| POST   | `/notifications/read-all`     | 全部已读                                                   |
+| DELETE | `/notifications/:id`          | 删除单条                                                   |
+| DELETE | `/notifications`              | 清空全部（设计稿「清空」按钮）                             |
+
+> 通知的产生时机与幂等去重规则见 [`数据库设计.md`](数据库设计.md) §2.10。
+> `pomodoro_end` 由前端在阶段结束时调用 `POST /notifications` 写入 —— **计时在前端，服务端只记账**。
+
+### 3.15 系统与备份 `/system`
+
+| 方法 | 路径                      | 说明                                                                          |
+| ---- | ------------------------- | ----------------------------------------------------------------------------- |
+| GET  | `/system/health`          | 健康检查（**无需鉴权**，供桌面端主进程探活）                                  |
+| GET  | `/system/info`            | 版本号、技术栈、数据量（供设置页「关于」分区）                                |
+| GET  | `/system/storage`         | 存储概览：数据库 / 附件 / 备份各自占用                                        |
+| GET  | `/system/backups`         | 备份列表（文件名、大小、时间、manifest 摘要）                                 |
+| POST | `/system/backup`          | 立即备份（`VACUUM INTO` + 打包 zip）                                          |
+| POST | `/system/restore`         | 恢复（危险操作，需二次确认参数；先校验 manifest 校验和）                      |
+| GET  | `/system/export?modules=` | 导出结构化 JSON（`notes,todos,bookmarks,files`）                              |
+| POST | `/system/wipe`            | 清空业务数据（需 `confirmText`；**执行前强制自动备份一次**并返回备份文件名）  |
+| POST | `/logs`                   | 前端错误上报（限流 + 去重，见 [`工程规范与交付.md`](工程规范与交付.md) §4.1） |
+
+---
+
+## 4. SSE 流式规范
+
+### 4.1 请求
+
+```
+POST /api/v1/ai/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "sessionId": "01J...", "content": "帮我创建一个待办", "regenerate": false }
+```
+
+### 4.2 事件序列
+
+```
+event: meta
+data: {"userMessageId":"01J..u","assistantMessageId":"01J..a","model":"deepseek-chat"}
+
+event: reasoning          # 仅推理型模型，可折叠展示
+data: {"text":"用户想创建任务…"}
+
+event: delta
+data: {"text":"好的，我"}
+
+event: delta
+data: {"text":"准备创建一个待办。"}
+
+event: tool_call
+data: {"invocationId":"01J..t","name":"create_todo","arguments":{"title":"评审交互稿","priority":"high"},"requiresConfirm":true}
+
+event: done
+data: {"messageId":"01J..a","finishReason":"tool_pending","usage":{"prompt":412,"completion":86}}
+```
+
+```
+# 异常
+event: error
+data: {"code":4000,"message":"上游模型服务超时","retryable":true}
+```
+
+### 4.3 实现要点
+
+| 项       | 要求                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 响应头   | `Content-Type: text/event-stream`、`Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no`                                          |
+| 心跳     | 每 15s 发送注释行 `: ping`，防止中间层断连                                                                                                   |
+| 中断     | 客户端 `AbortController.abort()` → 服务端监听 `reply.raw` 的 `close` → 中止上游 `fetch`（`AbortSignal`），并把该消息 `status` 置为 `aborted` |
+| 落库时机 | 流式过程中**按 1s 节流写入** `content`，`done` 时最终写入，避免进程崩溃丢整段回复                                                            |
+| 超时     | 首字节 30s、单次请求总时长 300s                                                                                                              |
+| 重连     | **不做自动重连**（对话流重放语义复杂且无必要），前端提示「生成已中断」并提供「重新生成」                                                     |
+| 压缩     | 该路由禁用 gzip（Fastify 的 compression 插件需排除 `text/event-stream`），否则流式被缓冲                                                     |
+
+> **不要用 WebSocket**：单向流式用 SSE 足够，且 SSE 原生支持断线语义、无需额外握手与心跳协议、可复用 Cookie 鉴权。
+
+---
+
+## 5. AI 工具调用（function calling）
+
+### 5.1 工具清单
+
+| 工具名            | 说明                          | 类型 | 是否需要确认 |
+| ----------------- | ----------------------------- | ---- | ------------ |
+| `search_all`      | 跨笔记/待办/收藏/文件全局搜索 | 读   | 否           |
+| `search_notes`    | 按关键词检索笔记正文          | 读   | 否           |
+| `get_note`        | 读取指定笔记全文              | 读   | 否           |
+| `list_todos`      | 按状态/优先级/到期查询待办    | 读   | 否           |
+| `get_stats`       | 获取指定区间的统计摘要        | 读   | 否           |
+| `create_todo`     | 创建待办                      | 写   | **是**       |
+| `update_todo`     | 修改待办标题/优先级/截止/状态 | 写   | **是**       |
+| `complete_todo`   | 标记待办完成                  | 写   | **是**       |
+| `create_note`     | 创建笔记                      | 写   | **是**       |
+| `append_note`     | 追加内容到已有笔记            | 写   | **是**       |
+| `create_bookmark` | 新建收藏                      | 写   | **是**       |
+
+### 5.2 执行流程
+
+```
+模型返回 tool_call
+   ↓
+读工具 → 服务端直接执行 → 结果回灌模型 → 继续生成
+写工具 → 落 tool_invocations(status='pending') → SSE 推送 tool_call 事件
+   ↓
+前端渲染「确认卡片」（展示工具名 + 参数 + 影响范围）
+   ↓
+POST /ai/tools/invocations/:id/confirm { approve }
+   ↓
+approve=true  → 执行 → status='executed'，写 undo_payload → SSE done(finishReason='tool_done')
+approve=false → status='rejected' → 结果回灌模型：「用户拒绝了该操作」
+```
+
+### 5.3 硬性约束
+
+1. **写操作永不由模型直接落库**，必须经过显式的 `pending → confirmed` 状态机。
+2. **参数二次校验**：模型给的参数先过 Zod schema，再进 service 层 —— 不信任模型输出（例如 `dueAt` 必须是合法时间戳、`priority` 必须在枚举内）。
+3. **可撤销**：`undo_payload` 记录创建的实体 ID，前端确认卡片在 10s 内提供「撤销」；撤销即软删除该实体。
+4. **单轮工具调用上限 5 次**，超出直接结束生成并提示，防止模型循环调用。
+5. **系统提示词**中明确：不得编造用户数据；查询类问题先调用工具再回答；回答中引用笔记时给出笔记标题。
+
+---
+
+## 6. 错误码表
+
+| code | HTTP | 含义                                   | 前端处理                      |
+| ---- | ---- | -------------------------------------- | ----------------------------- |
+| 0    | 200  | 成功                                   | —                             |
+| 1000 | 400  | 参数校验失败（`data` 含 Zod 错误详情） | 字段级红字提示                |
+| 1001 | 401  | 未登录 / 会话失效                      | 跳登录页，保留 `redirect`     |
+| 1002 | 403  | 无权限（预留多用户）                   | Toast                         |
+| 1003 | 404  | 资源不存在（或已软删除）               | Toast + 刷新列表              |
+| 1004 | 409  | 冲突：乐观锁失败 / 重名 / URL 重复     | 冲突场景专用交互（见 §3.3）   |
+| 1005 | 429  | 请求过于频繁                           | 退避重试提示                  |
+| 2000 | 500  | 数据库错误                             | Toast「本地数据异常」，写日志 |
+| 3000 | 400  | 文件类型不在白名单                     | 上传列表中标记失败项          |
+| 3001 | 413  | 文件超过大小限制                       | 同上                          |
+| 3002 | 502  | 网页元数据抓取失败                     | 允许手填，不阻塞              |
+| 3003 | 400  | 目标地址不被允许（内网/回环）          | Toast                         |
+| 4000 | 502  | AI 上游错误                            | 保留已生成内容 + 「重新生成」 |
+| 4001 | 500  | 未配置 AI API Key                      | 引导至设置 → AI 助手分区      |
+| 4002 | 429  | AI 调用超限                            | Toast                         |
+| 4003 | 409  | 工具调用被用户拒绝                     | 正常流程，非错误展示          |
+| 5000 | 500  | 备份 / 恢复失败                        | 展示失败原因与日志位置        |
+| 5001 | 400  | 备份包校验失败                         | 拒绝覆盖，提示重选文件        |
+
+> 错误响应中**禁止**返回堆栈与 SQL 原文；详细信息只写服务端日志，通过 `traceId` 关联（响应头 `X-Trace-Id`）。
+
+---
+
+## 7. 静态资源与开发期代理
+
+| 场景           | 方案                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| 文件读取       | **不用静态目录挂载**，统一走 `GET /files/:id/raw` 鉴权读取（否则任何人知道路径即可下载）   |
+| 头像 / favicon | 直接由外部 URL 加载（favicon 允许直连原站），失败时前端降级为首字母色块                    |
+| 开发期         | Vite `server.proxy` 把 `/api` 转发到 `http://127.0.0.1:3000`，前端不写死后端地址           |
+| 生产（Web）    | Fastify 挂载 `@fastify/static` 托管前端构建产物，单端口访问，无跨域问题                    |
+| 桌面端         | 后端监听 `127.0.0.1:<随机空闲端口>`，Electron 窗口加载该地址；端口通过启动参数传入渲染进程 |
+
+> **端口约定**：本项目后端固定使用 **3000**。注意本机 8080 是其他项目的进程，与本项目无关，排查时不要动。

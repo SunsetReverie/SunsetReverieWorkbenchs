@@ -1,0 +1,98 @@
+/* ============================================================
+   极光背景层
+   ------------------------------------------------------------
+   底色渐变 + 四色光斑**同层**承载，整层 z-index: -2。
+   这一层不是装饰可选项 —— 玻璃卡片之所以每张颜色不同，
+   正是因为半透明玻璃透出了背后的彩色光斑。光斑不渲染，
+   所有卡片会退化成灰白，整个界面发「平」。
+
+   注意：本层必须挂在独立元素上，**不能把底色铺到 body**，
+   否则会被 body 的背景整层盖死（见 docs/落地陷阱与验收清单.md §1）。
+   ============================================================ */
+
+.wb-bg {
+  position: fixed;
+  inset: 0;
+  z-index: @z-bg;
+  overflow: hidden;
+  background: var(--wb-bg-gradient);
+  pointer-events: none;
+}
+
+.wb-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: var(--wb-blob-opacity);
+  animation: wb-float @dur-blob-float ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 四颗各不相同：尺寸与位置取自设计稿 */
+.wb-blob--1 {
+  width: 620px;
+  height: 620px;
+  left: -160px;
+  top: -180px;
+  background: radial-gradient(
+    circle at 32% 32%,
+    var(--wb-blob-1a),
+    var(--wb-blob-1b) 58%,
+    transparent 72%
+  );
+}
+
+.wb-blob--2 {
+  width: 520px;
+  height: 520px;
+  right: -140px;
+  top: -80px;
+  animation-delay: -9s;
+  background: radial-gradient(
+    circle at 30% 30%,
+    var(--wb-blob-2a),
+    var(--wb-blob-2b) 55%,
+    transparent 72%
+  );
+}
+
+.wb-blob--3 {
+  width: 560px;
+  height: 560px;
+  left: 32%;
+  bottom: -260px;
+  animation-delay: -17s;
+  background: radial-gradient(
+    circle at 30% 30%,
+    var(--wb-blob-3a),
+    var(--wb-blob-3b) 55%,
+    transparent 72%
+  );
+}
+
+.wb-blob--4 {
+  width: 460px;
+  height: 460px;
+  right: 8%;
+  bottom: -180px;
+  animation-delay: -23s;
+  background: radial-gradient(
+    circle at 30% 30%,
+    var(--wb-blob-4a),
+    var(--wb-blob-4b) 55%,
+    transparent 72%
+  );
+}
+
+@keyframes wb-float {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  33% {
+    transform: translate(70px, 46px) scale(1.07);
+  }
+  66% {
+    transform: translate(-46px, 64px) scale(0.94);
+  }
+}

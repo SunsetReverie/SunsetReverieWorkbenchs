@@ -1,0 +1,507 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { RouterView, useRoute, useRouter } from 'vue-router';
+import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
+import {
+  WbAvatar,
+  WbButton,
+  WbIcon,
+  WbIconButton,
+  WbKbd,
+  WbNav,
+  useBreakpoint,
+  useClickOutside,
+  useThemeStore,
+  type IconName,
+  type NavItem,
+} from '@workbench/ui';
+import { useAuthStore } from '../stores/auth';
+import { useSettingsStore } from '../stores/settings';
+import { useAutoLock } from '../composables/useAutoLock';
+import LockOverlay from '../components/LockOverlay.vue';
+
+/** 无操作自动锁定（阈值来自设置项 security.autoLockMinutes，0 = 从不） */
+const autoLock = useAutoLock();
+
+/**
+ * 侧栏导航配置。
+ *
+ * `to` 为空的模块尚未实现 —— 界面上表现为禁用 + 「规划中」角标，
+ * 而不是可点但跳进白屏。这类「先占位但诚实标注」的处理，
+ * 比让用户自己发现「点了没反应」体验好得多。
+ */
+const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: string }> = [
+  { key: 'dashboard', label: '仪表盘', icon: 'dashboard', to: '/dashboard' },
+  { key: 'dev-ui', label: '组件预览', icon: 'palette', to: '/dev/ui' },
+  { key: 'todos', label: '待办事项', icon: 'todo' },
+  { key: 'notes', label: '笔记文档', icon: 'note' },
+  { key: 'tools', label: '工具箱', icon: 'tools' },
+  { key: 'ai', label: 'AI 助手', icon: 'ai' },
+  { key: 'settings', label: '设置', icon: 'settings' },
+];
+
+/**
+ * 转换成 WbNav 的通用导航项。
+ *
+ * 组件只认 `key / href / disabled / badge`，不认识路由 ——
+ * 路由职责由应用层通过 `navigate` 事件承担，组件库因此不依赖 vue-router。
+ */
+const NAV_ITEMS = computed<NavItem[]>(() =>
+  NAV_SOURCE.map((item) => ({
+    key: item.key,
+    label: item.label,
+    icon: item.icon,
+    href: item.to,
+    disabled: !item.to,
+    badge: item.to ? undefined : '规划中',
+  })),
+);
+
+/**
+ * 当前激活的导航 key。
+ *
+ * 把路由路径映射回导航项，**用前缀匹配**：`/notes/123` 应当让「笔记」保持高亮，
+ * 否则进入详情页后侧栏会失去位置指示。
+ * 之所以在这里算而不是把 `route.path` 直接丢给组件：两者一个是「路由路径」、
+ * 一个是「导航标识」，混用会在路径带参数时静默失配。
+ */
+const activeNavKey = computed(() => {
+  const matched = NAV_SOURCE.find(
+    (item) => item.to && (route.path === item.to || route.path.startsWith(`${item.to}/`)),
+  );
+  return matched?.key ?? '';
+});
+
+const route = useRoute();
+const router = useRouter();
+const theme = useThemeStore();
+const auth = useAuthStore();
+const settings = useSettingsStore();
+const { bp } = useBreakpoint();
+
+/** 配色弹层是否展开 */
+const paletteOpen = ref(false);
+const paletteRef = ref<HTMLElement | null>(null);
+useClickOutside(paletteRef, { enabled: paletteOpen, onClose: () => (paletteOpen.value = false) });
+
+/** 侧栏抽屉是否展开（手机档） */
+const drawerOpen = ref(false);
+
+/**
+ * 切换配色。
+ * @param key 配色方案 key
+ */
+function selectAccent(key: AccentKey): void {
+  theme.setAccent(key);
+  paletteOpen.value = false;
+}
+
+/**
+ * 导航跳转。
+ *
+ * WbNav 只抛 key，路由在这里决定 —— 因此组件库不需要依赖 vue-router，
+ * 桌面端（若将来用不同的路由方案）也能复用同一个组件。
+ *
+ * @param key 被点击的导航项 key
+ */
+function navigate(key: string): void {
+  const target = NAV_SOURCE.find((item) => item.key === key);
+  if (!target?.to) return;
+  void router.push(target.to);
+  drawerOpen.value = false;
+}
+
+/** 退出登录 */
+async function handleLogout(): Promise<void> {
+  await auth.logout();
+  // 复位设置标记：否则下一个会话会以为设置已加载，从而跳过拉取
+  settings.reset();
+  void router.push({ name: 'login' });
+}
+</script>
+
+<template>
+  <div class="shell">
+    <!-- ================= 侧栏 ================= -->
+    <aside class="sidebar wb-glass" :class="{ 'sidebar--open': drawerOpen }">
+      <div class="brand">
+        <div class="brand-logo">
+          <WbIcon name="note" :size="18" />
+        </div>
+        <div>
+          <div class="brand-name">我的工作台</div>
+          <div class="brand-sub">Liquid Glass</div>
+        </div>
+        <WbIconButton
+          class="brand-close"
+          icon="close"
+          label="关闭导航"
+          size="sm"
+          @click="drawerOpen = false"
+        />
+      </div>
+
+      <WbNav
+        class="sidebar-nav"
+        :items="NAV_ITEMS"
+        :active-key="activeNavKey"
+        aria-label="主导航"
+        @navigate="navigate"
+      />
+
+      <div class="sidebar-foot">
+        <div class="user-chip">
+          <WbAvatar :text="auth.user?.avatarText || 'X'" size="sm" />
+          <div class="user-chip__meta">
+            <div class="user-chip__name">{{ auth.user?.displayName || '本地用户' }}</div>
+            <div class="user-chip__sub">本地模式</div>
+          </div>
+        </div>
+        <WbButton variant="ghost" size="sm" block @click="handleLogout">退出登录</WbButton>
+      </div>
+    </aside>
+
+    <!-- 手机档遮罩 -->
+    <div v-if="drawerOpen" class="sidebar-mask" @click="drawerOpen = false" />
+
+    <!-- ================= 主区 ================= -->
+    <div class="main">
+      <header class="topbar">
+        <WbIconButton
+          v-if="bp === 'xs' || bp === 'sm'"
+          icon="more"
+          label="打开导航"
+          @click="drawerOpen = true"
+        />
+
+        <div class="topbar-search">
+          <WbIcon name="search" :size="16" />
+          <input class="topbar-search__input" placeholder="搜索笔记、待办、收藏…" readonly />
+          <WbKbd :keys="['⌘', 'K']" />
+        </div>
+
+        <div class="topbar-actions">
+          <!-- 配色切换 -->
+          <div ref="paletteRef" class="palette-wrap">
+            <WbIconButton
+              icon="palette"
+              label="配色方案"
+              :active="paletteOpen"
+              @click="paletteOpen = !paletteOpen"
+            />
+            <div v-if="paletteOpen" class="palette-pop wb-glass">
+              <button
+                v-for="item in ACCENT_DESCRIPTORS"
+                :key="item.key"
+                class="acc-chip"
+                :class="{ 'is-active': item.key === theme.accent }"
+                type="button"
+                @click="selectAccent(item.key)"
+              >
+                <!--
+                  每个色点的 data-accent 会就地重设该元素的 CSS 变量，
+                  因此 9 个点能同时显示各自的颜色，而 TS 侧不需要写任何色值。
+                -->
+                <i class="acc-chip__dot" :data-accent="item.key" />
+                <span>{{ item.label }}</span>
+                <WbIcon v-if="item.key === theme.accent" name="check" :size="13" />
+              </button>
+            </div>
+          </div>
+
+          <!-- 主题切换 -->
+          <WbIconButton
+            :icon="theme.isDark ? 'moon' : 'sun'"
+            :label="theme.isDark ? '切换到浅色' : '切换到深色'"
+            @click="theme.toggleTheme()"
+          />
+
+          <WbIconButton icon="bell" label="通知" />
+
+          <WbAvatar :text="auth.user?.avatarText || 'X'" size="sm" />
+        </div>
+      </header>
+
+      <main class="content">
+        <RouterView />
+      </main>
+    </div>
+
+    <!-- 无操作自动锁定。z-index 高于一切内容，挂在这里意味着登录页不会误锁 -->
+    <LockOverlay
+      v-if="autoLock.locked.value"
+      :username="auth.user?.displayName || auth.user?.username"
+      :pending="autoLock.unlocking.value"
+      :error-message="autoLock.unlockError.value"
+      :session-expired="autoLock.sessionExpired.value"
+      @unlock="autoLock.unlock"
+      @signout="autoLock.signOut"
+    />
+  </div>
+</template>
+
+<style scoped lang="less">
+.shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* ---------- 侧栏 ---------- */
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: @z-sidebar;
+
+  display: flex;
+  flex-direction: column;
+  width: @sidebar-w;
+  padding: @space-4 @space-3;
+
+  border-radius: 0 var(--wb-radius-xl) var(--wb-radius-xl) 0;
+
+  /* 手机档默认收起，由抽屉态展开 */
+  transform: translateX(-100%);
+  transition: transform @dur-base @ease-out;
+
+  .bp-md({
+    transform: none;
+  });
+}
+
+.sidebar--open {
+  transform: none;
+}
+
+.sidebar-mask {
+  position: fixed;
+  inset: 0;
+  z-index: @z-drawer;
+  background: color-mix(in srgb, var(--wb-color-text-1) 32%, transparent);
+  backdrop-filter: blur(2px);
+
+  .bp-md({
+    display: none;
+  });
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: @space-3;
+  padding: 0 @space-2 @space-5;
+}
+
+.brand-logo {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 14px;
+  background: var(--wb-gradient);
+  color: var(--wb-color-on-primary);
+  box-shadow: 0 6px 16px var(--wb-glow);
+}
+
+.brand-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+.brand-sub {
+  font-size: 11px;
+  color: var(--wb-color-text-3);
+}
+
+/* 关闭按钮只在抽屉态出现 */
+.brand-close {
+  margin-left: auto;
+
+  .bp-md({
+    display: none;
+  });
+}
+
+/* 导航本身的外观全在 WbNav 里；这里只负责它在侧栏中的占位与滚动 */
+.sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.sidebar-foot {
+  padding-top: @space-4;
+  display: flex;
+  flex-direction: column;
+  gap: @space-2;
+}
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+  min-width: 0;
+}
+
+.user-chip__meta {
+  min-width: 0;
+}
+.user-chip__name {
+  font-size: 13px;
+  font-weight: 600;
+  .truncate();
+}
+.user-chip__sub {
+  font-size: 11px;
+  color: var(--wb-color-text-3);
+}
+
+/* ---------- 主区 ---------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+
+  .bp-md({
+    margin-left: @sidebar-w;
+  });
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: @space-3;
+
+  padding: @space-3 @space-5;
+  min-height: @topbar-h;
+}
+
+.topbar-search {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+
+  flex: 1;
+  max-width: 380px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 13px;
+
+  color: var(--wb-color-text-3);
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+  border: 1px solid var(--wb-glass-border-soft);
+
+  /* 手机档收成图标，避免顶栏被撑爆 */
+  display: none;
+
+  .bp-sm({
+    display: flex;
+  });
+}
+
+.topbar-search__input {
+  flex: 1;
+  min-width: 0;
+  color: var(--wb-color-text-2);
+  font-size: 13px;
+
+  &::placeholder {
+    color: var(--wb-color-text-3);
+  }
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+  margin-left: auto;
+}
+
+/* 注意：顶栏刻意**不放**玻璃浓度控件 ——
+   它属于「设置 › 外观」，属于偶尔调一次的偏好，
+   摆在这里会挤占空间并让顶栏失去焦点（见 docs/落地陷阱与验收清单.md §6）。
+   需要调节时去 /dev/ui 的验收控制台。 */
+
+/* ---------- 配色弹层 ---------- */
+.palette-wrap {
+  position: relative;
+}
+
+.palette-pop {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: @z-dropdown;
+
+  width: 198px;
+  padding: @space-2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  border-radius: var(--wb-radius-md);
+  animation: wb-fade-up @dur-fast @ease-out both;
+}
+
+.acc-chip {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: @radius-sm;
+
+  font-size: 12.5px;
+  color: var(--wb-color-text-2);
+  text-align: left;
+
+  transition: background @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+  }
+}
+
+.acc-chip.is-active {
+  color: var(--wb-color-text-1);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--wb-color-primary) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-color-primary) 40%, transparent);
+}
+
+.acc-chip__dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--wb-accent-dot);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+
+@keyframes wb-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  padding: 0 @space-5 @space-7;
+}
+
+/* 手机档收紧内容内边距 */
+.bp-sm({
+  .content {
+    padding: 0 @space-4 @space-6;
+  }
+});
+</style>
