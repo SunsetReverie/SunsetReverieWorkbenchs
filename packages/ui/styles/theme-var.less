@@ -95,6 +95,14 @@
   --wb-radius-sm: 12px;
   --wb-radius-pill: 99px;
 
+  /* 页面栅格间距（设计稿 token：--content-gap）。
+     暴露成 CSS 变量而不是只留在 Less 侧，是因为页面的 grid 需要用它，
+     而页面样式不是每次都方便拿到 Less token —— 实测踩过：
+     页面写了 var(--content-gap)（设计稿的名字），本项目从未定义这个变量，
+     gap 声明被浏览器静默丢弃，所有卡片贴在一起。
+     值来自 L1 的 @content-gap，这里只做暴露，不另立数值。 */
+  --wb-content-gap: @content-gap;
+
   /* 液体玻璃：材质基准 × 全局浓度系数，得到实际 blur */
   --wb-mat-blur-strong: calc(30px * var(--wb-glass-scale));
   --wb-mat-blur-standard: calc(26px * var(--wb-glass-scale));

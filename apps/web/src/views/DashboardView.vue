@@ -330,9 +330,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="hero__sub">
             <template v-if="todoStats">
-              今天有 {{ todoStats.counts.today }} 个待办、{{
-                todoStats.counts.overdue
-              }}
+              今天有 {{ todoStats.counts.today }} 个待办、{{ todoStats.counts.overdue }}
               个已逾期，保持专注，稳步推进 →
             </template>
             <template v-else>正在读取你的待办…</template>
@@ -345,8 +343,8 @@ onBeforeUnmount(() => {
             新建待办
           </WbButton>
           <WbButton variant="glass" @click="toast.info('「快速笔记」模块还在规划中')">
-快速笔记
-</WbButton>
+            快速笔记
+          </WbButton>
         </div>
       </div>
     </WbCard>
@@ -433,10 +431,8 @@ onBeforeUnmount(() => {
 
           <div class="row__side">
             <WbTag v-if="dueLabel(todo)" size="sm" :tone="dueTone(todo)">
-{{
-              dueLabel(todo)
-            }}
-</WbTag>
+              {{ dueLabel(todo) }}
+            </WbTag>
           </div>
         </li>
       </ul>
@@ -541,7 +537,7 @@ onBeforeUnmount(() => {
    ============================================================ */
 .dash {
   display: grid;
-  gap: var(--content-gap);
+  gap: var(--wb-content-gap);
   grid-template-columns: minmax(0, 1fr);
 
   /* ≥ MD：改 12 列栅格，卡片跨度按下面的三档映射 */

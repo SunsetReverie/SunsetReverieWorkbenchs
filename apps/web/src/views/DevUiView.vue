@@ -738,7 +738,7 @@ function pickAccent(key: AccentKey): void {
 .devui {
   display: flex;
   flex-direction: column;
-  gap: var(--content-gap);
+  gap: var(--wb-content-gap);
   padding-top: @space-4;
 }
 
@@ -933,7 +933,7 @@ function pickAccent(key: AccentKey): void {
 /* ---------- 组件矩阵 ---------- */
 .grid-2 {
   display: grid;
-  gap: var(--content-gap);
+  gap: var(--wb-content-gap);
   grid-template-columns: minmax(0, 1fr);
 
   .bp-lg({
