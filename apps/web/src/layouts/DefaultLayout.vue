@@ -425,6 +425,17 @@ async function handleLogout(): Promise<void> {
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
 
+  transition:
+    border-color @dur-fast @ease-out,
+    box-shadow @dur-fast @ease-out;
+
+  /* 这个 input 是裸的（reset.less 里已去掉它的原生轮廓），
+     焦点指示必须由容器提供，否则 Tab 聚焦时看不到焦点在哪 */
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--wb-color-primary) 62%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+  }
+
   /* 手机档收成图标，避免顶栏被撑爆 */
   display: none;
 

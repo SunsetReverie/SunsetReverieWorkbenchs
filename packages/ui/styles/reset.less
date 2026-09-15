@@ -102,6 +102,25 @@ img {
   outline: none;
 }
 
+/* ------------------------------------------------------------
+   有「容器级焦点指示」的输入控件，不要再画原生轮廓。
+
+   WbInput / WbDateInput 的外壳用 :focus-within 提供了贴合设计的指示
+   （描边变色 + 一圈柔和光晕）。上面这条全局 :focus-visible 规则会
+   **同时**命中它们内部的原生 input —— 文本类控件即使鼠标点击也匹配
+   :focus-visible（规范如此：可键盘输入的元素聚焦即匹配），
+   于是出现「自绘光晕 + 原生蓝框」叠在一起。
+
+   ⚠️ 这条规则成立的**前提**是每个裸 input 都有容器级指示。当前仅两处：
+      WbInput / WbDateInput（:focus-within）、顶栏搜索（:focus-within）。
+      新增裸 input 时必须二选一：给它套一个 :focus-within 的容器，
+      或把它从这条规则里排除 —— 否则键盘用户将完全看不到焦点在哪。
+   ------------------------------------------------------------ */
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
 /* 小屏正文下限 13px（靠收紧间距换空间，而不是牺牲可读性） */
 @media (max-width: 639px) {
   body {
