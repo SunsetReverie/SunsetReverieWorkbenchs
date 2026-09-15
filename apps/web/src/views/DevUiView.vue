@@ -861,10 +861,12 @@ function pickAccent(key: AccentKey): void {
 .contrast {
   display: grid;
   gap: @space-3;
-  grid-template-columns: 1fr;
+  /* minmax(0, 1fr) 而非 1fr：1fr 的隐含最小宽度是 min-content，
+     列里有长文本（如玻璃配方说明）时会被撑破，表现为「宽度不均匀」 */
+  grid-template-columns: minmax(0, 1fr);
 
   .bp-sm({
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   });
 }
 
@@ -932,10 +934,10 @@ function pickAccent(key: AccentKey): void {
 .grid-2 {
   display: grid;
   gap: var(--content-gap);
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 
   .bp-lg({
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   });
 }
 
