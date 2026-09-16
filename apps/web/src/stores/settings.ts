@@ -58,6 +58,33 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  /**
+   * 立即写入若干设置项（不做防抖）。
+   *
+   * 与外观的防抖回写分开：外观是「连续拖动色板」这类高频操作，必须防抖；
+   * 而调用这个方法的是**状态切换**（开始/暂停/结束番茄），次数少且每次都有意义，
+   * 防抖反而会让「刚暂停就关页面」丢失最后的写入。
+   *
+   * @param entries 设置项（key 为点号路径）
+   * @returns 是否写入成功
+   */
+  async function setKeys(entries: Record<string, unknown>): Promise<boolean> {
+    saving.value = true;
+    lastError.value = null;
+    try {
+      await api.patch('/settings', entries);
+      // 同步本地副本：否则下一次读 `data` 会拿到写入前的旧值，
+      // 而调用方可能刚写下就立刻读回（例如刷新后立即恢复计时状态）
+      if (data.value) data.value = { ...data.value, ...entries } as Settings;
+      return true;
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : '保存设置失败';
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
   /** 退出登录时复位，避免下一个会话沿用上一个的标记 */
   function reset(): void {
     loaded.value = false;
@@ -97,5 +124,5 @@ export const useSettingsStore = defineStore('settings', () => {
     },
   );
 
-  return { loaded, data, saving, lastError, load, reset };
+  return { loaded, data, saving, lastError, load, setKeys, reset };
 });

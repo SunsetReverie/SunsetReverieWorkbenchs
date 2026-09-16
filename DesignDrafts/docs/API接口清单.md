@@ -164,12 +164,13 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 
 ### 3.9 番茄钟 `/pomodoro`
 
-| 方法  | 路径                     | 说明                                                                                        |
-| ----- | ------------------------ | ------------------------------------------------------------------------------------------- |
-| GET   | `/pomodoro/sessions`     | `?date=2026-09-15` 或 `?from=&to=`；默认返回今日                                            |
-| POST  | `/pomodoro/sessions`     | 创建会话（阶段开始时）。`{ todoId?, phase, plannedSeconds, startedAt, taskLabel? }`         |
-| PATCH | `/pomodoro/sessions/:id` | 更新（结束时）。`{ endedAt, actualSeconds, completed, interrupted }`                        |
-| GET   | `/pomodoro/stats`        | `?range=today\|week` → `{ doneCount, focusSeconds, completionRate, streakDays, records[] }` |
+| 方法  | 路径                     | 说明                                                                                                        |
+| ----- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| GET   | `/pomodoro/sessions`     | `?date=2026-09-15` 或 `?from=&to=`；默认返回今日                                                            |
+| POST  | `/pomodoro/sessions`     | 创建会话（阶段开始时）。`{ todoId?, phase, plannedSeconds, startedAt, taskLabel? }`                         |
+| PATCH | `/pomodoro/sessions/:id` | 更新（结束时）。`{ endedAt, actualSeconds, completed, interrupted }`                                        |
+| GET   | `/pomodoro/stats`        | `?range=today\|week\|month` → `{ doneCount, focusSeconds, completionRate, streakDays, byDay[], records[] }` |
+| GET   | `/pomodoro/weekly`       | 仪表盘卡片：`{ seconds, previousSeconds, deltaPercent, days[] }`，**固定 7 项且已补零**                     |
 
 > **计时状态在客户端**（刷新可恢复，见 `settings.pomodoro.runningSession`），服务端只做「会话记账」。
 > 这样即使服务重启或网络中断，计时也不会错乱 —— 这也是不用服务端定时器的原因。

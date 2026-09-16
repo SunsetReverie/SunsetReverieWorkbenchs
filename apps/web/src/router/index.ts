@@ -49,6 +49,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '收藏夹' },
       },
       {
+        path: 'pomodoro',
+        name: 'pomodoro',
+        component: () => import('../views/PomodoroView.vue'),
+        meta: { title: '番茄钟' },
+      },
+      {
         path: 'files',
         name: 'files',
         component: () => import('../views/FilesView.vue'),

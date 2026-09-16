@@ -98,6 +98,30 @@ export function formatDuration(seconds: number): string {
 }
 
 /**
+ * 格式化倒计时（秒 → `25:00`）。
+ *
+ * 与 `formatClock` 的区别：那个格式化的是「一天中的时刻」，
+ * 这个是格式化「一段时长」，因此超过 1 小时会显示成 `1:05:00` 而不是 `01:05`。
+ *
+ * @param seconds 秒数（负数按 0 处理）
+ * @param showHours 是否强制显示小时位（保持布局稳定时有用）
+ * @returns 形如 `25:00` / `05:30` / `1:05:00`
+ */
+export function formatCountdown(seconds: number, showHours = false): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+
+  const mm = `${minutes}`.padStart(2, '0');
+  const ss = `${secs}`.padStart(2, '0');
+
+  // 有小时位时，分钟不再补零（`1:5:00` 不好看，`1:05:00` 也不该多一位）
+  if (hours > 0 || showHours) return `${hours}:${mm}:${ss}`;
+  return `${mm}:${ss}`;
+}
+
+/**
  * 相对时间文案（列表里的「3 天前」「昨天」）。
  *
  * 为什么不直接用 `Intl.RelativeTimeFormat`：它会输出「3天前」这类

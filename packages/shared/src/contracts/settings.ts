@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunningSession } from './pomodoro';
 import { ACCENT_KEYS, GLASS_LEVELS, THEME_MODES } from '../constants/appearance';
 
 /**
@@ -41,6 +42,19 @@ export const SettingsSchema = z.object({
   'pomodoro.longBreakMinutes': z.number().int().min(1).max(60).default(15),
   'pomodoro.roundsPerCycle': z.number().int().min(2).max(8).default(4),
   'pomodoro.autoNext': z.boolean().default(true),
+
+  /**
+   * 正在进行的计时状态（刷新后可接上）。
+   *
+   * 放在设置里而不是单独建表：它是**设备级的瞬时状态**，
+   * 不是业务数据 —— 不需要历史、不需要查询、不需要外键。
+   * 生命周期也正好吻合：换一次设置就顺带保住了。
+   *
+   * ⚠️ 只在**状态切换时**写入（开始 / 暂停 / 继续 / 结束），不是每秒写一次。
+   * 每秒持久化会把设置接口变成高频写入，而且毫无必要 ——
+   * 剩余时间由「开始时刻 + 暂停时长」现算，见 core 的 pomodoro/timer.ts。
+   */
+  'pomodoro.runningSession': RunningSession.nullable().default(null),
 
   // ---- 数据与备份 ----
   'backup.autoEnabled': z.boolean().default(true),

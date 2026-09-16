@@ -67,4 +67,5 @@ export {
   bookmarkTags,
   fileFolders,
   files,
+  pomodoroSessions,
 } from './schema';

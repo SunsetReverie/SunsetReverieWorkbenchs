@@ -375,6 +375,43 @@ export const files = sqliteTable(
   ],
 );
 
+/** 番茄钟会话 */
+export const pomodoroSessions = sqliteTable(
+  'pomodoro_sessions',
+  {
+    id: text('id').primaryKey(),
+    /** 关联任务；删除任务时置空（历史记录仍保留，只是不再关联） */
+    todoId: text('todo_id').references(() => todos.id, { onDelete: 'set null' }),
+    /** focus | short_break | long_break */
+    phase: text('phase').notNull(),
+    plannedSeconds: integer('planned_seconds').notNull(),
+    /** 实际专注秒数；中断的会话也记它，但统计时不计入 */
+    actualSeconds: integer('actual_seconds').notNull().default(0),
+    startedAt: integer('started_at').notNull(),
+    /** null 表示尚未结束（应用被强杀会留下这种记录） */
+    endedAt: integer('ended_at'),
+    completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+    interrupted: integer('interrupted', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * 任务标题**快照**。
+     *
+     * 不靠 join 取当前标题：任务改名后，历史记录里的「在做什么」
+     * 会跟着变成另一个名字，那等于篡改历史。
+     */
+    taskLabel: text('task_label'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    // 今日记录 / 每日统计：按开始时间倒序取
+    index('idx_pomo_started').on(table.startedAt),
+    // 按任务聚合专注时长。用部分索引排除「自由专注」（todo_id 为空）——
+    // 这类记录在按任务聚合时永远用不上，不必进索引
+    index('idx_pomo_todo')
+      .on(table.todoId)
+      .where(sql`todo_id IS NOT NULL`),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -392,4 +429,5 @@ export const schema = {
   bookmarkTags,
   fileFolders,
   files,
+  pomodoroSessions,
 };

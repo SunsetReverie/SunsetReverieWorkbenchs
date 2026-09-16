@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { resolveDueState } from '@workbench/core';
+import { formatCountdown, resolveDueState } from '@workbench/core';
 import {
   WbAvatar,
   WbButton,
@@ -13,7 +13,7 @@ import {
   type IconName,
   type Tone,
 } from '@workbench/ui';
-import type { Paginated, Todo, TodoStats, ToggleTodoResult } from '@workbench/shared';
+import type { Paginated, Todo, TodoStats, ToggleTodoResult, WeeklyFocus } from '@workbench/shared';
 import { api } from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { useRouter } from 'vue-router';
@@ -145,6 +145,15 @@ const todoStats = ref<TodoStats | null>(null);
 /** 是否首次加载中 */
 const loading = ref(true);
 
+/**
+ * 本周专注。
+ *
+ * 单独一个请求而不是并进 loadDashboard 的 Promise.all：
+ * 番茄统计与待办互不依赖，任一失败不该连累另一个 ——
+ * 早先把它们绑在一起时，待办接口一抖整页卡片都会空掉。
+ */
+const weekFocus = ref<WeeklyFocus | null>(null);
+
 /** 今日已完成数 */
 const todayDoneCount = computed(
   () => todayTodos.value.filter((item) => item.status === 'done').length,
@@ -165,7 +174,39 @@ async function loadDashboard(): Promise<void> {
   } finally {
     loading.value = false;
   }
+
+  try {
+    weekFocus.value = await api.get<WeeklyFocus>('/pomodoro/weekly');
+  } catch {
+    // 专注数据拿不到只影响这一张卡片，静默保留占位
+  }
 }
+
+/**
+ * 柱状图高度（按本周最大值归一）。
+ *
+ * 全周都是 0 时给 4% 的矮条而不是 0：一条完全看不见的柱子
+ * 会让人以为是渲染错误，而不是「这天没有专注」。
+ *
+ * @param seconds 当天的专注秒数
+ * @returns CSS 高度百分比
+ */
+function barHeight(seconds: number): string {
+  const max = Math.max(...(weekFocus.value?.days ?? []).map((day) => day.focusSeconds), 0);
+  if (max === 0) return '4%';
+  return `${Math.max(4, Math.round((seconds / max) * 100))}%`;
+}
+
+/**
+ * 本周专注的展示文本。
+ *
+ * @returns 形如 `3.5 h`
+ */
+const weekFocusHours = computed(() => {
+  const seconds = weekFocus.value?.seconds ?? 0;
+  if (seconds === 0) return '0';
+  return (seconds / 3600).toFixed(1);
+});
 
 /**
  * 取消/完成一条今日待办。
@@ -507,12 +548,30 @@ onBeforeUnmount(() => {
       </template>
 
       <div class="stat-row">
-        <div class="stat-num">—</div>
-        <div class="stat-hint">番茄钟尚未接入</div>
+        <div class="stat-num">{{ weekFocusHours }}</div>
+        <div class="stat-hint">
+          小时
+          <template v-if="weekFocus && weekFocus.deltaPercent !== 0">
+            · 较上周
+            <span :class="weekFocus.deltaPercent > 0 ? 'up' : 'down'">
+              {{ weekFocus.deltaPercent > 0 ? '+' : '' }}{{ weekFocus.deltaPercent }}%
+            </span>
+          </template>
+          <template v-else-if="!weekFocus"> · 加载中</template>
+        </div>
       </div>
 
-      <div class="bars" aria-hidden="true">
-        <span v-for="index in 7" :key="index" class="bar bar--empty" />
+      <div class="bars">
+        <span
+          v-for="day in weekFocus?.days ?? []"
+          :key="day.dateKey"
+          class="bar"
+          :class="{ 'bar--empty': day.focusSeconds === 0 }"
+          :style="{ height: barHeight(day.focusSeconds) }"
+          :title="`${day.dateKey} · ${formatCountdown(day.focusSeconds)}`"
+        />
+        <!-- 数据未到时占位，避免卡片高度跳动 -->
+        <span v-for="index in weekFocus ? 0 : 7" :key="`ph-${index}`" class="bar bar--empty" />
       </div>
       <div class="bars__labels" aria-hidden="true">
         <span v-for="label in WEEK_LABELS" :key="label">{{ label }}</span>
@@ -897,6 +956,16 @@ onBeforeUnmount(() => {
 .stat-hint {
   font-size: 11.5px;
   color: var(--wb-color-text-3);
+}
+
+/* 环比：涨用绿、跌用红。刻意不用主色 —— 主色会随配色主题变，
+   而「涨/跌」的语义色必须稳定 */
+.stat-hint .up {
+  color: var(--wb-color-success);
+}
+
+.stat-hint .down {
+  color: var(--wb-color-danger);
 }
 
 .bars {

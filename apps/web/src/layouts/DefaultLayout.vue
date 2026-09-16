@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { formatCountdown } from '@workbench/core';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
 import {
@@ -21,6 +22,7 @@ import { useTodosStore } from '../stores/todos';
 import { useNotesStore } from '../stores/notes';
 import { useBookmarksStore } from '../stores/bookmarks';
 import { useFilesStore } from '../stores/files';
+import { usePomodoroStore } from '../stores/pomodoro';
 
 import { useAutoLock } from '../composables/useAutoLock';
 import LockOverlay from '../components/LockOverlay.vue';
@@ -34,6 +36,7 @@ const todos = useTodosStore();
 const notes = useNotesStore();
 const bookmarks = useBookmarksStore();
 const files = useFilesStore();
+const pomodoro = usePomodoroStore();
 
 /**
  * 侧栏导航配置。
@@ -49,6 +52,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
   { key: 'bookmarks', label: '收藏夹', icon: 'star', to: '/bookmarks' },
   { key: 'files', label: '文件管理', icon: 'folder', to: '/files' },
+  { key: 'pomodoro', label: '番茄钟', icon: 'timer', to: '/pomodoro' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'settings', label: '设置', icon: 'settings' },
@@ -109,7 +113,22 @@ const drawerOpen = ref(false);
  */
 const commandOpen = ref(false);
 
-onMounted(() => window.addEventListener('keydown', onGlobalKeydown));
+onMounted(async () => {
+  window.addEventListener('keydown', onGlobalKeydown);
+
+  /*
+   * 恢复番茄计时。
+   *
+   * 放在布局而不是番茄页面里，有两个必须的理由：
+   * 1. 在别的页面刷新时也要能接上 —— 否则计时会停在刷新前那一刻，
+   *    而用户以为自己还在专注；
+   * 2. 顶栏胶囊要在任何页面都能显示剩余时间。
+   *
+   * 设置由路由守卫加载，这里只等它完成再读 `pomodoro.runningSession`。
+   */
+  if (!settings.loaded) await settings.load();
+  await pomodoro.restore();
+});
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
 
 /**
@@ -146,6 +165,7 @@ async function handleLogout(): Promise<void> {
   notes.reset();
   bookmarks.reset();
   files.reset();
+  pomodoro.reset();
   void router.push({ name: 'login' });
 }
 
@@ -239,6 +259,24 @@ function openPalette(): void {
         </button>
 
         <div class="topbar-actions">
+          <!--
+            番茄钟常驻胶囊。
+            只在计时中显示：空闲时顶栏不该多一个没信息量的按钮。
+            放顶栏而不是只放番茄页，是因为计时器是**跨页面**的 ——
+            用户在笔记页也该看得见还剩多久。
+          -->
+          <button
+            v-if="pomodoro.running"
+            class="pomo-pill"
+            :class="{ 'is-paused': pomodoro.paused, 'is-break': !pomodoro.isFocus }"
+            type="button"
+            :aria-label="`番茄钟剩余 ${formatCountdown(pomodoro.remaining)}，点击查看`"
+            @click="router.push({ name: 'pomodoro' })"
+          >
+            <WbIcon name="timer" :size="14" />
+            <span class="pomo-pill__time">{{ formatCountdown(pomodoro.remaining) }}</span>
+          </button>
+
           <!-- 配色切换 -->
           <div ref="paletteRef" class="palette-wrap">
             <WbIconButton
@@ -502,6 +540,38 @@ function openPalette(): void {
   .bp-sm({
     display: flex;
   });
+}
+
+.pomo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  height: 30px;
+  padding: 0 11px;
+  border-radius: @radius-pill;
+
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-color-on-primary);
+
+  background: var(--wb-gradient);
+  box-shadow: 0 4px 12px var(--wb-glow);
+
+  .focus-ring();
+
+  /* 暂停时去饱和：一眼能看出「它没在走」 */
+  &.is-paused {
+    opacity: 0.55;
+  }
+
+  /* 休息阶段用中性色，与专注区分开 */
+  &.is-break {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-text-3) 16%, transparent);
+    box-shadow: none;
+  }
 }
 
 .topbar-search__text {
