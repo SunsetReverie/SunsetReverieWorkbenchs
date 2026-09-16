@@ -162,6 +162,13 @@ export const SseToolCall = z.object({
   summary: z.string(),
   /** 是否需要用户确认（写操作一律 true） */
   requiresConfirm: z.boolean(),
+  /**
+   * 是否因为「本会话已批准过这个**确切地址**」而跳过了询问。
+   *
+   * 界面据此说明原因。静默跳过确认会让人以为工具自己跑起来了 ——
+   * 而用户对「它为什么没问我」必须能立刻得到答案。
+   */
+  remembered: z.boolean().optional(),
 });
 
 /**
@@ -258,6 +265,15 @@ export const ToolInvocation = z.object({
   resolvedAt: z.number().int().nullable(),
 });
 export type ToolInvocation = z.infer<typeof ToolInvocation>;
+
+/** 已批准读取的地址 */
+export const WebApproval = z.object({
+  id: z.string(),
+  url: z.string(),
+  approvedAt: z.number().int(),
+  expiresAt: z.number().int(),
+});
+export type WebApproval = z.infer<typeof WebApproval>;
 
 /** 待确认工具调用的查询参数 */
 export const ToolListQuery = z.object({

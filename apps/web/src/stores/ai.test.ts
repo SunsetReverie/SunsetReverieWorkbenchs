@@ -385,6 +385,7 @@ describe('★ 写操作确认卡片', () => {
     encodeSseEvent('tool_call', {
       id,
       kind: 'write',
+      remembered: false,
       name,
       arguments: { title: '写周报' },
       summary: '创建待办「写周报」',
@@ -425,6 +426,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: { title: '写周报' },
         summary: '创建待办「写周报」',
@@ -465,6 +468,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -514,6 +519,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: { title: 'x' },
         summary: '创建待办「x」',
@@ -551,6 +558,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: '创建待办',
@@ -586,6 +595,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -610,6 +621,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -635,6 +648,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv1',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -657,6 +672,7 @@ describe('★ 写操作确认卡片', () => {
       encodeSseEvent('tool_call', {
         id: 'read_call_1',
         kind: 'read',
+        remembered: false,
         name: 'fetch_url',
         arguments: { url: 'https://example.com' },
         summary: '读取网页 https://example.com',
@@ -689,6 +705,7 @@ describe('★ 写操作确认卡片', () => {
       encodeSseEvent('tool_call', {
         id: 'read_call_2',
         kind: 'read',
+        remembered: false,
         name: 'fetch_url',
         arguments: { url: 'http://127.0.0.1/' },
         summary: '读取网页 http://127.0.0.1/',
@@ -721,6 +738,7 @@ describe('★ 写操作确认卡片', () => {
       inv_read: {
         id: 'inv_read',
         kind: 'read',
+        remembered: false,
         name: 'fetch_url',
         arguments: { url: 'https://example.com' },
         summary: '允许读取 example.com 上的网页吗？',
@@ -758,6 +776,7 @@ describe('★ 写操作确认卡片', () => {
       read_call_3: {
         id: 'read_call_3',
         kind: 'read',
+        remembered: false,
         name: 'fetch_url',
         arguments: {},
         summary: '',
@@ -775,6 +794,78 @@ describe('★ 写操作确认卡片', () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
+  it('★ 跳过了询问的读取会被标注（用户对「它怎么没问我」必须能立刻得到答案）', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      encodeSseEvent('tool_call', {
+        id: 'read_again',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'https://example.com/article' },
+        summary: '读取 https://example.com/article',
+        requiresConfirm: false,
+        remembered: true,
+      }),
+      encodeSseEvent('tool_result', {
+        id: 'read_again',
+        ok: true,
+        summary: '已读取《文章》（example.com）',
+        undoable: false,
+      }),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('再读一遍');
+
+    expect(store.toolCards.read_again?.remembered).toBe(true);
+    // 没有询问，也就没有待确认记录
+    expect(store.toolCards.read_again?.status).toBe('executed');
+  });
+
+  it('第一次读取不会被标为「已记住」', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      encodeSseEvent('tool_call', {
+        id: 'read_first',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'https://example.com/a' },
+        summary: '允许读取 example.com 上的网页吗？',
+        requiresConfirm: true,
+      }),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'tool_pending', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('看看这个');
+
+    expect(store.toolCards.read_first?.remembered).toBe(false);
+    expect(store.toolCards.read_first?.status).toBe('pending');
+  });
+
+  it('★ 能列出并撤销「已允许读取的地址」', async () => {
+    const store = readyStore();
+
+    vi.mocked(api.get).mockResolvedValue([
+      { id: 'w1', url: 'https://example.com/a', approvedAt: 1 },
+      { id: 'w2', url: 'https://other.test/b', approvedAt: 2 },
+    ] as never);
+
+    await store.loadApprovedUrls();
+    expect(store.approvedUrls).toHaveLength(2);
+
+    vi.mocked(api.delete).mockResolvedValue(undefined as never);
+    await store.forgetApproval('w1');
+
+    expect(store.approvedUrls.map((item) => item.id)).toEqual(['w2']);
+    expect(vi.mocked(api.delete)).toHaveBeenCalledWith('/ai/web-approvals/w1');
+  });
+
   it('cardsOf 只返回该消息的卡片（内联渲染用）', () => {
     const store = readyStore();
     store.toolCards = {
@@ -782,6 +873,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'a',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -794,6 +887,8 @@ describe('★ 写操作确认卡片', () => {
         id: 'b',
 
         kind: 'write',
+
+        remembered: false,
         name: 'create_note',
         arguments: {},
         summary: '',

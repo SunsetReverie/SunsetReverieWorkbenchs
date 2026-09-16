@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ERROR_CODES, type ToolCall, type ToolInvocation } from '@workbench/shared';
 import { AppError } from '../lib/errors';
 import { ulid } from '../lib/ulid';
@@ -169,6 +170,103 @@ export function resolveDanglingToolCalls(sessionId: string): number {
   return resolved;
 }
 
+/* ==================== 已批准地址的记忆 ==================== */
+
+/**
+ * 批准的有效期（毫秒）。
+ *
+ * 它只是个**兜底清理**用的上限：真正的边界是「同一个会话」——
+ * 收益（模型对自己的追问重读同一页）几乎都发生在会话内，
+ * 而会话天然有边界。
+ */
+const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 地址的批准键。
+ *
+ * ⚠️ **就是将要请求的那个确切地址本身，不能换成域名。**
+ * 换成域名会重新打开数据外泄通道：攻击者不需要拥有域名，
+ * 任何站点的开放重定向或回显参数的端点都能当出口，
+ * 而外泄只看请求有没有发出去。按确切地址记忆时，
+ * 外泄网址必然携带数据、因此必然与批准过的那一个不同。
+ *
+ * 这里用 sha256 是因为唯一索引要建在定长列上（地址最长可达 2000 字符）。
+ *
+ * @param url 规范化后的地址
+ * @returns 十六进制哈希
+ */
+function hashUrl(url: string): string {
+  return createHash('sha256').update(url).digest('hex');
+}
+
+/**
+ * 这个地址在本会话里是否已被用户批准过。
+ *
+ * @param sessionId 会话 id
+ * @param url 规范化后的地址
+ * @returns 已批准返回 true
+ */
+export function isUrlApproved(sessionId: string, url: string): boolean {
+  return aiRepo.hasWebApproval(sessionId, hashUrl(url), Date.now());
+}
+
+/**
+ * 记住「用户批准读取这个地址」。
+ *
+ * @param sessionId 会话 id
+ * @param url 规范化后的地址
+ */
+export function rememberUrlApproval(sessionId: string, url: string): void {
+  const now = Date.now();
+
+  // 顺手清理过期记录：单用户应用不值得为它起一个定时任务
+  aiRepo.deleteExpiredWebApprovals(now);
+
+  aiRepo.upsertWebApproval({
+    id: ulid(),
+    url,
+    urlHash: hashUrl(url),
+    sessionId,
+    approvedAt: now,
+    expiresAt: now + APPROVAL_TTL_MS,
+  });
+}
+
+/**
+ * 列出已批准的地址（供设置页展示与撤销）。
+ *
+ * @param sessionId 限定会话；不传表示全部
+ * @returns 记录列表
+ */
+export function listApprovedUrls(sessionId?: string): Array<{
+  id: string;
+  url: string;
+  approvedAt: number;
+  expiresAt: number;
+}> {
+  return aiRepo.listWebApprovals(sessionId).map((row) => ({
+    id: row.id,
+    url: row.url,
+    approvedAt: row.approvedAt,
+    expiresAt: row.expiresAt,
+  }));
+}
+
+/**
+ * 撤销一条批准。
+ *
+ * 撤销之后，同一个地址会重新开始询问 —— 这是用户「收回授权」的唯一入口，
+ * 因此它必须有：一个只能给不能收的授权不是授权。
+ *
+ * @param id 记录 id
+ * @throws AppError(NOT_FOUND) 记录不存在
+ */
+export function forgetUrlApproval(id: string): void {
+  if (!aiRepo.deleteWebApproval(id)) {
+    throw new AppError(ERROR_CODES.NOT_FOUND, '该授权不存在或已被移除');
+  }
+}
+
 /* ==================== 提议（模型请求调用） ==================== */
 
 /**
@@ -206,6 +304,12 @@ export interface ToolCallEvent {
   summary: string;
   /** 是否需要用户确认 */
   requiresConfirm: boolean;
+  /**
+   * 是否因为「本会话已批准过这个确切地址」而**跳过了询问**。
+   *
+   * 界面据此如实说明原因：静默跳过确认会让人以为工具自己就跑了。
+   */
+  remembered?: boolean;
 }
 
 /**
@@ -317,7 +421,19 @@ export async function proposeToolCall(
    * 没有可撤销的东西。共用一套状态机而不是各写一套，是为了避免
    * 「两套里有一套漏了 CAS」这种事 —— 上一轮已经吃过一次这个亏。
    */
-  if (tool.write || tool.needsApproval === true) {
+  /*
+   * 需批准的工具先看「本会话是否已经批准过**这个确切地址**」。
+   *
+   * 命中的话直接执行，不再打扰用户 —— 被记住的是「同样的这次请求」，
+   * 而不是「这个站点」，因此外泄网址（必然携带数据）仍然会走到询问那一步。
+   */
+  const approvalTarget = tool.needsApproval === true ? tool.approvalTarget?.(args) : undefined;
+  const alreadyApproved =
+    approvalTarget !== undefined &&
+    approvalTarget !== '' &&
+    isUrlApproved(sessionId, approvalTarget);
+
+  if (!alreadyApproved && (tool.write || tool.needsApproval === true)) {
     const invocationId = ulid();
     aiRepo.insertInvocation({
       id: invocationId,
@@ -368,6 +484,9 @@ export async function proposeToolCall(
     arguments: args as Record<string, unknown>,
     summary: tool.describe(args),
     requiresConfirm: false,
+    // 如实告知「这次没有问你」以及为什么 —— 静默跳过确认
+    // 会让人觉得「它怎么自己就去了」
+    remembered: alreadyApproved,
   });
 
   let content: string;
@@ -401,6 +520,7 @@ export async function proposeToolCall(
       arguments: args as Record<string, unknown>,
       summary,
       requiresConfirm: false,
+      remembered: alreadyApproved,
     },
   };
 }
@@ -524,6 +644,19 @@ export async function confirmInvocation(
   }
 
   const outcome = result.outcome;
+
+  /*
+   * 记下「用户批准了这个地址」。
+   *
+   * 记的是**已校验参数里的那个确切地址**（而不是模型给的原始字符串），
+   * 因为下一次判断批准时用的也是校验后的值 —— 两者必须同源，
+   * 否则会出现「批准了却记不上」或更糟的「记上了别的地址」。
+   */
+  if (tool.needsApproval === true && !tool.write) {
+    const target = tool.approvalTarget?.(args);
+    if (target) rememberUrlApproval(sessionId, target);
+  }
+
   aiRepo.updateInvocation(invocationId, {
     status: 'executed',
     result: JSON.stringify({ content: outcome.content }),

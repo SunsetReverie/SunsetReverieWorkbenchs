@@ -112,6 +112,18 @@ export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
    */
   needsApproval?: boolean;
   /**
+   * 从参数里取出「被访问的目标」，用于**批准记忆**与展示。
+   *
+   * 由工具自己声明而不是让编排层去猜哪个参数是地址：
+   * 猜的写法（比如「取名叫 url 的字段」）在新增工具时会静默失效 ——
+   * 而失效的方向恰好是「记不住批准」，也就是每次都要问（安全），
+   * 但也可能是「记错了目标」（不安全）。声明出来就不用猜。
+   *
+   * 与方法语法的 `describe` / `execute` 同理：方法语法下参数是**双变**检查，
+   * 具体类型的实现才能放进「参数已擦除」的注册表里。
+   */
+  approvalTarget?(args: z.infer<S>): string;
+  /**
    * 是否只在「联网检索」打开时才可用。
    *
    * 关掉开关时这个工具**根本不会下发给模型**（`findTool` 也查不到），
@@ -313,6 +325,8 @@ const fetchUrl: ToolDefinition = {
   requiresWebSearch: true,
   // ★ 每次读取都要用户点头：见 needsApproval 的说明（数据外泄通道）
   needsApproval: true,
+  // 批准记忆的键就是**将要请求的那个确切地址**（不是域名，理由见 webApprovals 表）
+  approvalTarget: (args: { url: string }) => args.url,
   schema: z.object({
     url: z
       .string()

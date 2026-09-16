@@ -1,6 +1,6 @@
-import { and, count, desc, eq, isNull, like, lt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, like, lt, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { chatMessages, chatSessions, toolInvocations } from '../db/schema';
+import { chatMessages, chatSessions, toolInvocations, webApprovals } from '../db/schema';
 
 /**
  * AI 助手仓储。
@@ -15,6 +15,8 @@ export type SessionInsert = typeof chatSessions.$inferInsert;
 export type MessageRow = typeof chatMessages.$inferSelect;
 export type MessageInsert = typeof chatMessages.$inferInsert;
 export type InvocationRow = typeof toolInvocations.$inferSelect;
+export type WebApprovalRow = typeof webApprovals.$inferSelect;
+export type WebApprovalInsert = typeof webApprovals.$inferInsert;
 export type InvocationInsert = typeof toolInvocations.$inferInsert;
 
 /* ==================== 会话 ==================== */
@@ -219,6 +221,91 @@ export function reconcileStreaming(now: number): number {
     .where(eq(chatMessages.status, 'streaming'))
     .run();
   void now;
+  return Number(result.changes);
+}
+
+/* ==================== 已批准的网页地址 ==================== */
+
+/**
+ * 记录一条「已批准读取这个地址」。
+ *
+ * 同 (会话, 地址) 重复批准时覆盖时间戳而不是报错：模型可能在同一轮里
+ * 多次请求同一个地址，用户点了两次「允许」不该变成一个错误。
+ *
+ * @param row 记录行
+ */
+export function upsertWebApproval(row: WebApprovalInsert): void {
+  getDb()
+    .insert(webApprovals)
+    .values(row)
+    .onConflictDoUpdate({
+      target: [webApprovals.sessionId, webApprovals.urlHash],
+      set: { approvedAt: row.approvedAt, expiresAt: row.expiresAt },
+    })
+    .run();
+}
+
+/**
+ * 查这个地址是否已被批准（且未过期）。
+ *
+ * @param sessionId 会话 id
+ * @param urlHash 地址哈希
+ * @param now 当前时间
+ * @returns 命中返回 true
+ */
+export function hasWebApproval(sessionId: string, urlHash: string, now: number): boolean {
+  const row = getDb()
+    .select({ id: webApprovals.id })
+    .from(webApprovals)
+    .where(
+      and(
+        eq(webApprovals.sessionId, sessionId),
+        eq(webApprovals.urlHash, urlHash),
+        gt(webApprovals.expiresAt, now),
+      ),
+    )
+    .limit(1)
+    .all()[0];
+
+  return row !== undefined;
+}
+
+/**
+ * 列出已批准的地址。
+ *
+ * @param sessionId 限定会话；不传表示全部
+ * @returns 记录列表（新批准的在前）
+ */
+export function listWebApprovals(sessionId?: string): WebApprovalRow[] {
+  const query = getDb().select().from(webApprovals);
+
+  return (sessionId ? query.where(eq(webApprovals.sessionId, sessionId)) : query)
+    .orderBy(desc(webApprovals.approvedAt))
+    .all();
+}
+
+/**
+ * 撤销一条批准。
+ *
+ * @param id 记录 id
+ * @returns 是否确实删除了一行
+ */
+export function deleteWebApproval(id: string): boolean {
+  const result = getDb().delete(webApprovals).where(eq(webApprovals.id, id)).run();
+  return Number(result.changes) > 0;
+}
+
+/**
+ * 清理过期记录。
+ *
+ * 在写入新批准时顺手调用（而不是起一个定时任务）：这是单用户本地应用，
+ * 定时器带来的复杂度远大于收益，而顺手清理能把表的大小控制在自然规模内。
+ *
+ * @param now 当前时间
+ * @returns 删除的行数
+ */
+export function deleteExpiredWebApprovals(now: number): number {
+  const result = getDb().delete(webApprovals).where(lt(webApprovals.expiresAt, now)).run();
   return Number(result.changes);
 }
 

@@ -67,6 +67,12 @@ export interface ToolCard {
   result: string;
   /** 是否提供撤销入口 */
   undoable: boolean;
+  /**
+   * 是否因为「本会话已批准过这个确切地址」而跳过了询问。
+   *
+   * 卡片据此说明原因：用户对「它为什么没问我」必须能立刻得到答案。
+   */
+  remembered: boolean;
   /** 所属的 assistant 消息（内联渲染用） */
   messageId: string | null;
 }
@@ -373,8 +379,11 @@ export const useAiStore = defineStore('ai', () => {
         name: string;
         arguments: Record<string, unknown>;
         summary: string;
+        requiresConfirm: boolean;
+        remembered?: boolean;
       };
 
+      const { requiresConfirm } = call;
       const existing = toolCards.value[call.id];
 
       toolCards.value = {
@@ -385,10 +394,18 @@ export const useAiStore = defineStore('ai', () => {
           name: call.name,
           arguments: call.arguments,
           summary: call.summary,
-          // 写操作等用户点确认；读操作服务端已经在执行了
-          status: call.kind === 'read' ? 'running' : 'pending',
+          /*
+           * 状态只看**要不要用户确认**，不看读/写。
+           *
+           * 曾经写成 `kind === 'read' ? 'running' : 'pending'` ——
+           * 那在「读操作一律直接执行」时是对的，但读取网页改成逐次批准之后
+           * 就错了：首次读取的卡片会被置为「读取中」，
+           * 于是**连「允许」按钮都不显示，用户永远无法批准**。
+           */
+          status: requiresConfirm ? 'pending' : 'running',
           result: existing?.result ?? '',
           undoable: false,
+          remembered: call.remembered === true,
           // 此刻正在生成的就是它所属的消息，直接挂上去
           messageId: existing?.messageId ?? streamingId.value,
         },
@@ -552,6 +569,41 @@ export const useAiStore = defineStore('ai', () => {
     void loadSessions();
   }
 
+  /* ==================== 已批准读取的地址 ==================== */
+
+  /** 用户已批准 AI 读取的地址（设置页展示与撤销用） */
+  const approvedUrls = ref<Array<{ id: string; url: string; approvedAt: number }>>([]);
+
+  /**
+   * 拉取已批准的地址列表。
+   */
+  async function loadApprovedUrls(): Promise<void> {
+    try {
+      approvedUrls.value =
+        await api.get<Array<{ id: string; url: string; approvedAt: number }>>('/ai/web-approvals');
+    } catch {
+      // 拉取失败不影响其它功能：这只是「让你看得见授权」的列表
+    }
+  }
+
+  /**
+   * 撤销一条授权。撤销后同一个地址会重新开始询问。
+   *
+   * @param id 记录 id
+   */
+  async function forgetApproval(id: string): Promise<void> {
+    try {
+      await api.delete('/ai/web-approvals/' + id);
+      approvedUrls.value = approvedUrls.value.filter((item) => item.id !== id);
+    } catch (error) {
+      streamError.value = {
+        kind: 'bad_request',
+        message: error instanceof Error ? error.message : '撤销失败',
+        retryable: false,
+      };
+    }
+  }
+
   /* ==================== 工具调用 ==================== */
 
   /**
@@ -590,6 +642,7 @@ export const useAiStore = defineStore('ai', () => {
           status: 'pending',
           result: '',
           undoable: false,
+          remembered: false,
           messageId: item.messageId,
         };
       }
@@ -767,6 +820,7 @@ export const useAiStore = defineStore('ai', () => {
     nextCursor.value = null;
     keyword.value = '';
     toolCards.value = {};
+    approvedUrls.value = [];
     streaming.value = false;
     loadingSessions.value = false;
     loadingMessages.value = false;
@@ -798,6 +852,9 @@ export const useAiStore = defineStore('ai', () => {
     renameSession,
     exportSession,
     toolCards,
+    approvedUrls,
+    loadApprovedUrls,
+    forgetApproval,
     cardsOf,
     loadPendingInvocations,
     confirmTool,

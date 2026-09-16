@@ -29,10 +29,12 @@ import {
 } from '@workbench/ui';
 import { api } from '../api/client';
 import { useSettingsStore } from '../stores/settings';
+import { useAiStore } from '../stores/ai';
 import SettingRow from '../components/SettingRow.vue';
 
 const route = useRoute();
 const settings = useSettingsStore();
+const ai = useAiStore();
 const theme = useThemeStore();
 
 /* ==================== 面板导航 ==================== */
@@ -359,6 +361,9 @@ async function doReset(): Promise<void> {
 /* ==================== 生命周期 ==================== */
 
 onMounted(async () => {
+  // 授权列表与设置无关（它是独立的数据），单独拉一次
+  void ai.loadApprovedUrls();
+
   if (!settings.loaded) await settings.load();
   if (typeof Notification !== 'undefined') notifyPermission.value = Notification.permission;
 
@@ -637,6 +642,41 @@ onMounted(async () => {
               @update:model-value="write('ai.webSearch', $event)"
             />
           </SettingRow>
+
+          <!--
+            已允许读取的地址：**必须能看见、也必须能收回**。
+
+            AI 读取网页是逐次批准的，而批准会被记住（同一个会话里
+            同一个地址不再询问）。一个只能给、不能收的授权不是授权；
+            而看不见授权列表的授权，用户根本不知道自己给过什么。
+          -->
+          <div class="set-sub">
+            <div class="set-sub__head">
+              <span>AI 已被允许读取的地址</span>
+              <span class="set-sub__count">{{ ai.approvedUrls.length }}</span>
+            </div>
+
+            <p v-if="ai.approvedUrls.length === 0" class="set-sub__empty">
+              还没有。AI 每次要读取网页时都会先问你，你允许过的地址会出现在这里。
+            </p>
+
+            <ul v-else class="approval-list">
+              <li v-for="item in ai.approvedUrls" :key="item.id" class="approval">
+                <span class="approval__url truncate">{{ item.url }}</span>
+                <span class="approval__time">{{ formatRelativeTime(item.approvedAt) }}</span>
+                <WbButton size="sm" variant="ghost" @click="ai.forgetApproval(item.id)">
+                  移除
+                </WbButton>
+              </li>
+            </ul>
+
+            <p class="panel-hint">
+              授权<strong>按确切地址</strong>生效，而且只在<strong>当前会话</strong>内有效 ——
+              同一个站点的另一个地址仍会重新询问。
+              这是刻意的：任何站点的开放重定向或回显参数的端点都能被当成数据外泄出口，
+              因此授权不能覆盖整个站点。
+            </p>
+          </div>
 
           <p class="panel-hint">
             设置立即生效。API 地址由服务端 <code>.env</code> 的
@@ -953,6 +993,73 @@ onMounted(async () => {
 </template>
 
 <style scoped lang="less">
+/* ---- 已允许读取的地址 ---- */
+.set-sub {
+  margin-top: @space-4;
+  padding-top: @space-3;
+  border-top: 1px solid var(--wb-glass-border-soft);
+}
+
+.set-sub__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wb-color-text-1);
+}
+
+.set-sub__count {
+  padding: 1px 7px;
+  border-radius: @radius-pill;
+
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--wb-color-text-3);
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+}
+
+.set-sub__empty {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--wb-color-text-3);
+}
+
+.approval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.approval {
+  display: flex;
+  align-items: center;
+  gap: @space-3;
+
+  padding: 6px 10px;
+  border-radius: @radius-md;
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 8%, transparent);
+}
+
+.approval__url {
+  flex: 1;
+  min-width: 0;
+
+  font-size: 11.5px;
+  color: var(--wb-color-text-2);
+}
+
+.approval__time {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--wb-color-text-3);
+}
+
 .settings {
   display: flex;
   flex-direction: column;

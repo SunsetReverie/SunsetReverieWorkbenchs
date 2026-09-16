@@ -295,6 +295,8 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 | POST   | `/ai/sessions/:id/export`           | 导出对话为 Markdown                                                               |
 | POST   | `/ai/tools/invocations/:id/confirm` | 确认 / 拒绝写操作。`{ approve: boolean }`                                         |
 | GET    | `/ai/tools/invocations`             | `?status=pending` 待确认列表                                                      |
+| GET    | `/ai/web-approvals`                 | `?sessionId=` 已允许读取的地址（设置页展示 + 撤销）                               |
+| DELETE | `/ai/web-approvals/:id`             | 撤销一条授权；撤销后同一个地址重新询问                                            |
 | POST   | `/ai/test-connection`               | 测试 API Key 连通性（服务端发起一次最小请求）                                     |
 
 ### 3.14 通知 `/notifications`
@@ -431,6 +433,11 @@ approve=false → status='rejected' → SSE tool_result(ok=false) → 同样继�
 
 ### 5.3 硬性约束
 
+> **批准会被记住，但只按「确切地址」**：同一个会话里重复读取**同一个地址**
+> 不再询问（避免模型追问时反复点确认）。**同域名的另一个地址仍会询问** ——
+> 这不是保守，而是必要的：任何站点的开放重定向或回显参数的端点都能当外泄出口，
+> 按域名记忆会让一次批准永久打开一条通道。详见威胁模型 §3.2。
+>
 > **`fetch_url` 为什么是「读」却需要确认**：它会按模型给的地址向外发一次请求，
 > 而那个地址完全在模型的输出里、可以被注入内容影响 ——
 > 于是它成为一条**数据外泄通道**（`?d=<对话内容>`）。

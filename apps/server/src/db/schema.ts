@@ -482,6 +482,61 @@ export const toolInvocations = sqliteTable(
   (table) => [index('idx_tool_invocations_status').on(table.status, table.createdAt)],
 );
 
+/**
+ * 用户已批准 AI 读取的**确切地址**。
+ *
+ * ## 为什么按「确切地址」而不是「域名」记忆
+ *
+ * 「这个站今天已允许」听起来更方便，但它会**重新打开数据外泄通道**
+ * （见 docs/AI模块威胁模型.md §3.1）。原因是攻击者并不需要拥有域名：
+ * 任何站点的**开放重定向**或**把查询参数回显出来**的端点都能当出口 ——
+ *
+ * ```
+ * https://一个可信站点/redirect?to=攻击者      // 开放重定向
+ * https://一个可信站点/search?q=<被偷的数据>   // 回显参数的页面
+ * ```
+ *
+ * 而且外泄**只看请求有没有发出去，根本不看响应内容**，
+ * 所以「那个页面会不会回显」都无所谓。
+ * 一旦按域名记住了某个站，注入内容就能永久地借它把数据带出去。
+ *
+ * 按确切地址记忆则不会：外泄网址必然**携带数据**，因此必然与
+ * 用户批准过的那一个不同 —— 于是仍然会问。
+ * 被记住的是「同样的这次请求」，而不是「这个站」。
+ *
+ * ## 为什么带会话作用域
+ *
+ * 收益（模型对自己的追问重读同一页）几乎都发生在同一个会话内，
+ * 而会话是有边界的。跨会话仍然重新询问：一个新对话可能是完全不同的意图，
+ * 让上一个对话的授权在这里继续有效没有道理。
+ */
+export const webApprovals = sqliteTable(
+  'web_approvals',
+  {
+    id: text('id').primaryKey(),
+    /** 规范化的确切地址（同时用于展示，用户要能看见 AI 被允许读了什么） */
+    url: text('url').notNull(),
+    /**
+     * `sha256(url)`。
+     *
+     * 单独存一份哈希是为了把唯一索引建在定长列上 ——
+     * 直接给一个最长 2000 字符的文本列建索引，索引体积会大得没必要。
+     */
+    urlHash: text('url_hash').notNull(),
+    /** 所属会话：批准不跨会话生效 */
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: 'cascade' }),
+    approvedAt: integer('approved_at').notNull(),
+    /** 过期时间（兜底清理用；真正的边界是会话作用域） */
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_web_approvals_scope').on(table.sessionId, table.urlHash),
+    index('idx_web_approvals_expiry').on(table.expiresAt),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -503,4 +558,5 @@ export const schema = {
   chatSessions,
   chatMessages,
   toolInvocations,
+  webApprovals,
 };

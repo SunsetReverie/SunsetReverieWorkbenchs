@@ -255,6 +255,29 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
     },
   );
 
+  /* ---------- 已批准读取的地址 ---------- */
+
+  app.get(
+    '/ai/web-approvals',
+    { preHandler: requireAuth, schema: { querystring: ToolListQuery } },
+    (request) => ok(aiToolService.listApprovedUrls(request.query.sessionId)),
+  );
+
+  /**
+   * 撤销一条授权。
+   *
+   * 必须有这个入口：**一个只能给、不能收的授权不是授权。**
+   * 用户批准过一个地址之后，要能看见它、并且随时收回它。
+   */
+  app.delete(
+    '/ai/web-approvals/:id',
+    { preHandler: requireAuth, schema: { params: IdParam } },
+    (request) => {
+      aiToolService.forgetUrlApproval(request.params.id);
+      return okEmpty();
+    },
+  );
+
   /**
    * 撤销一次已执行的写操作。
    *
