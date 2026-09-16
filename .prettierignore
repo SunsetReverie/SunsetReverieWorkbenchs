@@ -1,0 +1,4 @@
+# 生成的文件不参与格式化：
+# - pnpm-lock.yaml 由 pnpm 自己维护，格式化它只会让每次依赖变更都多出一堆排版 diff，
+#   而且下次 pnpm install 又会写回它自己的格式，来回打架
+pnpm-lock.yaml

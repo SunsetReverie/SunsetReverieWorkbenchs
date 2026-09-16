@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { EditorView, basicSetup } from 'codemirror';
+import {
+  EditorView,
+  drawSelection,
+  dropCursor,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
 import { useThemeStore } from '@workbench/ui';
@@ -66,8 +74,6 @@ function createTheme(): ReturnType<typeof EditorView.theme> {
       border: 'none',
       color: 'var(--wb-color-text-3)',
     },
-    '.cm-activeLine': { backgroundColor: 'transparent' },
-    '.cm-activeLineGutter': { backgroundColor: 'transparent' },
     // 选区跟随强调色
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
       backgroundColor: 'color-mix(in srgb, var(--wb-color-primary) 22%, transparent)',
@@ -97,10 +103,44 @@ const highlightStyle = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--wb-color-text-3)' },
 ]);
 
-/** 组装扩展 */
+/**
+ * 组装扩展。
+ *
+ * ## 为什么不用 `basicSetup`
+ *
+ * `basicSetup`（来自元包 `codemirror`）一次性装上自动补全、lint、搜索面板、
+ * 代码折叠等全部能力，而这个页面是**写笔记**：
+ *
+ * | 被去掉的 | 为什么 |
+ * | -------- | ------ |
+ * | 自动补全 / 括号自动闭合 | 没有注册任何补全源，补全 UI 是纯负担 |
+ * | lint 框架 | 没有注册任何 linter |
+ * | 搜索面板 | 编辑器渲染成 DOM，**浏览器自带的 Ctrl+F 本来就能搜** |
+ * | 代码折叠（折叠槽） | 笔记不做折叠；折叠槽还占一行视觉宽度 |
+ * | 高亮当前行 | 本文件的主题把 `.cm-activeLine` 设成了透明 —— 装上了也看不见 |
+ * | 矩形选区 / 十字准星 | 面向代码列编辑，写笔记用不到 |
+ * | `indentOnInput` | 面向编程语言缩进 |
+ *
+ * 保留的是真正用得上的：行号、历史（撤销/重做）、括号匹配、选区绘制、
+ * 拖放光标、特殊字符可视化，以及 `markdown()` 自带的键位 ——
+ * 后者提供**回车续行列表、退格删标记**，对写笔记是刚需。
+ *
+ * 代价：输入 `(` 不再自动补上 `)`。考虑到它换来的是整个补全包的体积，
+ * 这个交换是划算的。
+ *
+ * @returns 扩展列表
+ */
 function createExtensions(): Extension[] {
   return [
-    basicSetup,
+    lineNumbers(),
+    // 把不可见字符画出来：复制粘贴进来的零宽字符不再神秘消失
+    highlightSpecialChars(),
+    history(),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    bracketMatching(),
+    keymap.of([...defaultKeymap, ...historyKeymap]),
     markdown(),
     // 长段落必须自动换行，否则横向滚动条会让编辑体验很差
     EditorView.lineWrapping,

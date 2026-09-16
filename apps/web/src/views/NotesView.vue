@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   WbButton,
@@ -18,7 +18,18 @@ import {
 import { API_PREFIX, type Note, type NoteImportResult } from '@workbench/shared';
 import { api } from '../api/client';
 import { renderMarkdown } from '../lib/markdown';
-import MarkdownEditor from '../components/MarkdownEditor.vue';
+/**
+ * 编辑器**异步加载**。
+ *
+ * CodeMirror 的核心（`@codemirror/view` 一家就有未压缩 492 kB）远超这个页面
+ * 其余部分的总和，而它在**没选中任何笔记时根本用不到** ——
+ * 进笔记页最常见的动作是先浏览列表。
+ *
+ * 静态导入会把编辑器与列表打进同一个路由 chunk：为了看列表，
+ * 浏览器要先解析完整个 CodeMirror。拆开之后 /notes 的入口 chunk
+ * 只剩列表与 store 的逻辑，编辑器按需拉取。
+ */
+const MarkdownEditor = defineAsyncComponent(() => import('../components/MarkdownEditor.vue'));
 import { useNotesStore } from '../stores/notes';
 
 const store = useNotesStore();
