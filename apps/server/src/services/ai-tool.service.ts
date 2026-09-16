@@ -2,7 +2,8 @@ import { ERROR_CODES, type ToolCall, type ToolInvocation } from '@workbench/shar
 import { AppError } from '../lib/errors';
 import { ulid } from '../lib/ulid';
 import {
-  findTool,
+  findToolIncludingGated,
+  isWriteTool,
   validateToolArguments,
   type ToolDefinition,
   type ToolOutcome,
@@ -224,7 +225,7 @@ export interface ToolCallEvent {
 export interface ProposalResult {
   /** 记入对话历史的调用 id（后续 tool 消息必须用它） */
   toolCallId: string;
-  /** 是否需要用户确认（写工具） */
+  /** 是否需要用户确认（写操作，或需逐次批准的读取） */
   requiresConfirm: boolean;
   /** 直接执行得到的回灌内容（读工具） */
   content?: string;
@@ -307,7 +308,16 @@ export async function proposeToolCall(
     return { toolCallId: call.id, requiresConfirm: false, content };
   }
 
-  if (tool.write) {
+  /*
+   * 写操作，或「必须由用户点头」的操作（如读取网页）：
+   * 一律只落一条 pending，等用户决定。
+   *
+   * 这两类的**状态机完全相同**（pending → confirmed/rejected → executed/failed），
+   * 差别只在语义：写操作改数据、可撤销；批准类操作动的是「对外的一次请求」、
+   * 没有可撤销的东西。共用一套状态机而不是各写一套，是为了避免
+   * 「两套里有一套漏了 CAS」这种事 —— 上一轮已经吃过一次这个亏。
+   */
+  if (tool.write || tool.needsApproval === true) {
     const invocationId = ulid();
     aiRepo.insertInvocation({
       id: invocationId,
@@ -328,7 +338,8 @@ export async function proposeToolCall(
       requiresConfirm: true,
       event: {
         id: invocationId,
-        kind: 'write',
+        // 写 vs 需批准：界面据此决定按钮文案（「确认执行」还是「允许读取」）
+        kind: tool.write ? 'write' : 'read',
         name: tool.name,
         arguments: args as Record<string, unknown>,
         // 用**已校验的参数**生成摘要，与 execute 拿到的完全一致
@@ -431,7 +442,14 @@ async function executeTool(
 export async function confirmInvocation(
   invocationId: string,
   approve: boolean,
-): Promise<{ sessionId: string; toolCallId: string; summary: string; ok: boolean }> {
+): Promise<{
+  sessionId: string;
+  toolCallId: string;
+  summary: string;
+  ok: boolean;
+  /** 是否提供撤销入口（只有改数据的操作才有东西可撤） */
+  undoable: boolean;
+}> {
   const invocation = aiRepo.findInvocationById(invocationId);
   if (!invocation) throw new AppError(ERROR_CODES.NOT_FOUND, '工具调用记录不存在');
 
@@ -467,10 +485,17 @@ export async function confirmInvocation(
       toolCallId,
       '用户拒绝了这个操作，它没有被执行。不要再次提议同一个操作；如果确实有必要，先说明理由并询问用户。',
     );
-    return { sessionId, toolCallId, summary: '已取消该操作', ok: false };
+    return { sessionId, toolCallId, summary: '已取消该操作', ok: false, undoable: false };
   }
 
-  const tool = findTool(invocation.toolName);
+  /*
+   * ⚠️ 用**忽略门控**的查找。
+   *
+   * 走到这里说明记录已落库、用户已点确认，属于「执行已批准的调用」。
+   * 门控管的是「能不能被提议」，不该让一个用户已经批准的操作
+   * 因为调用方没传门控参数而变成「工具不可用」。
+   */
+  const tool = findToolIncludingGated(invocation.toolName);
   if (!tool) {
     // 记录里的工具名找不到了（例如版本回滚后工具被移除）。
     // 报「执行失败」并让模型知道，而不是留下一条永远 pending 的记录
@@ -479,7 +504,7 @@ export async function confirmInvocation(
       result: JSON.stringify({ error: '工具已不存在' }),
     });
     insertToolResult(sessionId, toolCallId, '操作失败：该工具不可用。');
-    return { sessionId, toolCallId, summary: '工具不可用', ok: false };
+    return { sessionId, toolCallId, summary: '工具不可用', ok: false, undoable: false };
   }
 
   const args = JSON.parse(invocation.arguments) as unknown;
@@ -495,7 +520,7 @@ export async function confirmInvocation(
       toolCallId,
       `操作失败：${result.error}。请把失败原因如实告诉用户，不要假装成功。`,
     );
-    return { sessionId, toolCallId, summary: result.error, ok: false };
+    return { sessionId, toolCallId, summary: result.error, ok: false, undoable: false };
   }
 
   const outcome = result.outcome;
@@ -507,7 +532,14 @@ export async function confirmInvocation(
 
   insertToolResult(sessionId, toolCallId, outcome.content);
 
-  return { sessionId, toolCallId, summary: outcome.summary, ok: true };
+  return {
+    sessionId,
+    toolCallId,
+    summary: outcome.summary,
+    ok: true,
+    // 只有真正写入了 undoPayload 的才有东西可撤
+    undoable: outcome.undo != null,
+  };
 }
 
 /* ==================== 撤销 ==================== */
@@ -631,6 +663,8 @@ export function toInvocationDto(row: aiRepo.InvocationRow): ToolInvocation {
     id: row.id,
     messageId: row.messageId,
     toolName: row.toolName,
+    // 不看门控地查：已落库的记录必须始终能正确展示
+    kind: isWriteTool(row.toolName) ? 'write' : 'read',
     arguments: args,
     status:
       row.status === 'pending' ||

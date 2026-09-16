@@ -710,7 +710,49 @@ describe('★ 写操作确认卡片', () => {
     expect(store.toolCards.read_call_2?.status).toBe('failed');
   });
 
-  it('读工具卡片不接受确认（它没有确认这一步）', async () => {
+  it('★ 读取网页的卡片是「待批准」的，可以确认（读也会需要用户点头）', async () => {
+    /*
+     * 读操作并非一律免确认：`fetch_url` 会按模型给的地址向外发一次请求，
+     * 而那是一条数据外泄通道 —— 因此每次都要用户批准。
+     * 这里验证 store 不会因为 kind === 'read' 而拒绝处理它。
+     */
+    const store = readyStore();
+    store.toolCards = {
+      inv_read: {
+        id: 'inv_read',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'https://example.com' },
+        summary: '允许读取 example.com 上的网页吗？',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a2', model: 't' }),
+      encodeSseEvent('tool_result', {
+        id: 'inv_read',
+        ok: true,
+        summary: '已读取《示例站点》（example.com）',
+        undoable: false,
+      }),
+      encodeSseEvent('done', { messageId: 'a2', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([]);
+
+    const promise = store.confirmTool('inv_read', true);
+    await vi.advanceTimersByTimeAsync(0);
+    await promise;
+
+    expect(store.toolCards.inv_read?.status).toBe('executed');
+    // 读操作没有可撤销的东西
+    expect(store.toolCards.inv_read?.undoable).toBe(false);
+  });
+
+  it('已经在执行的读卡片不再接受点击（避免重复发起）', async () => {
     const store = readyStore();
     store.toolCards = {
       read_call_3: {
@@ -719,6 +761,7 @@ describe('★ 写操作确认卡片', () => {
         name: 'fetch_url',
         arguments: {},
         summary: '',
+        // 服务端已经在读了
         status: 'running',
         result: '',
         undoable: false,

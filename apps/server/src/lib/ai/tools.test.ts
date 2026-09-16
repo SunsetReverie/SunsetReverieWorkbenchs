@@ -6,7 +6,9 @@ import {
   ToolArgumentError,
   availableTools,
   findTool,
+  isWriteTool,
   toolDefinitions,
+  toolRequiresConfirm,
   validateToolArguments,
 } from './tools';
 
@@ -51,6 +53,14 @@ const WRITE_TOOLS = [
   'create_bookmark',
 ];
 
+/**
+ * 需要用户**逐次批准**的工具（不是写操作，但必须点头）。
+ *
+ * 与读写清单一样，这份是刻意重复文档的：差异就是「文档说该批准、
+ * 实现没标」这种事故。漏标的后果不是报错，而是**这条路径悄悄绕过了用户**。
+ */
+const APPROVAL_TOOLS = ['fetch_url'];
+
 /** 只读工具（不需确认） */
 const READ_TOOLS = [
   'search_all',
@@ -70,6 +80,38 @@ describe('★ 读写分类（安全属性）', () => {
   it('只读工具集合与文档一致', () => {
     const actual = TOOLS.filter((tool) => !tool.write).map((tool) => tool.name);
     expect(actual.sort()).toEqual([...READ_TOOLS].sort());
+  });
+
+  it('★ 需要逐次批准的工具集合与预期一致（漏标 = 悄悄绕过用户）', () => {
+    const actual = TOOLS.filter((tool) => tool.needsApproval === true).map((tool) => tool.name);
+    expect(actual.sort()).toEqual([...APPROVAL_TOOLS].sort());
+  });
+
+  it('★ 写操作也一定需要确认（write 蕴含 confirm）', () => {
+    for (const tool of TOOLS) {
+      if (tool.write) expect(toolRequiresConfirm(tool.name), tool.name).toBe(true);
+    }
+  });
+
+  it('toolRequiresConfirm 与 write / needsApproval 的关系一致', () => {
+    for (const tool of TOOLS) {
+      expect(toolRequiresConfirm(tool.name), tool.name).toBe(
+        tool.write || tool.needsApproval === true,
+      );
+    }
+  });
+
+  it('★ 认不出的工具名按「需要确认」处理（最保守的方向）', () => {
+    // 一条库里存着、但当前版本已不存在的工具：放行会比拦住危险得多
+    expect(toolRequiresConfirm('some_removed_tool')).toBe(true);
+  });
+
+  it('isWriteTool 只看 write，不看 needsApproval', () => {
+    // fetch_url 需要批准但不是写操作：卡片应显示「允许读取」而不是「确认执行」
+    expect(isWriteTool('fetch_url')).toBe(false);
+    expect(toolRequiresConfirm('fetch_url')).toBe(true);
+    expect(isWriteTool('create_todo')).toBe(true);
+    expect(isWriteTool('list_todos')).toBe(false);
   });
 
   it('没有重名工具（重名会让后一个静默覆盖前一个）', () => {

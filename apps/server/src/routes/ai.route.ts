@@ -239,7 +239,8 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
             id: request.params.id,
             ok: result.ok,
             summary: result.summary,
-            undoable: result.ok,
+            // 由服务层判断：读操作没有可撤销的东西
+            undoable: result.undoable,
           }),
         );
 

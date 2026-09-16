@@ -582,6 +582,169 @@ describe('撤销', () => {
   });
 });
 
+/* ==================== ★ 读取网页的逐次批准 ==================== */
+
+describe('★ 读取网页：用户点头之前，一次外网请求都不发', () => {
+  /** 一个公网 IP 字面量：SSRF 校验对 IP 不查 DNS，因此测试是确定性的 */
+  const PUBLIC_URL = 'http://93.184.216.34/article';
+
+  /*
+   * `fetch_url` 受 `ai.webSearch` 门控，而设置默认是**关闭**的 ——
+   * 因此这一组用例必须先把它打开，否则工具根本不会下发给模型，
+   * 测的就不是「需不需要批准」而是「工具存不存在」了。
+   */
+  beforeEach(async () => {
+    await request(ctx, { method: 'PATCH', url: '/settings', payload: { 'ai.webSearch': true } });
+  });
+
+  /** 假的外网响应 */
+  function stubUpstream(): ReturnType<typeof vi.fn> {
+    const mock = vi.fn(
+      async () =>
+        new Response(
+          '<html><head><title>被读取的页面</title></head><body><p>正文内容</p></body></html>',
+          {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          },
+        ),
+    );
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  }
+
+  it('提议后只落一条待批准记录，**没有任何外网请求**', async () => {
+    const fetchMock = stubUpstream();
+    const session = await newSession();
+
+    script([
+      toolCall('fetch_url', { url: PUBLIC_URL }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+
+    const { events } = await chat(session.id, '看看这个网页');
+
+    /*
+     * ★★ 这是本轮最重要的一条断言。
+     *
+     * 它证明了「数据外泄通道」被真正堵住：模型可以随意拼出一个
+     * 带参数的攻击者地址，但只要用户没点「允许」，请求就不会发出去 ——
+     * 而 SSRF 防护对公网地址是无效的，只有这一步拦得住。
+     */
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const call = events.find((item) => item.event === 'tool_call');
+    expect(call).toBeTruthy();
+    const payload = JSON.parse(call!.data) as {
+      kind: string;
+      requiresConfirm: boolean;
+      summary: string;
+    };
+    expect(payload.kind).toBe('read');
+    expect(payload.requiresConfirm).toBe(true);
+    // 摘要要**域名前置**：用户判断的是「为什么它要去这个站」
+    expect(payload.summary).toContain('93.184.216.34');
+
+    const pending = await invocations(session.id);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.toolName).toBe('fetch_url');
+    expect(pending[0]?.status).toBe('pending');
+    // 卡片要按「读」渲染（按钮是「允许读取」，且没有撤销入口）
+    expect(pending[0]?.kind).toBe('read');
+  });
+
+  it('拒绝之后依然没有发出任何请求', async () => {
+    const fetchMock = stubUpstream();
+    const session = await newSession();
+
+    script([
+      toolCall('fetch_url', { url: PUBLIC_URL }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '好的' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const result = await confirm(id, false);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(result.events.find((e) => e.event === 'tool_result')!.data).ok).toBe(false);
+  });
+
+  it('★ 允许之后才真正去读，且结果与出处都回灌给模型', async () => {
+    const fetchMock = stubUpstream();
+    const session = await newSession();
+
+    script([
+      toolCall('fetch_url', { url: PUBLIC_URL }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '页面在讲……' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const result = await confirm(id, true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 请求的是用户批准的那个地址
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe(PUBLIC_URL);
+
+    const toolResult = JSON.parse(result.events.find((e) => e.event === 'tool_result')!.data) as {
+      ok: boolean;
+      undoable: boolean;
+      summary: string;
+    };
+    expect(toolResult.ok).toBe(true);
+    // 读操作没有可撤销的东西
+    expect(toolResult.undoable).toBe(false);
+
+    // 回灌给模型的内容里有正文，且被标注为「数据」
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('正文内容');
+    expect(toolRow?.content).toContain('<<<数据开始');
+  });
+
+  it('★ 内网地址即使被批准也读不到（批准不能越过 SSRF 防护）', async () => {
+    const fetchMock = stubUpstream();
+    const session = await newSession();
+
+    script([
+      toolCall('fetch_url', { url: 'http://127.0.0.1:3000/api/v1/notes' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '读不到' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const result = await confirm(id, true);
+
+    // 用户点了允许，但防护仍在：两条防线互相独立
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(result.events.find((e) => e.event === 'tool_result')!.data).ok).toBe(false);
+  });
+});
+
 /* ==================== 单轮上限 ==================== */
 
 describe('★ 单轮工具轮次上限', () => {

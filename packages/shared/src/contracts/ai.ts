@@ -239,6 +239,15 @@ export const ToolInvocation = z.object({
   id: z.string(),
   messageId: z.string(),
   toolName: z.string(),
+  /**
+   * 读 / 写。
+   *
+   * 必须由服务端给出，而不是让前端按工具名去猜：刷新页面后要重建
+   * 待确认卡片，而卡片该显示「确认执行」还是「允许读取」取决于这个值。
+   * 前端自己维护一份「哪些工具是写操作」的映射，就会在新增工具时漏掉 ——
+   * 而漏掉的后果是卡片上出现错误的按钮文案。
+   */
+  kind: z.enum(['read', 'write']),
   arguments: z.record(z.string(), z.unknown()),
   status: ToolStatus,
   /** 执行结果或失败原因 */

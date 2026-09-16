@@ -107,11 +107,27 @@ const undoSecondsLeft = computed(() =>
     : Math.max(0, Math.ceil((UNDO_WINDOW_MS - (now.value - executedAt.value)) / 1000)),
 );
 
-/** 是否为写操作（只有写操作需要确认） */
+/** 是否为写操作 */
 const isWrite = computed(() => props.card.kind === 'write');
 
-/** 是否为待决定状态 */
-const isPending = computed(() => isWrite.value && props.card.status === 'pending');
+/**
+ * 是否为待决定状态。
+ *
+ * 读操作也可能是待决定：读取外部网页**每次都**要用户批准
+ * （理由见 tools.ts 里 `needsApproval` 的说明 —— 它是一条数据外泄通道）。
+ */
+const isPending = computed(() => props.card.status === 'pending');
+
+/**
+ * 待批准的外部地址。
+ *
+ * 只读的批准类操作会在参数里带 `url`。它需要在点「允许」之前
+ * **不折叠地**显示出来 —— 让用户展开才看得到，等于让他盲签。
+ */
+const targetUrl = computed(() => {
+  const value = props.card.arguments.url;
+  return typeof value === 'string' ? value : '';
+});
 /** 是否正在执行 */
 const isRunning = computed(() => props.card.status === 'running');
 
@@ -172,6 +188,13 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
     <!-- 影响范围：服务端用**已校验的参数**生成，与实际执行的一致 -->
     <p class="tool-card__summary">{{ card.summary }}</p>
 
+    <!--
+      待批准时把完整地址**不折叠地**展示：用户要判断的正是
+      「为什么它要去这个站」，让展开才看得到就等于让他盲签。
+      已完成之后收起来（此时域名已经在摘要里了）。
+    -->
+    <pre v-if="targetUrl && isPending" class="tool-card__url">{{ targetUrl }}</pre>
+
     <button class="tool-card__toggle" type="button" @click="argsOpen = !argsOpen">
       <WbIcon :name="argsOpen ? 'minus' : 'plus'" :size="11" />
       {{ argsOpen ? '收起参数' : '查看参数' }}
@@ -185,8 +208,12 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
     <!-- 操作 -->
     <div v-if="isPending || isRunning || canUndo" class="tool-card__actions">
       <template v-if="isPending">
-        <WbButton size="sm" variant="ghost" @click="emit('reject', card.id)">取消</WbButton>
-        <WbButton size="sm" @click="emit('confirm', card.id)">确认执行</WbButton>
+        <WbButton size="sm" variant="ghost" @click="emit('reject', card.id)">
+          {{ isWrite ? '取消' : '不允许' }}
+        </WbButton>
+        <WbButton size="sm" @click="emit('confirm', card.id)">
+          {{ isWrite ? '确认执行' : '允许读取' }}
+        </WbButton>
       </template>
 
       <span v-else-if="isRunning" class="tool-card__hint">正在执行…</span>
@@ -285,6 +312,22 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
   font-size: 11px;
   line-height: 1.6;
   color: var(--wb-color-text-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 9%, transparent);
+}
+
+.tool-card__url {
+  max-height: 96px;
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: @radius-md;
+  overflow: auto;
+
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--wb-color-text-1);
   white-space: pre-wrap;
   word-break: break-all;
 

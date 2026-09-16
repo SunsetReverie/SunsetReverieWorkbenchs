@@ -568,6 +568,7 @@ export const useAiStore = defineStore('ai', () => {
         Array<{
           id: string;
           toolName: string;
+          kind: 'read' | 'write';
           arguments: Record<string, unknown>;
           messageId: string;
         }>
@@ -578,8 +579,9 @@ export const useAiStore = defineStore('ai', () => {
         if (next[item.id]) continue;
         next[item.id] = {
           id: item.id,
-          // 待确认列表里只会有写操作（读操作执行完就结束了）
-          kind: 'write',
+          // ⚠️ kind 用服务端给的，不在前端按工具名猜：
+          // 猜的那份映射会在新增工具时漏掉，而后果是卡片上的按钮文案是错的
+          kind: item.kind,
           name: item.toolName,
           arguments: item.arguments,
           // 刷新后的卡片拿不到服务端摘要（它跟着事件走）——
@@ -615,8 +617,10 @@ export const useAiStore = defineStore('ai', () => {
    */
   async function confirmTool(id: string, approve: boolean): Promise<void> {
     const card = toolCards.value[id];
-    // 只处理**写操作**的待确认卡片：读操作没有确认这一步
-    if (!card || card.kind !== 'write' || card.status !== 'pending' || streaming.value) return;
+    // 待确认的卡片有两类：写操作（改数据）与需批准的读取（对外发请求）。
+    // 两类都要用户点头，因此这里不再按 kind 过滤。
+    // 已经执行中的读操作（status='running'）则不该再接受点击。
+    if (!card || card.status !== 'pending' || streaming.value) return;
 
     toolCards.value = { ...toolCards.value, [id]: { ...card, status: 'running' } };
     streamError.value = null;

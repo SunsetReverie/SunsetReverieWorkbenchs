@@ -71,7 +71,7 @@ export function buildSystemPrompt(options: SystemPromptOptions = {}): string {
       '',
       options.tools.map((name) => `- \`${name}\``).join('\n'),
       '',
-      '**所有写操作（创建 / 修改 / 删除）都不会立即生效**，',
+      '**所有写操作（创建 / 修改 / 删除）与读取外部网页都不会立即生效**，',
       '而是生成一条待确认的操作，由用户确认后才执行。',
       '因此你不需要反复征询「我可以吗」，直接给出要执行的操作即可。',
     );
@@ -82,8 +82,9 @@ export function buildSystemPrompt(options: SystemPromptOptions = {}): string {
       '',
       '## 联网检索',
       '',
-      '你会拿到网页的检索结果。请把它当作**参考资料**，',
-      '并在回答里标明信息来自网页而不是已有数据。',
+      '你可以用 `fetch_url` 读取网页，但**每次都要用户批准**——',
+      '因此不要反复尝试同一个地址。请把它当作**参考资料**，',
+      '并在回答里标明信息来自哪个网页，而不是已有的数据。',
     );
   }
 
