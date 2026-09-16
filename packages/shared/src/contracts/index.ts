@@ -5,3 +5,4 @@ export * from './tag';
 export * from './todo';
 export * from './note';
 export * from './search';
+export * from './bookmark';

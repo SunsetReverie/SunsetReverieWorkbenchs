@@ -6,6 +6,7 @@ import {
   type SearchQuery,
   type SearchResult,
 } from '@workbench/shared';
+import * as bookmarkRepo from '../repositories/bookmark.repo';
 import * as noteRepo from '../repositories/note.repo';
 import * as searchRepo from '../repositories/search.repo';
 import * as todoRepo from '../repositories/todo.repo';
@@ -92,10 +93,14 @@ function parseTypes(raw: string | undefined): SearchEntityType[] {
 function loadDisplayInfo(hits: searchRepo.FtsHit[], keyword: string): SearchHit[] {
   const noteIds = hits.filter((hit) => hit.entityType === 'note').map((hit) => hit.entityId);
   const todoIds = hits.filter((hit) => hit.entityType === 'todo').map((hit) => hit.entityId);
+  const bookmarkIds = hits
+    .filter((hit) => hit.entityType === 'bookmark')
+    .map((hit) => hit.entityId);
 
   // 按类型批量取，避免每条命中都查一次库
   const noteMap = new Map(noteRepo.findManyByIds(noteIds).map((row) => [row.id, row]));
   const todoMap = new Map(todoRepo.findManyByIds(todoIds).map((row) => [row.id, row]));
+  const bookmarkMap = new Map(bookmarkRepo.findManyByIds(bookmarkIds).map((row) => [row.id, row]));
 
   const result: SearchHit[] = [];
 
@@ -115,8 +120,14 @@ function loadDisplayInfo(hits: searchRepo.FtsHit[], keyword: string): SearchHit[
       if (!row) continue;
       title = row.title;
       plainText = row.description ?? '';
+    } else if (hit.entityType === 'bookmark') {
+      const row = bookmarkMap.get(hit.entityId);
+      if (!row) continue;
+      // 标题为空时用域名兜底：搜索结果的标题不能是空白
+      title = row.title || row.domain;
+      plainText = `${row.description} ${row.url}`;
     } else {
-      // bookmark / file 尚未实现，索引里也不会有它们的条目
+      // file 尚未实现，索引里也不会有它的条目
       continue;
     }
 
@@ -176,8 +187,20 @@ export function reindexAll(): Record<string, number> {
     indexEntity('todo', todo.id, todo.title, todo.description ?? '', todo.updatedAt);
   }
 
+  for (const bookmark of bookmarkRepo.listAllForIndex()) {
+    // 域名也要进索引体：用户常按站点找收藏（搜「vuejs」）
+    indexEntity(
+      'bookmark',
+      bookmark.id,
+      bookmark.title,
+      `${bookmark.description} ${bookmark.domain}`,
+      bookmark.updatedAt,
+    );
+  }
+
   return {
     note: searchRepo.countIndexed('note'),
     todo: searchRepo.countIndexed('todo'),
+    bookmark: searchRepo.countIndexed('bookmark'),
   };
 }

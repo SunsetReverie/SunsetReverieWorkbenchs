@@ -96,3 +96,39 @@ export function formatDuration(seconds: number): string {
   if (minutes === 0) return `${hours} 小时`;
   return `${hours} 小时 ${minutes} 分`;
 }
+
+/**
+ * 相对时间文案（列表里的「3 天前」「昨天」）。
+ *
+ * 为什么不直接用 `Intl.RelativeTimeFormat`：它会输出「3天前」这类
+ * 缺少量词空格的形态，而且「昨天」「刚刚」这些更自然的说法要自己判断。
+ * 这里的档位划分是刻意的 —— 越近的时间给越精确的表达，
+ * 超过一周就退回具体日期（「9月1日」比「15 天前」更有信息量）。
+ *
+ * @param timestamp 目标时间（Unix 毫秒）
+ * @param now 当前时间（Unix 毫秒），默认取系统时间；显式传入便于单测
+ * @returns 可直接渲染的文案
+ */
+export function formatRelativeTime(timestamp: number, now: number = Date.now()): string {
+  const diff = now - timestamp;
+
+  // 时钟偏差或「刚刚写入」导致的极小负值，按「刚刚」处理而不是报错
+  if (diff < 60_000) return '刚刚';
+
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+
+  const days = diffLocalDays(timestamp, now);
+
+  // 同一天内用「N 小时前」；跨天则用「昨天」，即使只差 20 小时
+  if (days === 0) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  if (days === 1) return '昨天';
+  if (days < 7) return `${days} 天前`;
+
+  const date = new Date(timestamp);
+  const current = new Date(now);
+
+  if (date.getFullYear() !== current.getFullYear()) {
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}

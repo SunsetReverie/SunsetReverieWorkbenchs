@@ -67,7 +67,27 @@ export default tseslint.config(
   // ---- 依赖方向 ----
   {
     files: ['packages/core/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: NO_FRAMEWORK_OR_IO }] },
+    rules: {
+      'no-restricted-imports': ['error', { patterns: NO_FRAMEWORK_OR_IO }],
+      /**
+       * core 是**同构包**（浏览器与 Node 都会跑），因此不能碰宿主环境专有的东西。
+       *
+       * 为什么需要这条：为了给 `URL` / `URLSearchParams` 拿到类型，
+       * core 的 tsconfig 引入了整份 DOM lib（见 packages/core/tsconfig.json），
+       * 副作用是 `document` / `window` 这些浏览器全局也能通过类型检查。
+       * 用规则把口子堵上，否则「core 不依赖运行环境」这条纪律会静默失效 ——
+       * 写的时候一切正常，直到服务端 import 它时在运行时炸掉。
+       */
+      'no-restricted-globals': [
+        'error',
+        { name: 'window', message: 'core 必须保持同构，不能依赖浏览器全局。' },
+        { name: 'document', message: 'core 必须保持同构，不能依赖浏览器全局。' },
+        { name: 'localStorage', message: 'core 必须保持同构，不能依赖浏览器全局。' },
+        { name: 'sessionStorage', message: 'core 必须保持同构，不能依赖浏览器全局。' },
+        { name: 'navigator', message: 'core 必须保持同构，不能依赖浏览器全局。' },
+        { name: 'fetch', message: 'core 不做 IO；网络请求属于服务层。' },
+      ],
+    },
   },
   {
     files: ['packages/ui/**/*.{ts,vue}'],

@@ -1,7 +1,16 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2023"],
+    /**
+     * 这里需要 DOM 只是为了拿到 `URL` / `URLSearchParams` 的类型 ——
+     * 它们是浏览器与 Node **共有**的 WHATWG 全局，TypeScript 却没有
+     * 「只要这两个」的 lib 入口，只能整份引入。
+     *
+     * ⚠️ 代价是 `document` / `window` 这类浏览器专有全局也能通过类型检查了。
+     * 因此本包额外用 ESLint 的 `no-restricted-globals` 把它们禁掉
+     * （见根目录 eslint.config.js），不让「同构包」的纪律被 lib 放开而失守。
+     */
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": []
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]

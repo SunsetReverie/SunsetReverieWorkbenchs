@@ -5,6 +5,7 @@ import {
   countWords,
   diffLocalDays,
   formatDuration,
+  formatRelativeTime,
   progressFromCounts,
   resolveDueState,
   segmentForFts,
@@ -223,6 +224,45 @@ describe('buildExcerptFromMarkdown · 摘要生成', () => {
     const excerpt = buildExcerptFromMarkdown('甲'.repeat(300), 10);
     expect(excerpt).toHaveLength(11);
     expect(excerpt.endsWith('…')).toBe(true);
+  });
+});
+
+describe('formatRelativeTime · 相对时间', () => {
+  const now = localTime(2026, 9, 16, 15, 0);
+
+  it('一分钟内显示「刚刚」', () => {
+    expect(formatRelativeTime(now - 30_000, now)).toBe('刚刚');
+  });
+
+  it('时钟偏差导致的负值也按「刚刚」处理，不报错', () => {
+    expect(formatRelativeTime(now + 5_000, now)).toBe('刚刚');
+  });
+
+  it('一小时内按分钟', () => {
+    expect(formatRelativeTime(now - 25 * 60_000, now)).toBe('25 分钟前');
+  });
+
+  it('同一天内按小时', () => {
+    expect(formatRelativeTime(localTime(2026, 9, 16, 9, 0), localTime(2026, 9, 16, 15, 0))).toBe(
+      '6 小时前',
+    );
+  });
+
+  it('跨天用「昨天」而不是「20 小时前」', () => {
+    // 这是本地日判定而非 24 小时差：19 小时前的昨天 20:00 应当说「昨天」
+    expect(formatRelativeTime(localTime(2026, 9, 15, 20, 0), now)).toBe('昨天');
+  });
+
+  it('一周内按天数', () => {
+    expect(formatRelativeTime(localTime(2026, 9, 13, 10, 0), now)).toBe('3 天前');
+  });
+
+  it('超过一周退回具体日期', () => {
+    expect(formatRelativeTime(localTime(2026, 9, 1, 10, 0), now)).toBe('9月1日');
+  });
+
+  it('跨年时带上年份', () => {
+    expect(formatRelativeTime(localTime(2025, 12, 20, 10, 0), now)).toBe('2025年12月20日');
   });
 });
 

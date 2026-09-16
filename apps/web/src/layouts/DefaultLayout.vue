@@ -19,6 +19,7 @@ import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useTodosStore } from '../stores/todos';
 import { useNotesStore } from '../stores/notes';
+import { useBookmarksStore } from '../stores/bookmarks';
 
 import { useAutoLock } from '../composables/useAutoLock';
 import LockOverlay from '../components/LockOverlay.vue';
@@ -30,6 +31,7 @@ const autoLock = useAutoLock();
 /** 业务 store：登出时需要清空，避免下一个会话看到上一个的数据 */
 const todos = useTodosStore();
 const notes = useNotesStore();
+const bookmarks = useBookmarksStore();
 
 /**
  * 侧栏导航配置。
@@ -43,6 +45,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'dev-ui', label: '组件预览', icon: 'palette', to: '/dev/ui' },
   { key: 'todos', label: '待办事项', icon: 'todo', to: '/todos' },
   { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
+  { key: 'bookmarks', label: '收藏夹', icon: 'star', to: '/bookmarks' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'settings', label: '设置', icon: 'settings' },
@@ -138,6 +141,7 @@ async function handleLogout(): Promise<void> {
   // 业务 store 也要清：否则重新登录时列表会先闪出上一个会话的数据
   todos.reset();
   notes.reset();
+  bookmarks.reset();
   void router.push({ name: 'login' });
 }
 

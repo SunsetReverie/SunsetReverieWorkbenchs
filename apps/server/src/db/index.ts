@@ -51,4 +51,18 @@ export function resetDb(): void {
   instance = null;
 }
 
-export { users, sessions, settings, tags, todos, todoTags } from './schema';
+export {
+  users,
+  sessions,
+  settings,
+  tags,
+  todos,
+  todoTags,
+  noteFolders,
+  notes,
+  noteTags,
+  searchIndex,
+  bookmarkCategories,
+  bookmarks,
+  bookmarkTags,
+} from './schema';

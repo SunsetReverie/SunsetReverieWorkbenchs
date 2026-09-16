@@ -105,8 +105,12 @@ function openHit(hit: SearchHit): void {
     void router.push({ name: 'notes', query: { id: hit.id } });
   } else if (hit.type === 'todo') {
     void router.push({ name: 'todos' });
+  } else if (hit.type === 'bookmark') {
+    // 收藏列表是卡片栅格，没有「打开某一条」的路由参数；
+    // 用关键词预筛到该条所在的位置，比让用户自己再找一遍更快
+    void router.push({ name: 'bookmarks', query: { q: hit.title } });
   } else {
-    // bookmark / file 尚未实现，停留在面板里并说明情况
+    // file 模块尚未实现，停留在面板里
     return;
   }
   emit('close');

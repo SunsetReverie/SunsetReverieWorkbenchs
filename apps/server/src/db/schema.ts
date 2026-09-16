@@ -237,6 +237,76 @@ export const searchIndex = sqliteTable(
   ],
 );
 
+/** 收藏分类 */
+export const bookmarkCategories = sqliteTable(
+  'bookmark_categories',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [uniqueIndex('uq_bookmark_categories_name').on(table.name)],
+);
+
+/** 收藏（网页 / 文章 / 资源） */
+export const bookmarks = sqliteTable(
+  'bookmarks',
+  {
+    id: text('id').primaryKey(),
+    /** 规范化后的完整地址 */
+    url: text('url').notNull(),
+    /**
+     * 去重键（由 packages/core 的 normalizeUrl 生成）。
+     *
+     * 唯一约束建在**全局**（不区分软删除）：删除后再收藏同一篇会撞冲突，
+     * 此时接口返回 409 并提示「已在收藏夹中（可能已删除）」——
+     * 比允许重复更符合直觉，也避免了「删掉再收藏，结果出现两条」。
+     */
+    urlKey: text('url_key').notNull(),
+    /** 展示用域名（去 www） */
+    domain: text('domain').notNull(),
+    title: text('title').notNull().default(''),
+    description: text('description').notNull().default(''),
+    faviconUrl: text('favicon_url'),
+    /** 所属分类；删除分类时置空（归入未分类），不删收藏 */
+    categoryId: text('category_id').references(() => bookmarkCategories.id, {
+      onDelete: 'set null',
+    }),
+    isStarred: integer('is_starred', { mode: 'boolean' }).notNull().default(false),
+    /** none | ok | failed —— 抓取失败不阻塞创建，允许用户手填 */
+    metaStatus: text('meta_status').notNull().default('none'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    uniqueIndex('uq_bookmarks_url_key').on(table.urlKey),
+    index('idx_bookmarks_cat').on(table.deletedAt, table.categoryId, table.createdAt),
+    // 星标筛选走部分索引：星标是少数，全量索引里大部分行纯属占位
+    index('idx_bookmarks_star')
+      .on(table.isStarred, table.createdAt)
+      .where(sql`is_starred = 1 AND deleted_at IS NULL`),
+  ],
+);
+
+/** 收藏 ↔ 标签关联 */
+export const bookmarkTags = sqliteTable(
+  'bookmark_tags',
+  {
+    bookmarkId: text('bookmark_id')
+      .notNull()
+      .references(() => bookmarks.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookmarkId, table.tagId] }),
+    index('idx_bookmark_tags_tag').on(table.tagId),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -249,4 +319,7 @@ export const schema = {
   notes,
   noteTags,
   searchIndex,
+  bookmarkCategories,
+  bookmarks,
+  bookmarkTags,
 };
