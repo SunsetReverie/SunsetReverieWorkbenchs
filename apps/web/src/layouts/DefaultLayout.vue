@@ -56,7 +56,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'files', label: '文件管理', icon: 'folder', to: '/files' },
   { key: 'ai', label: 'AI 助手', icon: 'ai', to: '/ai' },
   { key: 'pomodoro', label: '番茄钟', icon: 'timer', to: '/pomodoro' },
-  { key: 'tools', label: '工具箱', icon: 'tools' },
+  { key: 'tools', label: '工具箱', icon: 'tools', to: '/tools' },
   { key: 'settings', label: '设置', icon: 'settings', to: '/settings' },
 ];
 

@@ -157,3 +157,37 @@
     padding: @space-5;
   });
 }
+
+/* ------------------------------------------------------------
+   玻璃质感的表单控件
+   ------------------------------------------------------------ */
+
+/**
+ * 玻璃质感的输入域（textarea / input / pre 输出区共用）。
+ *
+ * 抽成 mixin 是因为工具箱里八个工具都要用同一套观感，
+ * 而每个工具的组件样式是 **scoped** 的 —— 各写一份的话，
+ * 并排切换工具时会看出边框、字号的细微差异。
+ */
+.glassy-field(@radius: @radius-md) {
+  padding: 9px 12px;
+  border-radius: @radius;
+  border: 1px solid var(--wb-glass-border-soft);
+
+  // 与 WbKbd 用同一套等宽字体栈：项目里没有等宽字体变量，
+  // 各写一套的话同一个界面会出现两种「等宽」
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--wb-color-text-1);
+
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+}
+
+/** 等宽文本的滚动区（输出结果用） */
+.mono-scroll(@max-height: 320px) {
+  max-height: @max-height;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
