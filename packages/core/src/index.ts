@@ -17,3 +17,7 @@ export * from './markdown/plain-text';
 export * from './net/url';
 export * from './net/private-ip';
 export * from './net/html-meta';
+export * from './file/file-kind';
+export * from './file/image-size';
+export * from './file/byte-range';
+export * from './format/bytes';

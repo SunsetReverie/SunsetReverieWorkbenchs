@@ -88,6 +88,27 @@ export const api = {
   },
 
   /**
+   * 上传二进制（multipart/form-data）。
+   *
+   * 单独一个方法而不是复用 `post`，有两个不能省的差别：
+   * 1. **不能设 `Content-Type`**。multipart 的分隔符 boundary 由浏览器生成，
+   *    手写 `Content-Type: multipart/form-data` 会让请求缺少 boundary，
+   *    服务端直接解析失败 —— 而且报错信息与真正的原因毫不相干。
+   *    交给 axios/浏览器自己设，它会补上完整值。
+   * 2. **超时不能沿用 30 秒**。上传是「读文件 + 走网络 + 落盘」，
+   *    几十 MB 的附件在机械盘上就可能超半分钟，而超时后前端只会看到
+   *    「请求超时」，让人以为是网络问题。
+   *
+   * @param url 相对路径
+   * @param form 表单数据
+   * @returns 业务数据
+   */
+  async postForm<T>(url: string, form: FormData): Promise<T> {
+    const res = await http.post<ApiResponse<T>>(url, form, { timeout: 10 * 60_000 });
+    return unwrap(res.data);
+  },
+
+  /**
    * PATCH 请求。
    * @param url 相对路径
    * @param body 请求体

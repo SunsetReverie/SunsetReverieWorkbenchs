@@ -10,6 +10,7 @@
     "test": "vitest run --passWithNoTests",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-cli.ts",
+    "gc:files": "tsx scripts/gc-files.ts",
     "init-user": "tsx scripts/init-user.ts",
     "reset-password": "tsx scripts/reset-password.ts",
     "verify-data-layer": "tsx scripts/verify-data-layer.ts"

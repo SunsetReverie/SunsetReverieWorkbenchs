@@ -307,6 +307,74 @@ export const bookmarkTags = sqliteTable(
   ],
 );
 
+/** 文件文件夹 */
+export const fileFolders = sqliteTable(
+  'file_folders',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    /** 父文件夹；非空表示子文件夹 */
+    parentId: text('parent_id').references((): AnySQLiteColumn => fileFolders.id, {
+      onDelete: 'cascade',
+    }),
+    /** 设计稿的「快捷文件夹」 */
+    isStarred: integer('is_starred', { mode: 'boolean' }).notNull().default(false),
+    /** NULL | 'month'：自动按月归档（如「截图」） */
+    autoRule: text('auto_rule'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_file_folders_parent').on(table.parentId, table.sortOrder)],
+);
+
+/** 文件（附件） */
+export const files = sqliteTable(
+  'files',
+  {
+    id: text('id').primaryKey(),
+    /** 所属文件夹；删除文件夹时置空（归入根目录），不删文件 */
+    folderId: text('folder_id').references(() => fileFolders.id, { onDelete: 'set null' }),
+    /**
+     * 原始文件名（已净化）。
+     *
+     * ⚠️ 它**只用于展示与下载头**，绝不参与路径拼接 ——
+     * 落盘路径完全由 id 与扩展名生成，这是防路径穿越的根本手段。
+     */
+    name: text('name').notNull(),
+    /** 扩展名（小写、不含点） */
+    ext: text('ext'),
+    /** 真实类型（按文件头嗅探得出，不是客户端声明） */
+    mime: text('mime'),
+    /** 字节数 */
+    size: integer('size').notNull().default(0),
+    /** 相对 uploads 的路径，如 `2026/09/<ulid>.png` */
+    storagePath: text('storage_path').notNull(),
+    /** sha256：兼作完整性校验与「秒传」去重键 */
+    checksum: text('checksum'),
+    /** 图片 / PDF 的像素尺寸 */
+    width: integer('width'),
+    height: integer('height'),
+    isStarred: integer('is_starred', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    /**
+     * 同内容不重复存储（「秒传」）。
+     *
+     * ⚠️ 唯一约束是**全局**的，因此「同一个文件放进两个文件夹」做不到 ——
+     * 这是设计稿的明确取舍（见 docs/数据库设计.md §2.6）。
+     * 真需要多份时，把这里的 unique 去掉、保留它做查询索引即可，改动很小。
+     *
+     * SQLite 的唯一索引允许**多行 NULL**，所以没有 checksum 的历史数据不会互相冲突。
+     */
+    uniqueIndex('uq_files_checksum').on(table.checksum),
+    index('idx_files_folder').on(table.deletedAt, table.folderId, table.createdAt),
+    index('idx_files_ext').on(table.deletedAt, table.ext),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -322,4 +390,6 @@ export const schema = {
   bookmarkCategories,
   bookmarks,
   bookmarkTags,
+  fileFolders,
+  files,
 };

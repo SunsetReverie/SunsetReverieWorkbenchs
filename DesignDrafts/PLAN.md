@@ -798,45 +798,49 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 
 ### 8.1 已完成
 
-| 项                      | 内容                                                                                                                                                        | 验证方式                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| monorepo                | pnpm workspace + 7 个包（apps/web·server、packages/shared·core·ui·platform）                                                                                | `pnpm -r typecheck` 全绿                                              |
-| 工程规范                | ESLint 10 flat config（含依赖方向禁令）、Stylelint（token 纪律）、Prettier、lint-staged                                                                     | `pnpm lint` 零 error                                                  |
-| 三层 token              | L1 `tokens.less` / L2 `theme-var.less`（亮暗 × 9 配色 × 4 档浓度）/ L3 组件级                                                                               | 浏览器实测编译产物正确                                                |
-| 设计系统运行时          | `apply-theme`（唯一操作 `documentElement` 处）、`useTheme`、`useBreakpoint`、`useScrollLock`、`useClickOutside`、`useFocusTrap`                             | 类型检查 + `/dev/ui` 实测                                             |
-| 批 1 组件（12 个）      | WbIcon / WbButton / WbIconButton / WbCard / WbInput / WbSwitch / WbSegmented / WbTag / WbBadge / WbAvatar / WbDivider / WbKbd（+ 34 个自绘图标）            | `/dev/ui` 状态矩阵                                                    |
-| 首屏防闪烁              | `index.html` 内联脚本前置写入 `data-theme` / `data-accent` / `data-glass` / `data-bp`                                                                       | 代码审查 + 刷新实测                                                   |
-| 后端骨架                | Fastify 5 + Zod + `node:sqlite` + 自研迁移 runner + 统一响应封套 + 错误处理                                                                                 | `curl /api/v1/system/health`                                          |
-| 数据库                  | 自动建库、`WAL` / `foreign_keys=ON` / `busy_timeout` / `synchronous` 生效，`0001_init` 已应用（users / sessions / settings）                                | 直连数据库核对 PRAGMA 与表结构                                        |
-| `packages/core`         | 时间与本地日工具、到期判定、中文分词、进度统计；**27 项单测全通过**                                                                                         | `pnpm --filter @workbench/core test`                                  |
-| `packages/platform`     | 适配器接口 + Web 实现 + MockPlatform                                                                                                                        | 类型检查                                                              |
-| **认证闭环**            | scrypt 哈希（参数入库）+ httpOnly 会话 Cookie（库内只存 sha256）+ 鉴权守卫 + 登录失败指数退避；`/auth/login\|logout\|me\|unlock\|password`                  | 端到端 curl：未登录 401、错密码、缺参数、登录、带会话访问、登出后失效 |
-| **配置中心**            | `settings` KV + 逐项 Zod 校验；`GET` 返回**合并默认值后的完整对象**；前端登录后同步并防抖回写                                                               | 端到端 curl：读写、未知键、非法值（含字段级错误）                     |
-| **数据层**              | Drizzle `1.0.0-rc.4` 接入真实读写；`user` / `session` / `settings` 三个仓储（业务层不感知 ORM）                                                             | `verify-data-layer` 全部断言通过                                      |
-| **运维脚本**            | `init-user`（隐藏回显、两次确认）/ `reset-password`（重置后销毁全部会话）                                                                                   | 实际执行创建账户并登录成功                                            |
-| **批 1 组件（22 个）**  | 容器 / 控件 / 展示 / 导航 / 浮层 五类：`WbModal`·`WbDrawer`·`WbPopover`·`WbDropdown`·`WbTooltip`·`WbNav`·`WbCheckbox`·`WbSkeleton`·`WbEmpty`·`WbLoading` 等 | `/dev/ui` 状态矩阵 + typecheck + lint                                 |
-| **命令式反馈**          | `toast` / `message` / `notification` / `confirmDialog` + `WbFeedbackHost`；模块级队列，可在 store / 路由守卫 / axios 拦截器里直接调用                       | `/dev/ui` 逐个触发验证                                                |
-| **浮动定位底座**        | `useFloatingPosition`：溢出翻转 + 视口夹紧 + 滚动跟随；`useClickOutside` 支持多元素                                                                         | Tooltip / Popover / Dropdown 共用                                     |
-| **布局接入**            | 侧栏改用 `WbNav`；未实现的模块**禁用并标「规划中」**（而不是可点但跳进白屏）                                                                                | 手动验证                                                              |
-| **自动锁定**            | `useAutoLock`（活动监听 + 闲置计时 + 解锁/登出）+ `LockOverlay`（焦点陷阱、无 Esc 绕过、忘记密码逃生口）                                                    | 手动验收：临时调 1 分钟阈值闲置观察                                   |
-| **错误码补强**          | 新增 `INVALID_PASSWORD(1006)`：锁屏需区分「密码不对」与「会话失效」，靠 message 匹配文案是文档自己禁止的做法                                                | `shared/constants/errors.ts`                                          |
-| **audit-native**        | 扫描 486 包，识别 `.node`/gypfile/binary/node-gyp 系脚本；白名单豁免 3 个**开发期**工具链二进制（rolldown / lightningcss / fsevents）                       | `pnpm audit-native` exit 0                                            |
-| **git 初始化**          | `main` 分支 + `simple-git-hooks` pre-commit（lint-staged）已生效                                                                                            | 首次提交完成                                                          |
-| **组件单测**            | ui 包引入 `@vue/test-utils` + `jsdom`：反馈四件套（Promise/同键覆盖/上限丢弃）+ WbCheckbox + WbNav + WbPopover 键盘可达                                     | `pnpm -r test` 52/52                                                  |
-| **数据层（待办）**      | `tags` / `todos` / `todo_tags` 三表 + 部分索引；建立 drizzle 基线快照，runner 支持两种目录布局                                                              | 迁移实测通过，`_baseline` 正确跳过                                    |
-| **后端（待办）**        | tag / todo 的 repo-service-route 三层；筛选、搜索、标签、乐观锁、级联软删、统计                                                                             | 31 项接口验收全通过                                                   |
-| **前端（待办）**        | `stores/todos.ts` + 待办视图（筛选胶囊、关键词搜索、新建/编辑/删除/勾选、进度环、标签云）                                                                   | 页面可用，复用 12 个既有组件                                          |
-| **新增组件（4 个）**    | `WbPill` / `WbRing` / `WbDateInput`，以及 `WbInput.focus()`                                                                                                 | `/dev/ui` 已展示；60 项单测                                           |
-| **错误处理修正**        | 空 body + `application/json` 按 `{}` 处理；4xx 归一为 1000 而非 2000；新增 `INVALID_PASSWORD(1006)`                                                         | 见 API 文档 §6.1                                                      |
-| **数据层（笔记+搜索）** | `note_folders` / `notes` / `note_tags` / `search_index` + `search_fts` 虚表与 3 个同步触发器；基线目录改名避开 drizzle 的排序坑                             | 迁移实测通过；FTS 写入/更新/删除链路逐项验证                          |
-| **后端（笔记+搜索）**   | note / folder / search 三层；摘要与字数的纯函数下沉 core；索引同步覆盖笔记与**已存在的待办**                                                                | 38 项接口验收全通过（含中文 2 字搜索）                                |
-| **前端（笔记+搜索）**   | 笔记列表 + CodeMirror 编辑器 + markdown-it 预览 + 自动保存；⌘K 命令面板跨实体搜索                                                                           | 页面可用，键鼠双通路                                                  |
-| **分词方案实测**        | 实测 `trigram` 对 2 字中文返回 0 条 → 确认「逐字切分 + unicode61」；core 新增 Markdown 纯函数（摘要 / 字数）                                                | `pnpm -r test` 80/80                                                  |
-| **数据层（收藏）**      | `bookmark_categories` / `bookmarks` / `bookmark_tags`（文档缺的关联表）+ 星标部分索引；`0000_baseline` 的排序修复在第三次生成时依然成立                     | 迁移实测通过                                                          |
-| **后端（收藏+抓取）**   | 分类与收藏三层；**元数据抓取**含 SSRF 防护（IP 字面量直判 + DNS 校验 + 手动逐跳跳转 + 8s/512KB 上限）；`url_key` 去重                                       | 47 项接口验收全通过（含 8 个 SSRF 拒绝用例）                          |
-| **core 新增纯函数**     | URL 规范化（去 utm/www/末尾斜杠/hash）、私网地址判定、HTML 元数据解析、相对时间格式化                                                                       | core 单测 89 项                                                       |
-| **前端（收藏）**        | 卡片栅格 + 分类/星标/关键词筛选 + 新建收藏（可预抓取预填、失败可手填）；⌘K 搜索接入 bookmark 实体                                                           | 页面可用，favicon 失败降级为首字母色块                                |
-| **同构纪律补强**        | core 为拿到 `URL` 类型引入了 DOM lib → 用 ESLint `no-restricted-globals` 禁掉 `window`/`document`/`fetch` 等，防止「同构包」纪律失守                        | 规则实测可拦截                                                        |
+| 项                          | 内容                                                                                                                                                        | 验证方式                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| monorepo                    | pnpm workspace + 7 个包（apps/web·server、packages/shared·core·ui·platform）                                                                                | `pnpm -r typecheck` 全绿                                              |
+| 工程规范                    | ESLint 10 flat config（含依赖方向禁令）、Stylelint（token 纪律）、Prettier、lint-staged                                                                     | `pnpm lint` 零 error                                                  |
+| 三层 token                  | L1 `tokens.less` / L2 `theme-var.less`（亮暗 × 9 配色 × 4 档浓度）/ L3 组件级                                                                               | 浏览器实测编译产物正确                                                |
+| 设计系统运行时              | `apply-theme`（唯一操作 `documentElement` 处）、`useTheme`、`useBreakpoint`、`useScrollLock`、`useClickOutside`、`useFocusTrap`                             | 类型检查 + `/dev/ui` 实测                                             |
+| 批 1 组件（12 个）          | WbIcon / WbButton / WbIconButton / WbCard / WbInput / WbSwitch / WbSegmented / WbTag / WbBadge / WbAvatar / WbDivider / WbKbd（+ 34 个自绘图标）            | `/dev/ui` 状态矩阵                                                    |
+| 首屏防闪烁                  | `index.html` 内联脚本前置写入 `data-theme` / `data-accent` / `data-glass` / `data-bp`                                                                       | 代码审查 + 刷新实测                                                   |
+| 后端骨架                    | Fastify 5 + Zod + `node:sqlite` + 自研迁移 runner + 统一响应封套 + 错误处理                                                                                 | `curl /api/v1/system/health`                                          |
+| 数据库                      | 自动建库、`WAL` / `foreign_keys=ON` / `busy_timeout` / `synchronous` 生效，`0001_init` 已应用（users / sessions / settings）                                | 直连数据库核对 PRAGMA 与表结构                                        |
+| `packages/core`             | 时间与本地日工具、到期判定、中文分词、进度统计；**27 项单测全通过**                                                                                         | `pnpm --filter @workbench/core test`                                  |
+| `packages/platform`         | 适配器接口 + Web 实现 + MockPlatform                                                                                                                        | 类型检查                                                              |
+| **认证闭环**                | scrypt 哈希（参数入库）+ httpOnly 会话 Cookie（库内只存 sha256）+ 鉴权守卫 + 登录失败指数退避；`/auth/login\|logout\|me\|unlock\|password`                  | 端到端 curl：未登录 401、错密码、缺参数、登录、带会话访问、登出后失效 |
+| **配置中心**                | `settings` KV + 逐项 Zod 校验；`GET` 返回**合并默认值后的完整对象**；前端登录后同步并防抖回写                                                               | 端到端 curl：读写、未知键、非法值（含字段级错误）                     |
+| **数据层**                  | Drizzle `1.0.0-rc.4` 接入真实读写；`user` / `session` / `settings` 三个仓储（业务层不感知 ORM）                                                             | `verify-data-layer` 全部断言通过                                      |
+| **运维脚本**                | `init-user`（隐藏回显、两次确认）/ `reset-password`（重置后销毁全部会话）                                                                                   | 实际执行创建账户并登录成功                                            |
+| **批 1 组件（22 个）**      | 容器 / 控件 / 展示 / 导航 / 浮层 五类：`WbModal`·`WbDrawer`·`WbPopover`·`WbDropdown`·`WbTooltip`·`WbNav`·`WbCheckbox`·`WbSkeleton`·`WbEmpty`·`WbLoading` 等 | `/dev/ui` 状态矩阵 + typecheck + lint                                 |
+| **命令式反馈**              | `toast` / `message` / `notification` / `confirmDialog` + `WbFeedbackHost`；模块级队列，可在 store / 路由守卫 / axios 拦截器里直接调用                       | `/dev/ui` 逐个触发验证                                                |
+| **浮动定位底座**            | `useFloatingPosition`：溢出翻转 + 视口夹紧 + 滚动跟随；`useClickOutside` 支持多元素                                                                         | Tooltip / Popover / Dropdown 共用                                     |
+| **布局接入**                | 侧栏改用 `WbNav`；未实现的模块**禁用并标「规划中」**（而不是可点但跳进白屏）                                                                                | 手动验证                                                              |
+| **自动锁定**                | `useAutoLock`（活动监听 + 闲置计时 + 解锁/登出）+ `LockOverlay`（焦点陷阱、无 Esc 绕过、忘记密码逃生口）                                                    | 手动验收：临时调 1 分钟阈值闲置观察                                   |
+| **错误码补强**              | 新增 `INVALID_PASSWORD(1006)`：锁屏需区分「密码不对」与「会话失效」，靠 message 匹配文案是文档自己禁止的做法                                                | `shared/constants/errors.ts`                                          |
+| **audit-native**            | 扫描 486 包，识别 `.node`/gypfile/binary/node-gyp 系脚本；白名单豁免 3 个**开发期**工具链二进制（rolldown / lightningcss / fsevents）                       | `pnpm audit-native` exit 0                                            |
+| **git 初始化**              | `main` 分支 + `simple-git-hooks` pre-commit（lint-staged）已生效                                                                                            | 首次提交完成                                                          |
+| **组件单测**                | ui 包引入 `@vue/test-utils` + `jsdom`：反馈四件套（Promise/同键覆盖/上限丢弃）+ WbCheckbox + WbNav + WbPopover 键盘可达                                     | `pnpm -r test` 52/52                                                  |
+| **数据层（待办）**          | `tags` / `todos` / `todo_tags` 三表 + 部分索引；建立 drizzle 基线快照，runner 支持两种目录布局                                                              | 迁移实测通过，`_baseline` 正确跳过                                    |
+| **后端（待办）**            | tag / todo 的 repo-service-route 三层；筛选、搜索、标签、乐观锁、级联软删、统计                                                                             | 31 项接口验收全通过                                                   |
+| **前端（待办）**            | `stores/todos.ts` + 待办视图（筛选胶囊、关键词搜索、新建/编辑/删除/勾选、进度环、标签云）                                                                   | 页面可用，复用 12 个既有组件                                          |
+| **新增组件（4 个）**        | `WbPill` / `WbRing` / `WbDateInput`，以及 `WbInput.focus()`                                                                                                 | `/dev/ui` 已展示；60 项单测                                           |
+| **错误处理修正**            | 空 body + `application/json` 按 `{}` 处理；4xx 归一为 1000 而非 2000；新增 `INVALID_PASSWORD(1006)`                                                         | 见 API 文档 §6.1                                                      |
+| **数据层（笔记+搜索）**     | `note_folders` / `notes` / `note_tags` / `search_index` + `search_fts` 虚表与 3 个同步触发器；基线目录改名避开 drizzle 的排序坑                             | 迁移实测通过；FTS 写入/更新/删除链路逐项验证                          |
+| **后端（笔记+搜索）**       | note / folder / search 三层；摘要与字数的纯函数下沉 core；索引同步覆盖笔记与**已存在的待办**                                                                | 38 项接口验收全通过（含中文 2 字搜索）                                |
+| **前端（笔记+搜索）**       | 笔记列表 + CodeMirror 编辑器 + markdown-it 预览 + 自动保存；⌘K 命令面板跨实体搜索                                                                           | 页面可用，键鼠双通路                                                  |
+| **分词方案实测**            | 实测 `trigram` 对 2 字中文返回 0 条 → 确认「逐字切分 + unicode61」；core 新增 Markdown 纯函数（摘要 / 字数）                                                | `pnpm -r test` 80/80                                                  |
+| **数据层（收藏）**          | `bookmark_categories` / `bookmarks` / `bookmark_tags`（文档缺的关联表）+ 星标部分索引；`0000_baseline` 的排序修复在第三次生成时依然成立                     | 迁移实测通过                                                          |
+| **后端（收藏+抓取）**       | 分类与收藏三层；**元数据抓取**含 SSRF 防护（IP 字面量直判 + DNS 校验 + 手动逐跳跳转 + 8s/512KB 上限）；`url_key` 去重                                       | 47 项接口验收全通过（含 8 个 SSRF 拒绝用例）                          |
+| **core 新增纯函数**         | URL 规范化（去 utm/www/末尾斜杠/hash）、私网地址判定、HTML 元数据解析、相对时间格式化                                                                       | core 单测 89 项                                                       |
+| **前端（收藏）**            | 卡片栅格 + 分类/星标/关键词筛选 + 新建收藏（可预抓取预填、失败可手填）；⌘K 搜索接入 bookmark 实体                                                           | 页面可用，favicon 失败降级为首字母色块                                |
+| **同构纪律补强**            | core 为拿到 `URL` 类型引入了 DOM lib → 用 ESLint `no-restricted-globals` 禁掉 `window`/`document`/`fetch` 等，防止「同构包」纪律失守                        | 规则实测可拦截                                                        |
+| **core 新增纯函数（文件）** | 扩展名白名单 + 文件头嗅探（含可执行文件识别）、文件名净化、Content-Disposition 编码、图片尺寸解析、Range 解析、字节格式化                                   | core 单测 162 项                                                      |
+| **数据层（文件）**          | `file_folders` / `files` 两表；`checksum` 唯一索引实现秒传                                                                                                  | 迁移实测通过                                                          |
+| **后端（文件）**            | 上传（多文件、单文件失败不阻塞、秒传、回收站恢复、按月归档）；`/raw` 流式读取含 Range；存储概览；`gc:files` 脚本                                            | **67 项验收全通过**                                                   |
+| **前端（文件管理）**        | 列表 + 拖拽上传 + 大类/星标/关键词筛选 + 缩略图（失败退回首字母图标）+ 存储概览堆叠条 + 文件夹侧栏；`api.postForm` 单独处理 multipart                       | 页面可用                                                              |
 
 ### 8.2 实测环境版本（与文档的差异已回写）
 
@@ -853,6 +857,9 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 ### 8.3 待完成
 
 - [ ] `/dev/ui` 补上「9 套配色 × 亮暗」的完整矩阵（当前为 9 配色 + 当前配色的亮暗对照）
+- [ ] **文件的文件夹管理 UI**：接口已就绪（增删改查、不能在 UI 上新建/移动）
+- [ ] **文件的回收站界面**：`pnpm gc:files` 与软删语义都已就绪，界面尚未做（设计文档已标注为后置）
+- [ ] **文件分片上传 / 断点续传**：当前是单请求 multipart，200MB 上限内够用；超过就得上分片
 - [ ] 自动锁定的手动验收（临时把阈值调成 1 分钟，闲置观察锁屏 → 解锁 → 重置计时）
 - [ ] 待办的**拖拽排序**：`POST /todos/reorder` 接口已就绪并有实测用例，但前端还没接拖拽交互
 - [ ] 待办的**子任务 UI**：详情接口已返回 `subtasks`，列表页尚未展开显示
@@ -868,11 +875,14 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
       已在 `metadata.service.ts` 中显式记录为「已知残余风险」，不是遗漏。
 - [ ] `WbTextarea`（只有「描述」「备注」类单行以上字段才需要）
 
-> **Phase 0 / Phase 1（待办）/ M3（笔记 + FTS5 搜索）/ M4（收藏）均已收口。**
-> 剩下的可搜索实体只剩 **file（文件上传）** —— 它的索引写入路径、`entity_type`
-> 枚举与错误码（3000/3001）都已预留，接入方式与前三个模块一致。
-> 文件模块的新增风险点是**落盘安全**（路径穿越、文件头嗅探、大小限制，见工程规范 §5 第 4~6 条），
-> 比收藏的 SSRF 更值得先期设计。
+> **Phase 0 / Phase 1（待办）/ M3（笔记 + FTS5 搜索）/ M4（收藏）/ M5（文件）均已收口。**
+> 四类可搜索实体（note / todo / bookmark / file）全部接入 FTS5，
+> `search_index.entity_type` 的枚举至此用满，没有「预留但没用上」的占位值了。
+>
+> 剩下的模块都是**独立功能**而非基础设施：番茄钟、AI 助手、设置页深化。
+> 其中 AI 助手是唯一还会引入新外部依赖（模型 API）的模块，
+> 它的风险点（Key 泄露、提示词注入、工具调用二次确认）见工程规范 §5 第 9~10 条，
+> 建议同样先做威胁建模再动手。
 
 ### 8.4 本批踩到的两个静默失败（已归档到陷阱文档）
 

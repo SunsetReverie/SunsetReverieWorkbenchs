@@ -36,6 +36,13 @@ export const ERROR_CODES = {
   FETCH_META_FAILED: 3002,
   /** 目标地址不被允许（内网 / 回环，SSRF 防护） */
   URL_NOT_ALLOWED: 3003,
+  /**
+   * 存储写入失败（磁盘不可写 / 空间不足 / 文件已丢失）。
+   *
+   * 单独一个码而不是复用 2000（数据库错误）：两者排查方向完全不同，
+   * 把「磁盘满了」报成「数据库异常」会让人去翻 SQL 日志。
+   */
+  STORAGE_ERROR: 3004,
 
   /** AI 上游错误 */
   AI_UPSTREAM_ERROR: 4000,
@@ -69,6 +76,7 @@ export const ERROR_MESSAGES: Readonly<Record<number, string>> = {
   [ERROR_CODES.FILE_TOO_LARGE]: '文件超过大小限制',
   [ERROR_CODES.FETCH_META_FAILED]: '网页信息抓取失败，可手动填写',
   [ERROR_CODES.URL_NOT_ALLOWED]: '该地址不被允许访问',
+  [ERROR_CODES.STORAGE_ERROR]: '文件存储失败',
   [ERROR_CODES.AI_UPSTREAM_ERROR]: '模型服务响应异常',
   [ERROR_CODES.AI_NOT_CONFIGURED]: '尚未配置 AI API Key',
   [ERROR_CODES.AI_RATE_LIMITED]: 'AI 调用次数已达上限',
@@ -92,6 +100,7 @@ export const ERROR_HTTP_STATUS: Readonly<Record<number, number>> = {
   [ERROR_CODES.FILE_TOO_LARGE]: 413,
   [ERROR_CODES.FETCH_META_FAILED]: 502,
   [ERROR_CODES.URL_NOT_ALLOWED]: 400,
+  [ERROR_CODES.STORAGE_ERROR]: 500,
   [ERROR_CODES.AI_UPSTREAM_ERROR]: 502,
   [ERROR_CODES.AI_NOT_CONFIGURED]: 500,
   [ERROR_CODES.AI_RATE_LIMITED]: 429,

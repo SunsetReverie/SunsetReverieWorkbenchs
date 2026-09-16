@@ -1,0 +1,247 @@
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+import {
+  type FileFolder,
+  type FileItem,
+  type FileListQuery,
+  type Paginated,
+  type StorageOverview,
+  type UpdateFileInput,
+  type UploadResult,
+} from '@workbench/shared';
+import { api } from '../api/client';
+
+/**
+ * 文件前端状态。
+ *
+ * 与前几个模块的差别：文件有**二进制内容**，因此多两件事：
+ * - 上传是 multipart（走独立的 `upload` 方法，不经过 JSON 客户端）；
+ * - 预览要给浏览器一个可直接访问的 URL（`rawUrl`），而不是把字节读进内存。
+ */
+
+/** 单页条数 */
+const PAGE_SIZE = 60;
+
+export const useFilesStore = defineStore('files', () => {
+  const list = ref<FileItem[]>([]);
+  const total = ref(0);
+  const loading = ref(false);
+  const listError = ref<string | null>(null);
+
+  const folders = ref<FileFolder[]>([]);
+  const overview = ref<StorageOverview | null>(null);
+
+  /** 筛选条件 */
+  const keyword = ref('');
+  const categoryFilter = ref<string | null>(null);
+  const folderFilter = ref<string | null>(null);
+  const starredOnly = ref(false);
+
+  /** 是否正在上传 */
+  const uploading = ref(false);
+
+  /** 是否处于筛选中 */
+  const hasFilter = computed(
+    () =>
+      keyword.value !== '' ||
+      categoryFilter.value !== null ||
+      folderFilter.value !== null ||
+      starredOnly.value,
+  );
+
+  /**
+   * 拉取文件列表。
+   */
+  async function fetchList(): Promise<void> {
+    loading.value = true;
+    listError.value = null;
+    try {
+      const query: Partial<FileListQuery> = { pageSize: PAGE_SIZE };
+      if (keyword.value) query.q = keyword.value;
+      if (categoryFilter.value) query.category = categoryFilter.value as FileListQuery['category'];
+      if (folderFilter.value) query.folderId = folderFilter.value;
+      if (starredOnly.value) query.starred = true;
+
+      const result = await api.get<Paginated<FileItem>>('/files', query as Record<string, unknown>);
+      list.value = result.list;
+      total.value = result.total;
+    } catch (error) {
+      listError.value = error instanceof Error ? error.message : '加载文件失败';
+      list.value = [];
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  /** 拉取文件夹与存储概览 */
+  async function fetchSideData(): Promise<void> {
+    try {
+      const [folderList, storage] = await Promise.all([
+        api.get<FileFolder[]>('/file-folders'),
+        api.get<StorageOverview>('/files/storage-overview'),
+      ]);
+      folders.value = folderList;
+      overview.value = storage;
+    } catch (error) {
+      listError.value = error instanceof Error ? error.message : '加载存储信息失败';
+    }
+  }
+
+  /** 同时刷新列表与侧栏数据 */
+  async function refresh(): Promise<void> {
+    await Promise.all([fetchList(), fetchSideData()]);
+  }
+
+  /**
+   * 上传文件。
+   *
+   * ⚠️ 刻意**不用** `api.post`：那条路径会设 `Content-Type: application/json`
+   * 并 `JSON.stringify` 请求体，二进制会当场被毁掉。
+   * 这里直接交给浏览器构造 multipart（`FormData` 会自动带上 boundary，
+   * 手写 Content-Type 反而会因为缺 boundary 而失败）。
+   *
+   * @param files 待上传文件
+   * @returns 上传结果（含失败明细）
+   */
+  async function upload(files: File[]): Promise<UploadResult> {
+    uploading.value = true;
+    try {
+      const form = new FormData();
+      // 字段名与接口约定一致；同一个字段重复 append 即为多文件
+      for (const file of files) form.append('files', file, file.name);
+
+      const suffix = folderFilter.value
+        ? `?folderId=${encodeURIComponent(folderFilter.value)}`
+        : '';
+      const result = await api.postForm<UploadResult>(`/files${suffix}`, form);
+
+      await refresh();
+      return result;
+    } finally {
+      uploading.value = false;
+    }
+  }
+
+  /**
+   * 更新文件。
+   *
+   * @param id 文件 id
+   * @param patch 待更新字段
+   */
+  async function update(id: string, patch: UpdateFileInput): Promise<void> {
+    const updated = await api.patch<FileItem>(`/files/${id}`, patch);
+    const index = list.value.findIndex((item) => item.id === updated.id);
+    if (index >= 0) list.value[index] = updated;
+    await fetchSideData();
+  }
+
+  /**
+   * 星标切换。
+   *
+   * @param id 文件 id
+   */
+  async function toggleStar(id: string): Promise<void> {
+    const updated = await api.post<FileItem>(`/files/${id}/star`);
+    const index = list.value.findIndex((item) => item.id === updated.id);
+    if (index >= 0) list.value[index] = updated;
+  }
+
+  /**
+   * 删除文件（回收站，保留 7 天）。
+   *
+   * @param id 文件 id
+   */
+  async function remove(id: string): Promise<void> {
+    await api.delete(`/files/${id}`);
+    await refresh();
+  }
+
+  /**
+   * 构造可预览的地址。
+   *
+   * 走同源相对路径，浏览器自动带上会话 Cookie ——
+   * 因此不需要（也不应该）把文件读成 blob 再拼 URL。
+   *
+   * @param id 文件 id
+   * @param inline 是否内联预览（服务端会对不允许的类型强制降级为下载）
+   * @returns 可直接用于 img/a 的地址
+   */
+  function rawUrl(id: string, inline = false): string {
+    return `/api/v1/files/${id}/raw?disposition=${inline ? 'inline' : 'attachment'}`;
+  }
+
+  /**
+   * 设置关键词并重新查询。
+   *
+   * @param next 关键词
+   */
+  async function setKeyword(next: string): Promise<void> {
+    keyword.value = next;
+    await fetchList();
+  }
+
+  /**
+   * 切换大类筛选。
+   *
+   * @param category 大类；null 表示全部
+   */
+  async function setCategory(category: string | null): Promise<void> {
+    categoryFilter.value = category;
+    await fetchList();
+  }
+
+  /**
+   * 切换文件夹筛选。
+   *
+   * @param folderId 文件夹 id；null 表示全部
+   */
+  async function setFolder(folderId: string | null): Promise<void> {
+    folderFilter.value = folderId;
+    await fetchList();
+  }
+
+  /** 切换「只看星标」 */
+  async function toggleStarred(): Promise<void> {
+    starredOnly.value = !starredOnly.value;
+    await fetchList();
+  }
+
+  /** 退出登录时复位 */
+  function reset(): void {
+    list.value = [];
+    total.value = 0;
+    folders.value = [];
+    overview.value = null;
+    keyword.value = '';
+    categoryFilter.value = null;
+    folderFilter.value = null;
+    starredOnly.value = false;
+    listError.value = null;
+  }
+
+  return {
+    list,
+    total,
+    loading,
+    listError,
+    folders,
+    overview,
+    keyword,
+    categoryFilter,
+    folderFilter,
+    starredOnly,
+    uploading,
+    hasFilter,
+    refresh,
+    upload,
+    update,
+    toggleStar,
+    remove,
+    rawUrl,
+    setKeyword,
+    setCategory,
+    setFolder,
+    toggleStarred,
+    reset,
+  };
+});

@@ -65,4 +65,6 @@ export {
   bookmarkCategories,
   bookmarks,
   bookmarkTags,
+  fileFolders,
+  files,
 } from './schema';

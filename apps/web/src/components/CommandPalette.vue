@@ -109,8 +109,10 @@ function openHit(hit: SearchHit): void {
     // 收藏列表是卡片栅格，没有「打开某一条」的路由参数；
     // 用关键词预筛到该条所在的位置，比让用户自己再找一遍更快
     void router.push({ name: 'bookmarks', query: { q: hit.title } });
+  } else if (hit.type === 'file') {
+    // 文件列表同样没有「打开某一条」的参数，用关键词预筛
+    void router.push({ name: 'files', query: { q: hit.title } });
   } else {
-    // file 模块尚未实现，停留在面板里
     return;
   }
   emit('close');

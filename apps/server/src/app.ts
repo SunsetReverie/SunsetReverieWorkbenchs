@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyError } from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import {
   serializerCompiler,
@@ -102,6 +103,27 @@ export function buildApp(env: Env): AppFastify {
   });
 
   void app.register(cookie);
+
+  /**
+   * multipart 必须**注册为插件**，否则 `request.parts()` 不存在、
+   * 且 `multipart/form-data` 没有对应的内容类型解析器，
+   * 所有上传请求都会直接得到 415 `Unsupported Media Type`。
+   *
+   * 这里只注册能力，**具体的大小/数量限制在路由里按次传**
+   * （`request.parts({ limits })`）—— 因为限制值是文件模块的业务约束，
+   * 放在应用装配层会让它和模块脱节，改的时候容易漏掉一处。
+   */
+  void app.register(multipart, {
+    // 不把字段挂到 body 上：我们只用流式 API，挂上去反而多一层对象拷贝
+    attachFieldsToBody: false,
+    limits: {
+      // 兜底上限，略高于业务上限：真正的判定在路由与存储层，
+      // 这里只是防止完全没有限制时被一个请求拖垮
+      fileSize: 256 * 1024 * 1024,
+      files: 30,
+      fields: 20,
+    },
+  });
   void app.register(rateLimit, {
     max: 300,
     timeWindow: '1 minute',
@@ -179,6 +201,35 @@ export function buildApp(env: Env): AppFastify {
     // ---- 其他 ----
     const statusCode = typeof error.statusCode === 'number' ? error.statusCode : 500;
     const status = statusCode >= 400 ? statusCode : 500;
+
+    /**
+     * 上传相关的超限由 multipart 库抛出，必须单独识别。
+     *
+     * 它的 message 是英文的 `FST_REQ_FILE_TOO_LARGE`，状态码 413。
+     * 不识别的话会落进下面的 `VALIDATION_FAILED`（1000），
+     * 用户看到「请求参数不合法」，而真实原因是「文件太大」——
+     * 这是两种完全不同的补救动作（换个文件 vs 改参数）。
+     */
+    // ⚠️ 必须同时看 `code` 与 `message`：Fastify 系插件的错误码在
+    // `error.code` 上（'FST_REQ_FILE_TOO_LARGE'），message 是英文人话
+    // （'request file too large, please check multipart config'）。
+    // 只匹配 message 会漏掉，结果 413 被归成 1000「请求参数不合法」。
+    const errorCode = (error as { code?: unknown }).code;
+    const isMultipartLimit =
+      (typeof errorCode === 'string' && errorCode.startsWith('FST_')) ||
+      error.message.includes('FST_REQ_FILE_TOO_LARGE') ||
+      error.message.includes('FST_FILES_LIMIT') ||
+      error.message.includes('FST_PARTS_LIMIT');
+
+    if (isMultipartLimit) {
+      request.log.warn({ traceId, err: error }, '上传超出限制');
+      void reply.header('X-Trace-Id', traceId);
+      return reply.status(413).send({
+        code: ERROR_CODES.FILE_TOO_LARGE,
+        data: null,
+        message: ERROR_MESSAGES[ERROR_CODES.FILE_TOO_LARGE],
+      });
+    }
 
     /**
      * 按状态码归类，**不能一律当成数据库错误**。

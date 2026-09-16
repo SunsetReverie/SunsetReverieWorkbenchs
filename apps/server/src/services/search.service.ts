@@ -7,6 +7,7 @@ import {
   type SearchResult,
 } from '@workbench/shared';
 import * as bookmarkRepo from '../repositories/bookmark.repo';
+import * as fileRepo from '../repositories/file.repo';
 import * as noteRepo from '../repositories/note.repo';
 import * as searchRepo from '../repositories/search.repo';
 import * as todoRepo from '../repositories/todo.repo';
@@ -96,11 +97,13 @@ function loadDisplayInfo(hits: searchRepo.FtsHit[], keyword: string): SearchHit[
   const bookmarkIds = hits
     .filter((hit) => hit.entityType === 'bookmark')
     .map((hit) => hit.entityId);
+  const fileIds = hits.filter((hit) => hit.entityType === 'file').map((hit) => hit.entityId);
 
   // 按类型批量取，避免每条命中都查一次库
   const noteMap = new Map(noteRepo.findManyByIds(noteIds).map((row) => [row.id, row]));
   const todoMap = new Map(todoRepo.findManyByIds(todoIds).map((row) => [row.id, row]));
   const bookmarkMap = new Map(bookmarkRepo.findManyByIds(bookmarkIds).map((row) => [row.id, row]));
+  const fileMap = new Map(fileRepo.findManyByIds(fileIds).map((row) => [row.id, row]));
 
   const result: SearchHit[] = [];
 
@@ -126,8 +129,12 @@ function loadDisplayInfo(hits: searchRepo.FtsHit[], keyword: string): SearchHit[
       // 标题为空时用域名兜底：搜索结果的标题不能是空白
       title = row.title || row.domain;
       plainText = `${row.description} ${row.url}`;
+    } else if (hit.entityType === 'file') {
+      const row = fileMap.get(hit.entityId);
+      if (!row) continue;
+      title = row.name;
+      plainText = row.ext ?? '';
     } else {
-      // file 尚未实现，索引里也不会有它的条目
       continue;
     }
 
@@ -198,9 +205,15 @@ export function reindexAll(): Record<string, number> {
     );
   }
 
+  for (const file of fileRepo.listAllForIndex()) {
+    // 扩展名也要进索引体：用户常按类型找文件（搜「png」）
+    indexEntity('file', file.id, file.name, file.ext ?? '', file.updatedAt);
+  }
+
   return {
     note: searchRepo.countIndexed('note'),
     todo: searchRepo.countIndexed('todo'),
     bookmark: searchRepo.countIndexed('bookmark'),
+    file: searchRepo.countIndexed('file'),
   };
 }

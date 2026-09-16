@@ -20,6 +20,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useTodosStore } from '../stores/todos';
 import { useNotesStore } from '../stores/notes';
 import { useBookmarksStore } from '../stores/bookmarks';
+import { useFilesStore } from '../stores/files';
 
 import { useAutoLock } from '../composables/useAutoLock';
 import LockOverlay from '../components/LockOverlay.vue';
@@ -32,6 +33,7 @@ const autoLock = useAutoLock();
 const todos = useTodosStore();
 const notes = useNotesStore();
 const bookmarks = useBookmarksStore();
+const files = useFilesStore();
 
 /**
  * 侧栏导航配置。
@@ -46,6 +48,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'todos', label: '待办事项', icon: 'todo', to: '/todos' },
   { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
   { key: 'bookmarks', label: '收藏夹', icon: 'star', to: '/bookmarks' },
+  { key: 'files', label: '文件管理', icon: 'folder', to: '/files' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'settings', label: '设置', icon: 'settings' },
@@ -142,6 +145,7 @@ async function handleLogout(): Promise<void> {
   todos.reset();
   notes.reset();
   bookmarks.reset();
+  files.reset();
   void router.push({ name: 'login' });
 }
 
