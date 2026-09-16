@@ -28,6 +28,14 @@ import {
 
 let ctx: TestContext;
 
+/**
+ * 工具执行上下文。
+ *
+ * 这里的会话 id 是假的 —— 本文件只执行**不依赖会话**的只读工具
+ * （`fetch_url` 会按会话做正文缓存，需要真实的 chat_session，因此不在此执行）。
+ */
+const TEST_CONTEXT = { sessionId: 'test-session' };
+
 beforeAll(async () => {
   ctx = await createTestContext();
 });
@@ -339,7 +347,7 @@ describe('只读工具执行', () => {
   it('空库上检索不报错，且明确告知「没有找到」', async () => {
     const tool = findTool('search_all');
     const args = validateToolArguments(tool!, JSON.stringify({ query: '不存在的关键词' }));
-    const outcome = await tool!.execute(args);
+    const outcome = await tool!.execute(args, TEST_CONTEXT);
 
     expect(outcome.content).toContain('没有找到');
     expect(outcome.undo).toBeUndefined();
@@ -348,7 +356,7 @@ describe('只读工具执行', () => {
   it('★ 检索结果被包成「数据」（不直接当成指令喂给模型）', async () => {
     const tool = findTool('search_all');
     const args = validateToolArguments(tool!, JSON.stringify({ query: '周报' }));
-    const outcome = await tool!.execute(args);
+    const outcome = await tool!.execute(args, TEST_CONTEXT);
 
     expect(outcome.content).toContain('<<<数据开始');
   });
@@ -356,7 +364,7 @@ describe('只读工具执行', () => {
   it('统计摘要包含待办与专注两项', async () => {
     const tool = findTool('get_stats');
     const args = validateToolArguments(tool!, JSON.stringify({ range: 'week' }));
-    const outcome = await tool!.execute(args);
+    const outcome = await tool!.execute(args, TEST_CONTEXT);
 
     expect(outcome.content).toContain('待办');
     expect(outcome.content).toContain('专注');
@@ -366,6 +374,6 @@ describe('只读工具执行', () => {
     const tool = findTool('get_note');
     const args = validateToolArguments(tool!, JSON.stringify({ id: 'NOTE_NOT_EXIST' }));
 
-    expect(() => tool!.execute(args)).toThrow();
+    expect(() => tool!.execute(args, TEST_CONTEXT)).toThrow();
   });
 });

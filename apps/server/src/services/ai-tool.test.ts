@@ -821,13 +821,61 @@ describe('★ 已经批准过的地址不再询问', () => {
 
     // 不再产生待确认记录 —— 直接读了
     expect(await invocations(session.id)).toHaveLength(0);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    /*
+     * ★ 仍然是**一次**网络请求：第二次直接用了缓存。
+     *
+     * 这一条在加上缓存之前断言的正是相反的值（2 次）。缓存的价值来自
+     * 我们自己的上下文截断 —— 长对话会丢掉早先的工具结果，于是模型
+     * 只能重读同一个地址，而几分钟内那一页几乎不会变。
+     */
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const call = events.find((item) => item.event === 'tool_call');
     const payload = JSON.parse(call!.data) as { requiresConfirm: boolean; remembered?: boolean };
     expect(payload.requiresConfirm).toBe(false);
     // ★ 必须**如实标注**「没问你」以及原因：静默跳过会让人觉得它自己跑起来了
     expect(payload.remembered).toBe(true);
+
+    /*
+     * ★ 同理：没发请求也要说清楚，否则用户会以为它刚去读了一遍。
+     * 这个标记挂在 **tool_result** 上（执行之后才知道命中了缓存）。
+     */
+    const toolResult = JSON.parse(events.find((e) => e.event === 'tool_result')!.data) as {
+      cached?: boolean;
+    };
+    expect(toolResult.cached).toBe(true);
+  });
+
+  it('★ 第一次读取不会被标成「来自缓存」', async () => {
+    const fetchMock = stubUpstream();
+    const session = await newSession();
+
+    scriptRounds([
+      [
+        toolCall('fetch_url', { url: BASE }, 'call_first'),
+        { type: 'finish', reason: 'tool_pending' },
+      ],
+    ]);
+    const { events } = await chat(session.id);
+    const id = (JSON.parse(events.find((e) => e.event === 'tool_call')!.data) as { id: string }).id;
+
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '好' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+    const result = await confirm(id, true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const toolResult = JSON.parse(result.events.find((e) => e.event === 'tool_result')!.data) as {
+      summary: string;
+    };
+    // 第一次是真的去读了，不能声称来自缓存
+    expect(toolResult.summary).not.toContain('缓存');
   });
 
   it('★ 同一个站点的另一个地址仍然询问（授权不覆盖整个站点）', async () => {

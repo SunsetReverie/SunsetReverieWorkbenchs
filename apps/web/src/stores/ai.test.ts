@@ -386,6 +386,7 @@ describe('★ 写操作确认卡片', () => {
       id,
       kind: 'write',
       remembered: false,
+      cached: false,
       name,
       arguments: { title: '写周报' },
       summary: '创建待办「写周报」',
@@ -428,6 +429,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: { title: '写周报' },
         summary: '创建待办「写周报」',
@@ -470,6 +473,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -521,6 +526,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: { title: 'x' },
         summary: '创建待办「x」',
@@ -560,6 +567,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: '创建待办',
@@ -597,6 +606,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -623,6 +634,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -650,6 +663,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -673,6 +688,7 @@ describe('★ 写操作确认卡片', () => {
         id: 'read_call_1',
         kind: 'read',
         remembered: false,
+        cached: false,
         name: 'fetch_url',
         arguments: { url: 'https://example.com' },
         summary: '读取网页 https://example.com',
@@ -706,6 +722,7 @@ describe('★ 写操作确认卡片', () => {
         id: 'read_call_2',
         kind: 'read',
         remembered: false,
+        cached: false,
         name: 'fetch_url',
         arguments: { url: 'http://127.0.0.1/' },
         summary: '读取网页 http://127.0.0.1/',
@@ -739,6 +756,7 @@ describe('★ 写操作确认卡片', () => {
         id: 'inv_read',
         kind: 'read',
         remembered: false,
+        cached: false,
         name: 'fetch_url',
         arguments: { url: 'https://example.com' },
         summary: '允许读取 example.com 上的网页吗？',
@@ -777,6 +795,7 @@ describe('★ 写操作确认卡片', () => {
         id: 'read_call_3',
         kind: 'read',
         remembered: false,
+        cached: false,
         name: 'fetch_url',
         arguments: {},
         summary: '',
@@ -807,6 +826,7 @@ describe('★ 写操作确认卡片', () => {
         summary: '读取 https://example.com/article',
         requiresConfirm: false,
         remembered: true,
+        cached: false,
       }),
       encodeSseEvent('tool_result', {
         id: 'read_again',
@@ -866,6 +886,40 @@ describe('★ 写操作确认卡片', () => {
     expect(vi.mocked(api.delete)).toHaveBeenCalledWith('/ai/web-approvals/w1');
   });
 
+  it('★ 命中缓存的标记经 tool_result 落到卡片上（执行之后才知道）', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      // 开始执行时还**不可能**知道是否命中缓存
+      encodeSseEvent('tool_call', {
+        id: 'read_cached',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'https://example.com/a' },
+        summary: '读取 https://example.com/a',
+        requiresConfirm: false,
+        remembered: true,
+      }),
+      encodeSseEvent('tool_result', {
+        id: 'read_cached',
+        ok: true,
+        summary: '已读取《文章》（example.com），来自本次会话的缓存（未再访问该站点）',
+        undoable: false,
+        cached: true,
+      }),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('再读一遍');
+
+    const card = store.toolCards.read_cached;
+    expect(card?.cached).toBe(true);
+    // 与「跳过了询问」是两件事，这里两者同时为真
+    expect(card?.remembered).toBe(true);
+  });
+
   it('cardsOf 只返回该消息的卡片（内联渲染用）', () => {
     const store = readyStore();
     store.toolCards = {
@@ -875,6 +929,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -889,6 +945,8 @@ describe('★ 写操作确认卡片', () => {
         kind: 'write',
 
         remembered: false,
+
+        cached: false,
         name: 'create_note',
         arguments: {},
         summary: '',

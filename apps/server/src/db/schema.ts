@@ -537,6 +537,62 @@ export const webApprovals = sqliteTable(
   ],
 );
 
+/**
+ * 已读取网页的**正文缓存**。
+ *
+ * ## 它解决的是什么问题
+ *
+ * 上下文预算（`MODEL_CONTEXT_TOKENS`）远比一页正文小：正文上限 2 万字符，
+ * 而预算按 28K tokens 算。长对话里，早先的工具结果会被 `truncateMessages`
+ * 丢掉 —— 于是模型想追问同一页的细节时，**唯一的办法是重读那个地址**。
+ *
+ * 批准记忆让这次重读不再询问用户，但它仍然会重新抓一遍：
+ * 多花一次网络往返、多给目标站点一次请求，而且拿到的很可能是同样的内容。
+ *
+ * ## 它带来的风险，以及对应的三条处理
+ *
+ * 缓存很快就会变成「用户看到的和实际页面对不上」的来源。因此：
+ *
+ * 1. **TTL 很短（5 分钟）**。会话内的追问通常发生在几分钟内；
+ *    超过之后「这页现在是什么」比「省一次请求」更有价值。
+ * 2. **必须可见**。卡片要写明「来自本次会话的缓存，未再访问该站点」——
+ *    缓存不可见就会变成「它怎么读到的是旧内容」这类无法归因的问题。
+ * 3. **撤销授权时一并清掉**。撤销的语义是「忘掉关于这个地址的一切」，
+ *    留着正文等着被下次复用会让这个语义变得含糊。
+ *
+ * 作用域与批准一致（会话 + 确切地址）：两者的生命周期本来就该绑在一起，
+ * 否则会出现「授权没了但缓存还在被用」这种绕开授权的路径。
+ */
+export const webPageCache = sqliteTable(
+  'web_page_cache',
+  {
+    id: text('id').primaryKey(),
+    /** 发起抓取时用的地址（与批准记录同一个键） */
+    url: text('url').notNull(),
+    /** `sha256(url)`：唯一索引建在定长列上 */
+    urlHash: text('url_hash').notNull(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: 'cascade' }),
+    /** 页面标题（回灌时要用它说明来源） */
+    title: text('title').notNull(),
+    /** 跟随跳转之后的最终地址 */
+    finalUrl: text('final_url').notNull(),
+    /** 域名 */
+    domain: text('domain').notNull(),
+    /** 提取出的正文 */
+    content: text('content').notNull(),
+    /** 是否曾因过长被截断 */
+    truncated: integer('truncated', { mode: 'boolean' }).notNull().default(false),
+    fetchedAt: integer('fetched_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_web_page_cache_scope').on(table.sessionId, table.urlHash),
+    index('idx_web_page_cache_expiry').on(table.expiresAt),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -559,4 +615,5 @@ export const schema = {
   chatMessages,
   toolInvocations,
   webApprovals,
+  webPageCache,
 };

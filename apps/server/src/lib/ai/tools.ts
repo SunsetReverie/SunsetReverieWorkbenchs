@@ -17,7 +17,7 @@ import * as noteService from '../../services/note.service';
 import * as pomodoroService from '../../services/pomodoro.service';
 import * as searchService from '../../services/search.service';
 import * as todoService from '../../services/todo.service';
-import { fetchReadablePage } from '../../services/web.service';
+import { getReadablePage } from '../../services/web.service';
 
 /**
  * AI 工具注册表。
@@ -51,6 +51,18 @@ export interface ToolUndo {
   entityId: string;
 }
 
+/**
+ * 执行工具时可用的上下文。
+ *
+ * 目前只有一个字段，但它解决了一个真实问题：读网页的**正文缓存按会话隔离**，
+ * 而工具的执行入口原本拿不到会话 —— 于是缓存只能退化成全局的，
+ * 那会让「换一个对话」不再是一个干净的边界。
+ */
+export interface ToolContext {
+  /** 所属会话 id */
+  sessionId: string;
+}
+
 /** 工具执行结果 */
 export interface ToolOutcome {
   /**
@@ -66,6 +78,8 @@ export interface ToolOutcome {
   summary: string;
   /** 撤销所需信息（仅写工具） */
   undo?: ToolUndo | null;
+  /** 是否来自缓存（**没有再访问目标站点**），读网页会用到 */
+  fromCache?: boolean;
 }
 
 /**
@@ -147,8 +161,14 @@ export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
    * 与真正执行的可能不是一回事（TOCTOU）。
    */
   describe(args: z.infer<S>): string;
-  /** 执行 */
-  execute(args: z.infer<S>): ToolOutcome | Promise<ToolOutcome>;
+  /**
+   * 执行。
+   *
+   * 第二个参数是执行上下文（会话 id）。不需要它的工具**可以不声明** ——
+   * TypeScript 允许实现比接口少写参数，因此没有为非要用到它的工具
+   * 去改一遍签名。
+   */
+  execute(args: z.infer<S>, context: ToolContext): ToolOutcome | Promise<ToolOutcome>;
 }
 
 /* ==================== 工具参数上限 ==================== */
@@ -354,8 +374,10 @@ const fetchUrl: ToolDefinition = {
 
     return `允许读取 ${host} 上的网页吗？`;
   },
-  async execute(args: { url: string }): Promise<ToolOutcome> {
-    const page = await fetchReadablePage(args.url);
+  async execute(args: { url: string }, context: ToolContext): Promise<ToolOutcome> {
+    // 优先用本次会话的缓存：同一页在同一对话里常被重读（上下文截断会把
+    // 早先的结果丢掉），而几分钟内它几乎不会变
+    const page = await getReadablePage(args.url, { sessionId: context.sessionId });
 
     /*
      * ⚠️ 正文一律 `wrapUntrusted`。
@@ -370,7 +392,11 @@ const fetchUrl: ToolDefinition = {
     return {
       content: wrapUntrusted(`网页《${page.title}》（${page.url}）的正文`, page.text),
       // 摘要里带上真实地址（跳转后）与域名：用户据此判断信息来自哪里
-      summary: `已读取《${page.title}》（${page.domain}）${page.truncated ? '，内容过长已截断' : ''}`,
+      summary: `已读取《${page.title}》（${page.domain}）${
+        page.fromCache ? '，来自本次会话的缓存（未再访问该站点）' : ''
+      }${page.truncated ? '，内容过长已截断' : ''}`,
+      // 如实向上传递：卡片要说明这次没有发出请求
+      fromCache: page.fromCache,
     };
   },
 };

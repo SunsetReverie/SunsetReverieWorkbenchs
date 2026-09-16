@@ -82,7 +82,14 @@ export interface ChatHooks {
   /** 工具卡片：写操作在提议时推，只读操作在开始时推 */
   onToolCall: (payload: ToolCallEvent) => void;
   /** 只读工具执行结束（把卡片从「进行中」改成结论） */
-  onToolResult: (payload: { id: string; ok: boolean; summary: string; undoable: boolean }) => void;
+  onToolResult: (payload: {
+    id: string;
+    ok: boolean;
+    summary: string;
+    undoable: boolean;
+    /** 是否直接用了缓存：只有执行之后才知道，因此挂在这里 */
+    cached?: boolean;
+  }) => void;
   onDone: (payload: {
     messageId: string;
     finishReason: 'stop' | 'length' | 'tool_pending' | 'aborted';
@@ -637,8 +644,8 @@ async function runGeneration(params: {
                 // 读工具：开始与结束各推一张卡片状态，用户据此看见
                 // 「正在读取 → 已读取《标题》（域名）」
                 onReadStart: (card) => hooks.onToolCall(card),
-                onReadDone: (cardId, ok, summary) =>
-                  hooks.onToolResult({ id: cardId, ok, summary, undoable: false }),
+                onReadDone: (cardId, ok, summary, cached) =>
+                  hooks.onToolResult({ id: cardId, ok, summary, undoable: false, cached }),
               },
             );
 

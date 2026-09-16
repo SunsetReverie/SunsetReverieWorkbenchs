@@ -1,6 +1,12 @@
 import { and, count, desc, eq, gt, isNull, like, lt, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { chatMessages, chatSessions, toolInvocations, webApprovals } from '../db/schema';
+import {
+  chatMessages,
+  chatSessions,
+  toolInvocations,
+  webApprovals,
+  webPageCache,
+} from '../db/schema';
 
 /**
  * AI 助手仓储。
@@ -16,6 +22,8 @@ export type MessageRow = typeof chatMessages.$inferSelect;
 export type MessageInsert = typeof chatMessages.$inferInsert;
 export type InvocationRow = typeof toolInvocations.$inferSelect;
 export type WebApprovalRow = typeof webApprovals.$inferSelect;
+export type WebPageCacheRow = typeof webPageCache.$inferSelect;
+export type WebPageCacheInsert = typeof webPageCache.$inferInsert;
 export type WebApprovalInsert = typeof webApprovals.$inferInsert;
 export type InvocationInsert = typeof toolInvocations.$inferInsert;
 
@@ -285,6 +293,20 @@ export function listWebApprovals(sessionId?: string): WebApprovalRow[] {
 }
 
 /**
+ * 按 id 查一条批准记录。
+ *
+ * 撤销时要先把它读出来（拿 url_hash 去清缓存），因此需要这个函数。
+ *
+ * @param id 记录 id
+ * @returns 记录行；不存在为 null
+ */
+export function findWebApprovalById(id: string): WebApprovalRow | null {
+  return (
+    getDb().select().from(webApprovals).where(eq(webApprovals.id, id)).limit(1).all()[0] ?? null
+  );
+}
+
+/**
  * 撤销一条批准。
  *
  * @param id 记录 id
@@ -306,6 +328,93 @@ export function deleteWebApproval(id: string): boolean {
  */
 export function deleteExpiredWebApprovals(now: number): number {
   const result = getDb().delete(webApprovals).where(lt(webApprovals.expiresAt, now)).run();
+  return Number(result.changes);
+}
+
+/* ==================== 网页正文缓存 ==================== */
+
+/**
+ * 写入（或覆盖）一条正文缓存。
+ *
+ * 同一个地址重复缓存时覆盖：内容以最新一次抓取为准，
+ * 而不是保留第一份 —— 否则「重新抓取」会变成一句空话。
+ *
+ * @param row 记录行
+ */
+export function upsertWebPageCache(row: WebPageCacheInsert): void {
+  getDb()
+    .insert(webPageCache)
+    .values(row)
+    .onConflictDoUpdate({
+      target: [webPageCache.sessionId, webPageCache.urlHash],
+      set: {
+        title: row.title,
+        finalUrl: row.finalUrl,
+        domain: row.domain,
+        content: row.content,
+        truncated: row.truncated,
+        fetchedAt: row.fetchedAt,
+        expiresAt: row.expiresAt,
+      },
+    })
+    .run();
+}
+
+/**
+ * 取一条**未过期**的缓存。
+ *
+ * 过期判断放在 SQL 里而不是取出来再比：过期记录在语义上就等于不存在，
+ * 取出来再判断会让调用方多一个「可能拿到过期数据」的分支。
+ *
+ * @param sessionId 会话 id
+ * @param urlHash 地址键
+ * @param now 当前时间
+ * @returns 记录行；不存在或已过期时为 null
+ */
+export function findWebPageCache(
+  sessionId: string,
+  urlHash: string,
+  now: number,
+): WebPageCacheRow | null {
+  return (
+    getDb()
+      .select()
+      .from(webPageCache)
+      .where(
+        and(
+          eq(webPageCache.sessionId, sessionId),
+          eq(webPageCache.urlHash, urlHash),
+          gt(webPageCache.expiresAt, now),
+        ),
+      )
+      .limit(1)
+      .all()[0] ?? null
+  );
+}
+
+/**
+ * 清掉某个地址的缓存（撤销授权时用）。
+ *
+ * @param sessionId 会话 id
+ * @param urlHash 地址键
+ */
+export function deleteWebPageCache(sessionId: string, urlHash: string): void {
+  getDb()
+    .delete(webPageCache)
+    .where(and(eq(webPageCache.sessionId, sessionId), eq(webPageCache.urlHash, urlHash)))
+    .run();
+}
+
+/**
+ * 清理过期缓存。
+ *
+ * 与批准记录一样在写入时顺手清理，不起定时任务。
+ *
+ * @param now 当前时间
+ * @returns 删除的行数
+ */
+export function deleteExpiredWebPageCache(now: number): number {
+  const result = getDb().delete(webPageCache).where(lt(webPageCache.expiresAt, now)).run();
   return Number(result.changes);
 }
 

@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { ERROR_CODES, type ToolCall, type ToolInvocation } from '@workbench/shared';
+import { urlScopeKey } from '../lib/ai/url-key';
 import { AppError } from '../lib/errors';
 import { ulid } from '../lib/ulid';
 import {
@@ -182,24 +182,6 @@ export function resolveDanglingToolCalls(sessionId: string): number {
 const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 地址的批准键。
- *
- * ⚠️ **就是将要请求的那个确切地址本身，不能换成域名。**
- * 换成域名会重新打开数据外泄通道：攻击者不需要拥有域名，
- * 任何站点的开放重定向或回显参数的端点都能当出口，
- * 而外泄只看请求有没有发出去。按确切地址记忆时，
- * 外泄网址必然携带数据、因此必然与批准过的那一个不同。
- *
- * 这里用 sha256 是因为唯一索引要建在定长列上（地址最长可达 2000 字符）。
- *
- * @param url 规范化后的地址
- * @returns 十六进制哈希
- */
-function hashUrl(url: string): string {
-  return createHash('sha256').update(url).digest('hex');
-}
-
-/**
  * 这个地址在本会话里是否已被用户批准过。
  *
  * @param sessionId 会话 id
@@ -207,7 +189,7 @@ function hashUrl(url: string): string {
  * @returns 已批准返回 true
  */
 export function isUrlApproved(sessionId: string, url: string): boolean {
-  return aiRepo.hasWebApproval(sessionId, hashUrl(url), Date.now());
+  return aiRepo.hasWebApproval(sessionId, urlScopeKey(url), Date.now());
 }
 
 /**
@@ -225,7 +207,7 @@ export function rememberUrlApproval(sessionId: string, url: string): void {
   aiRepo.upsertWebApproval({
     id: ulid(),
     url,
-    urlHash: hashUrl(url),
+    urlHash: urlScopeKey(url),
     sessionId,
     approvedAt: now,
     expiresAt: now + APPROVAL_TTL_MS,
@@ -262,9 +244,22 @@ export function listApprovedUrls(sessionId?: string): Array<{
  * @throws AppError(NOT_FOUND) 记录不存在
  */
 export function forgetUrlApproval(id: string): void {
-  if (!aiRepo.deleteWebApproval(id)) {
+  // 先把记录读出来：撤销时要拿它的地址去清缓存
+  const row = aiRepo.findWebApprovalById(id);
+  if (!row) {
     throw new AppError(ERROR_CODES.NOT_FOUND, '该授权不存在或已被移除');
   }
+
+  aiRepo.deleteWebApproval(id);
+
+  /*
+   * 一并清掉这个地址的正文缓存。
+   *
+   * 「撤销」的语义是**忘掉关于这个地址的一切**。留着正文等着被下次复用，
+   * 会让这个语义变得含糊 —— 而且更实际的问题是：
+   * 用户撤销之后重新批准同一个地址时，会拿到一份他没意识到还留着的旧内容。
+   */
+  aiRepo.deleteWebPageCache(row.sessionId, row.urlHash);
 }
 
 /* ==================== 提议（模型请求调用） ==================== */
@@ -364,8 +359,12 @@ function readCardId(call: RawToolCall): string {
 export interface ProposeHooks {
   /** 只读工具开始执行 */
   onReadStart?: (card: ToolCallEvent) => void;
-  /** 只读工具执行结束（成功或失败都调，summary 为结论） */
-  onReadDone?: (id: string, ok: boolean, summary: string) => void;
+  /**
+   * 只读工具执行结束（成功或失败都调，summary 为结论）。
+   *
+   * `cached` 只有在这时才可能为真 —— 是否命中缓存是执行之后才知道的事实。
+   */
+  onReadDone?: (id: string, ok: boolean, summary: string, cached: boolean) => void;
 }
 
 /**
@@ -492,10 +491,13 @@ export async function proposeToolCall(
   let content: string;
   let summary: string;
   let ok = true;
+  let cameFromCache = false;
 
   try {
-    const outcome = await tool.execute(args);
+    const outcome = await tool.execute(args, { sessionId });
     content = outcome.content;
+    // 缓存命中时也要如实告知（卡片上是「来自缓存」而不是「已重新读取」）
+    cameFromCache = outcome.fromCache === true;
     // 结果摘要（如「已读取《标题》（域名）」）优先：它比入参描述更有信息量
     summary = outcome.summary;
   } catch (error) {
@@ -506,7 +508,7 @@ export async function proposeToolCall(
     content = `${tool.name} 执行失败：${summary}`;
   }
 
-  hooks.onReadDone?.(id, ok, summary);
+  hooks.onReadDone?.(id, ok, summary, cameFromCache);
 
   insertToolResult(sessionId, call.id, content);
   return {
@@ -540,9 +542,10 @@ export async function proposeToolCall(
 async function executeTool(
   tool: ToolDefinition,
   args: unknown,
+  sessionId: string,
 ): Promise<{ outcome: ToolOutcome } | { error: string }> {
   try {
-    return { outcome: await tool.execute(args) };
+    return { outcome: await tool.execute(args, { sessionId }) };
   } catch (error) {
     return {
       error: error instanceof AppError ? error.message : '执行失败（本地数据访问出错）',
@@ -628,7 +631,7 @@ export async function confirmInvocation(
   }
 
   const args = JSON.parse(invocation.arguments) as unknown;
-  const result = await executeTool(tool, args);
+  const result = await executeTool(tool, args, sessionId);
 
   if ('error' in result) {
     aiRepo.updateInvocation(invocationId, {

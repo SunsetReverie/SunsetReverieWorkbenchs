@@ -169,6 +169,12 @@ export const SseToolCall = z.object({
    * 而用户对「它为什么没问我」必须能立刻得到答案。
    */
   remembered: z.boolean().optional(),
+  /*
+   * 注意：这里**没有** `cached`。
+   *
+   * 是否命中缓存是**执行之后**才知道的事实，而本事件是在开始执行时推的 ——
+   * 放在这里只会是一个恒为 undefined 的字段。它属于 `tool_result`。
+   */
 });
 
 /**
@@ -181,6 +187,13 @@ export const SseToolCall = z.object({
 export const SseToolResult = z.object({
   /** 卡片标识，与 `SseToolCall.id` 对应 */
   id: z.string(),
+  /**
+   * 是否直接用了缓存（**没有再访问目标站点**）。
+   *
+   * 与「跳过了询问」是两件事：前者是「没再发请求」，后者是「没再问用户」，
+   * 两者可以各自成立，界面上也分开说明。
+   */
+  cached: z.boolean().optional(),
   /** 是否执行成功（拒绝与失败都是 false） */
   ok: z.boolean(),
   /** 一句话结果，直接显示在卡片上 */

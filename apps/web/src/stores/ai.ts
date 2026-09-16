@@ -73,6 +73,13 @@ export interface ToolCard {
    * 卡片据此说明原因：用户对「它为什么没问我」必须能立刻得到答案。
    */
   remembered: boolean;
+  /**
+   * 是否来自缓存（**没有再访问目标站点**）。
+   *
+   * 与 `remembered` 是两件事，不能合并：那是「没再问你」，
+   * 这是「没再发请求」，两者可以各自成立，界面上的说法也不同。
+   */
+  cached: boolean;
   /** 所属的 assistant 消息（内联渲染用） */
   messageId: string | null;
 }
@@ -386,6 +393,13 @@ export const useAiStore = defineStore('ai', () => {
       const { requiresConfirm } = call;
       const existing = toolCards.value[call.id];
 
+      /*
+       * `cached` 此刻还**不可能知道**：是否命中缓存是执行之后才知道的事实，
+       * 它由随后的 `tool_result` 事件带上。这里保留已有值（或 false），
+       * 而不是猜一个 —— 猜错的代价是界面声称「来自缓存」而实际刚抓过。
+       */
+      const cached = existing?.cached ?? false;
+
       toolCards.value = {
         ...toolCards.value,
         [call.id]: {
@@ -406,6 +420,7 @@ export const useAiStore = defineStore('ai', () => {
           result: existing?.result ?? '',
           undoable: false,
           remembered: call.remembered === true,
+          cached,
           // 此刻正在生成的就是它所属的消息，直接挂上去
           messageId: existing?.messageId ?? streamingId.value,
         },
@@ -419,6 +434,7 @@ export const useAiStore = defineStore('ai', () => {
         ok: boolean;
         summary: string;
         undoable: boolean;
+        cached?: boolean;
       };
       const card = toolCards.value[result.id];
       if (!card) return;
@@ -439,6 +455,8 @@ export const useAiStore = defineStore('ai', () => {
           status,
           result: result.summary,
           undoable: result.undoable,
+          // 是否命中缓存只有到这里才知道
+          cached: result.cached === true,
         },
       };
       return;
@@ -643,6 +661,7 @@ export const useAiStore = defineStore('ai', () => {
           result: '',
           undoable: false,
           remembered: false,
+          cached: false,
           messageId: item.messageId,
         };
       }
