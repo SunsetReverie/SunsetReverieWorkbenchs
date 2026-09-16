@@ -128,6 +128,17 @@ export default tseslint.config(
       'vue/html-self-closing': 'off',
       'vue/html-indent': 'off',
       'vue/attributes-order': 'off',
+      /*
+       * 引号也必须交给 Prettier。
+       *
+       * 这条是被一次真实的「格式化打架」找出来的：当属性值里本身含双引号时，
+       * Prettier 会改用单引号（少转义、更可读），而本规则坚持双引号并把
+       * 内容转义成 `&quot;` —— 两者互相覆盖，谁最后跑谁赢，
+       * 于是同一个文件在每次提交时都会产生一次无意义的 diff。
+       *
+       * 保留它就是保留一场永不停歇的格式化战争，因此关掉。
+       */
+      'vue/html-quotes': 'off',
       // 我们统一用 withDefaults 提供默认值，该规则识别不到那种写法
       'vue/require-default-prop': 'off',
     },

@@ -77,7 +77,7 @@ function loadSample(): void {
           v-model="input"
           class="json__input"
           spellcheck="false"
-          placeholder="粘贴 JSON，例如 {&quot;a&quot;:1}"
+          placeholder='粘贴 JSON，例如 {"a":1}'
           aria-label="JSON 输入"
         />
       </div>

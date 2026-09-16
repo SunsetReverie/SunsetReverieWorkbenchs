@@ -348,7 +348,7 @@ async function remove(file: FileItem): Promise<void> {
                 共 {{ store.total }} 个文件
                 <template v-if="store.overview">
                   · {{ formatBytes(store.overview.totalBytes) }}
-</template>
+                </template>
               </div>
             </div>
           </div>
@@ -401,10 +401,10 @@ async function remove(file: FileItem): Promise<void> {
                 {{ file.ext.toUpperCase() }}
                 <template v-if="file.width && file.height">
                   · {{ file.width }}×{{ file.height }}
-</template>
+                </template>
                 <template v-if="file.mime.startsWith('image/') === false">
                   · {{ file.mime }}
-</template>
+                </template>
               </div>
             </div>
 

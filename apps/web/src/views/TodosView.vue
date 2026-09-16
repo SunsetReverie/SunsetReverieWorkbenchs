@@ -398,8 +398,8 @@ async function onTagClick(tagId: string): Promise<void> {
 
         <div class="create-form__actions">
           <WbButton variant="ghost" size="sm" type="button" @click="creating = false">
-取消
-</WbButton>
+            取消
+          </WbButton>
           <WbButton size="sm" type="submit" :loading="saving">
             {{ saving ? '添加中…' : '添加' }}
           </WbButton>
