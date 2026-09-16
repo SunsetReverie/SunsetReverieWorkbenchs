@@ -9,3 +9,4 @@ export * from './bookmark';
 export * from './file';
 export * from './pomodoro';
 export * from './system';
+export * from './ai';

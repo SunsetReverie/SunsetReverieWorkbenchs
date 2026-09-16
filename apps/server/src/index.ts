@@ -5,6 +5,7 @@ import { describeEnv, getEnv } from './config/env';
 import { closeDatabase, openDatabase } from './db/client';
 import { migrate } from './db/migrate';
 import { startBackupScheduler, stopBackupScheduler } from './services/backup-scheduler';
+import { reconcileStreaming } from './repositories/ai.repo';
 
 /**
  * 服务进程入口。
@@ -20,6 +21,19 @@ async function main(): Promise<void> {
   const executed = migrate(db, join(here, '../migrations'));
 
   const app = buildApp(env);
+
+  /*
+   * 收抬 AI 消息的「流式遗留态」。
+   *
+   * 进程被强杀时正在生成的那条消息会永远停在 streaming，界面上一直转圈。
+   * 判据是「启动时刻的所有 streaming 消息」而不是「超过某个时长」——
+   * 本进程此刻不可能正在生成（生成由请求发起），所以它们一定是遗留的。
+   * 这比按时长猜测可靠得多。
+   */
+  const reconciled = reconcileStreaming(Date.now());
+  if (reconciled > 0) {
+    app.log.warn({ count: reconciled }, '已把上次异常退出遗留的生成标记为中断');
+  }
 
   app.log.info({ env: describeEnv(env) }, '配置已加载');
   if (executed.length > 0) {

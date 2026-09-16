@@ -412,6 +412,76 @@ export const pomodoroSessions = sqliteTable(
   ],
 );
 
+/** AI 对话会话 */
+export const chatSessions = sqliteTable(
+  'chat_sessions',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull().default('新对话'),
+    /** 创建时的提供商/模型快照：换模型后历史仍能说清是哪个模型答的 */
+    provider: text('provider'),
+    model: text('model'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [index('idx_chat_sessions_updated').on(table.deletedAt, table.updatedAt)],
+);
+
+/** AI 对话消息 */
+export const chatMessages = sqliteTable(
+  'chat_messages',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: 'cascade' }),
+    /** system | user | assistant | tool */
+    role: text('role').notNull(),
+    content: text('content').notNull().default(''),
+    /** 推理型模型的思考过程 */
+    reasoning: text('reasoning'),
+    /** ok | streaming | aborted | error */
+    status: text('status').notNull().default('ok'),
+    /**
+     * 模型请求的工具调用（JSON 数组）。
+     *
+     * 存 JSON 而不是独立表：它总是整体读写、没有独立查询需求。
+     * 但**写操作类工具的执行结果必须单独留痕**（见 tool_invocations）。
+     */
+    toolCalls: text('tool_calls'),
+    /** `role='tool'` 时对应的调用 id */
+    toolCallId: text('tool_call_id'),
+    promptTokens: integer('prompt_tokens'),
+    completionTokens: integer('completion_tokens'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_chat_messages_session').on(table.sessionId, table.createdAt)],
+);
+
+/** AI 写操作留痕：支撑「二次确认」与「撤销」 */
+export const toolInvocations = sqliteTable(
+  'tool_invocations',
+  {
+    id: text('id').primaryKey(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: 'cascade' }),
+    toolName: text('tool_name').notNull(),
+    /** 模型给的参数（JSON）。**未经校验**，执行前必须再走一次 Zod */
+    arguments: text('arguments').notNull(),
+    /** pending | confirmed | rejected | executed | failed */
+    status: text('status').notNull(),
+    /** 执行结果或失败原因（JSON） */
+    result: text('result'),
+    /** 撤销所需数据（JSON，如创建的实体 id） */
+    undoPayload: text('undo_payload'),
+    createdAt: integer('created_at').notNull(),
+    resolvedAt: integer('resolved_at'),
+  },
+  (table) => [index('idx_tool_invocations_status').on(table.status, table.createdAt)],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -430,4 +500,7 @@ export const schema = {
   fileFolders,
   files,
   pomodoroSessions,
+  chatSessions,
+  chatMessages,
+  toolInvocations,
 };

@@ -271,6 +271,13 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 - 查询词经 CJK 逐字切分后以 FTS5 短语匹配（见 `数据库设计.md` §3.2）。
 - `snippet` 用 FTS5 的 `snippet()` 函数直接产出，前端高亮 `<b>` 标签。
 
+> **实现进度**：会话管理、`/ai/chat`（SSE）、`/ai/chat/abort`、导出**已实现**；
+> `POST /ai/tools/invocations/:id/confirm` **尚未实现** ——
+> `tool_invocations` 表已建好，但工具注册表与执行链路是下一步。
+> 当前**不向模型授予任何工具**，因此也不会产生工具调用。
+>
+> 安全设计见 `docs/AI模块威胁模型.md`（先于实现写成）。
+
 ### 3.13 AI 助手 `/ai`
 
 | 方法   | 路径                                | 说明                                                                              |
