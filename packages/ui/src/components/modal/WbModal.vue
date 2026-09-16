@@ -6,7 +6,17 @@ import { useScrollLock } from '../../composables/useScrollLock';
 import WbIcon from '../icon/WbIcon.vue';
 import WbIconButton from '../button/WbIconButton.vue';
 
-defineOptions({ name: 'WbModal' });
+/*
+ * `inheritAttrs: false` + 把 `$attrs` 绑到真正的浮层元素上。
+ *
+ * 本组件的根是 `<Teleport>`，而 Vue 的属性透传需要一个**元素**作为根 ——
+ * 根是 Teleport 时，传进来的 `class` 会被静默丢掉（不报错、也不出现在 DOM 里）。
+ * 表现是「给 WbModal 写 class 完全没反应」，而使用者会以为自己写错了选择器。
+ *
+ * 关掉自动透传、手动绑到 `.wb-modal` 上之后，`class` / `style` / 事件监听
+ * 都会落到那个真正可见的元素上。确认框正是靠这个把自己的层级抬到模态之上。
+ */
+defineOptions({ name: 'WbModal', inheritAttrs: false });
 
 interface Props {
   /** 双向绑定的显示状态 */
@@ -119,6 +129,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
     <Transition name="wb-modal">
       <div
         v-if="modelValue"
+        v-bind="$attrs"
         class="wb-modal"
         role="dialog"
         aria-modal="true"

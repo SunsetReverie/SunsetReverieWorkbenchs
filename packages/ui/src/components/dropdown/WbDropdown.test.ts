@@ -1,5 +1,6 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { nextTick } from 'vue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WbDropdown from './WbDropdown.vue';
 
 /**
@@ -33,6 +34,62 @@ const ITEMS = [
  */
 function clickTrigger(wrapper: ReturnType<typeof mount>): void {
   wrapper.find('button').element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+/**
+ * 等菜单出现。
+ *
+ * ⚠️ 一律**不要**用「等固定时长 + 断言」的写法（不管是 `Promise.resolve()`
+ * 还是几个 `nextTick`）：浮层要经过 Teleport、过渡与样式注入，
+ * 需要多少个任务是不确定的。单独跑本文件时通常刚好够，
+ * 与其他测试文件同跑就会随机不够 ——
+ * 症状是「菜单明明该开着，却找不到」，报错完全指不到原因
+ * （我为这条 flake 反复怀疑过自己的改动、来回试了好几轮）。
+ *
+ * 轮询到**可观察结果**出现为止，就与「需要多少个任务」无关了。
+ */
+async function waitForMenuOpen(): Promise<void> {
+  await vi.waitFor(() => expect(findMenu()).not.toBeNull());
+}
+
+/**
+ * 等菜单消失。
+ *
+ * 离场过渡期间元素还留在 DOM 里，所以这一侧同样要轮询 ——
+ * 「点了关闭之后菜单立刻不在」是不成立的前提。
+ */
+async function waitForMenuClosed(): Promise<void> {
+  await vi.waitFor(() => expect(findMenu()).toBeNull());
+}
+
+/** 等菜单渲染出全部条目 */
+async function waitForMenuItems(): Promise<void> {
+  await vi.waitFor(() => {
+    const labels = Array.from(document.body.querySelectorAll('.wb-dropdown__label')).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(['编辑', '删除', '禁用项']);
+  });
+}
+
+/**
+ * 等待浮层渲染完成。
+ *
+ * ⚠️ 不要用 `await Promise.resolve()`：它只推进**一个**微任务，而
+ * Teleport 里的浮层要经过「组件更新 → 过渡钩子 → 样式注入」好几步。
+ *
+ * 这类断言在**单独运行这个文件时通常能过**，但与其他测试文件同跑时会挂 ——
+ * 因为执行顺序变了，进入本文件时已经排队的微任务数量也变了。
+ * 症状是「单跑全绿、全量随机红一两条」，而报错只说「菜单项是空的」，
+ * 完全指不到真正的原因（我为此怀疑过自己的改动，来回试了好几轮）。
+ *
+ * 等一个宏任务（`setTimeout 0`）能把此前排队的微任务与渲染回调全部放完，
+ * 与「排了多少个微任务」无关，因此稳定。
+ */
+async function flushDom(): Promise<void> {
+  await nextTick();
+  await nextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
@@ -74,60 +131,51 @@ describe('WbDropdown', () => {
      */
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
-    expect(findMenu()).toBeNull();
+    await waitForMenuClosed();
 
     clickTrigger(wrapper);
-    await Promise.resolve();
-
-    expect(findMenu()).not.toBeNull();
+    await waitForMenuOpen();
   });
 
   it('再点一次关闭', async () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
     clickTrigger(wrapper);
-    await Promise.resolve();
-    expect(findMenu()).not.toBeNull();
+    await waitForMenuOpen();
 
     clickTrigger(wrapper);
-    await Promise.resolve();
-    expect(findMenu()).toBeNull();
+    await waitForMenuClosed();
   });
 
   it('菜单项全部渲染出来', async () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
     clickTrigger(wrapper);
-    await Promise.resolve();
-
-    const labels = Array.from(document.body.querySelectorAll('.wb-dropdown__label')).map(
-      (node) => node.textContent,
-    );
-    expect(labels).toEqual(['编辑', '删除', '禁用项']);
+    await waitForMenuItems();
   });
 
   it('点击菜单项抛出 select 并关掉面板', async () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
     clickTrigger(wrapper);
-    await Promise.resolve();
+    await waitForMenuOpen();
 
     clickItem(0);
-    await Promise.resolve();
+    await flushDom();
 
     expect(wrapper.emitted('select')?.[0]).toEqual(['edit']);
     // 先关面板再抛事件：反过来会让「点击后弹确认框」出现面板悬在上面的残留
-    expect(findMenu()).toBeNull();
+    await waitForMenuClosed();
   });
 
   it('禁用项不抛事件', async () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
     clickTrigger(wrapper);
-    await Promise.resolve();
+    await waitForMenuOpen();
 
     clickItem(2);
-    await Promise.resolve();
+    await flushDom();
 
     expect(wrapper.emitted('select')).toBeUndefined();
   });
@@ -136,8 +184,6 @@ describe('WbDropdown', () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
 
     await wrapper.find('.wb-popover__trigger').trigger('keydown', { key: 'Enter' });
-    await Promise.resolve();
-
-    expect(findMenu()).not.toBeNull();
+    await waitForMenuOpen();
   });
 });

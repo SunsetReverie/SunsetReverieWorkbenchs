@@ -13,6 +13,7 @@ import {
   toast,
 } from '@workbench/ui';
 import type { Bookmark, BookmarkMeta } from '@workbench/shared';
+import ContainerManager, { type ContainerItem } from '../components/ContainerManager.vue';
 import { useBookmarksStore } from '../stores/bookmarks';
 
 const store = useBookmarksStore();
@@ -67,6 +68,74 @@ const filterOptions = computed(() => [
   })),
   { key: 'uncategorized' as string | null, name: '未分类', count: store.uncategorizedCount },
 ]);
+
+/* ==================== 分类管理 ==================== */
+
+/** 分类管理面板 */
+const managingCategories = ref(false);
+
+/**
+ * 交给管理面板的容器列表。
+ *
+ * 面板只认 `{ id, name, count }`，因此把 `bookmarkCount` 映射成 `count` ——
+ * 面板不需要知道是哪个模块的字段（换成文件夹时同理）。
+ */
+const categoryItems = computed<ContainerItem[]>(() =>
+  store.categories.map((item) => ({
+    id: item.id,
+    name: item.name,
+    count: item.bookmarkCount,
+  })),
+);
+
+/**
+ * 新建分类。
+ *
+ * 三个回调都**先提示再抛出**：面板靠「有没有抛错」决定要不要保留输入，
+ * 因此这里不能把错误咽掉 —— 同名冲突时用户想改的正是刚输入的那几个字。
+ *
+ * @param name 分类名
+ */
+async function onCreateCategory(name: string): Promise<void> {
+  try {
+    await store.createCategory(name);
+    toast.success('已新建分类');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '新建分类失败');
+    throw error;
+  }
+}
+
+/**
+ * 重命名分类。
+ *
+ * @param id 分类 id
+ * @param name 新名字
+ */
+async function onRenameCategory(id: string, name: string): Promise<void> {
+  try {
+    await store.renameCategory(id, name);
+    toast.success('已重命名');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '重命名失败');
+    throw error;
+  }
+}
+
+/**
+ * 删除分类。
+ *
+ * @param id 分类 id
+ */
+async function onRemoveCategory(id: string): Promise<void> {
+  try {
+    await store.removeCategory(id);
+    toast.success('已删除分类');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除分类失败');
+    throw error;
+  }
+}
 
 /* ==================== 生命周期 ==================== */
 
@@ -273,6 +342,15 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
           {{ option.name }}
           <span class="chip__count">{{ option.count }}</span>
         </button>
+
+        <!--
+          管理入口放在分类 chip 的**末尾**：它属于「分类」这一组，
+          放到工具栏右侧会让人以为它管的是别的。
+        -->
+        <button class="chip chip--manage" type="button" @click="managingCategories = true">
+          <WbIcon name="settings" :size="13" />
+          管理
+        </button>
       </div>
 
       <div class="tools__right">
@@ -434,6 +512,19 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
         <WbButton size="sm" :loading="saving" @click="submitCreate">添加</WbButton>
       </template>
     </WbModal>
+
+    <ContainerManager
+      v-model="managingCategories"
+      title="管理分类"
+      container="分类"
+      noun="收藏"
+      orphan-label="未分类"
+      placeholder="新分类名称"
+      :items="categoryItems"
+      :on-create="onCreateCategory"
+      :on-rename="onRenameCategory"
+      :on-remove="onRemoveCategory"
+    />
   </div>
 </template>
 
@@ -481,6 +572,23 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
   display: flex;
   align-items: center;
   gap: @space-2;
+}
+
+/*
+ * 「管理」用虚线边框，与旁边的筛选 chip 明确区分。
+ *
+ * 它和 chip 长得一样的话，用户会以为点了会**筛选**出什么东西，
+ * 而它其实打开一个面板 —— 同一个位置上的相同外观承担两种行为，
+ * 点错一次就够让人不再信任这排按钮了。
+ */
+.chip--manage {
+  border-style: dashed;
+  color: var(--wb-color-text-3);
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    border-color: var(--wb-color-primary);
+  }
 }
 
 .tools__search {

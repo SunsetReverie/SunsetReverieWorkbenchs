@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatBytes, formatRelativeTime } from '@workbench/core';
 import {
   WbButton,
+  WbCard,
   WbEmpty,
   WbIcon,
   WbInput,
@@ -13,9 +14,72 @@ import {
   type IconName,
 } from '@workbench/ui';
 import type { FileCategory, FileItem } from '@workbench/shared';
+import ContainerManager, { type ContainerItem } from '../components/ContainerManager.vue';
 import { useFilesStore } from '../stores/files';
 
 const store = useFilesStore();
+
+/* ==================== 文件夹管理 ==================== */
+
+/** 文件夹管理面板 */
+const managingFolders = ref(false);
+
+/** 面板只认 `{ id, name, count }` */
+const folderItems = computed<ContainerItem[]>(() =>
+  store.folders.map((folder) => ({
+    id: folder.id,
+    name: folder.name,
+    count: folder.fileCount,
+  })),
+);
+
+/**
+ * 新建文件夹。
+ *
+ * 回调先提示再抛出：面板靠「有没有抛错」决定是否保留输入。
+ *
+ * @param name 文件夹名
+ */
+async function onCreateFolder(name: string): Promise<void> {
+  try {
+    await store.createFolder(name);
+    toast.success('已新建文件夹');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '新建文件夹失败');
+    throw error;
+  }
+}
+
+/**
+ * 重命名文件夹。
+ *
+ * @param id 文件夹 id
+ * @param name 新名字
+ */
+async function onRenameFolder(id: string, name: string): Promise<void> {
+  try {
+    await store.renameFolder(id, name);
+    toast.success('已重命名');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '重命名失败');
+    throw error;
+  }
+}
+
+/**
+ * 删除文件夹。
+ *
+ * @param id 文件夹 id
+ */
+async function onRemoveFolder(id: string): Promise<void> {
+  try {
+    await store.removeFolder(id);
+    toast.success('已删除文件夹');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除文件夹失败');
+    throw error;
+  }
+}
 
 /* ==================== 本地状态 ==================== */
 
@@ -486,7 +550,18 @@ async function remove(file: FileItem): Promise<void> {
         </WbCard>
 
         <WbCard>
-          <template #header><div class="card-title">文件夹</div></template>
+          <template #header>
+            <div class="card-title">文件夹</div>
+            <!-- 管理入口紧贴标题：它管的就是这一列 -->
+            <button
+              class="folder-manage"
+              type="button"
+              aria-label="管理文件夹"
+              @click="managingFolders = true"
+            >
+              <WbIcon name="settings" :size="13" />
+            </button>
+          </template>
           <div class="folder-list">
             <button
               class="folder-item"
@@ -524,6 +599,19 @@ async function remove(file: FileItem): Promise<void> {
         <span>松开即可上传</span>
       </div>
     </div>
+
+    <ContainerManager
+      v-model="managingFolders"
+      title="管理文件夹"
+      container="文件夹"
+      noun="文件"
+      orphan-label="未归档"
+      placeholder="新文件夹名称"
+      :items="folderItems"
+      :on-create="onCreateFolder"
+      :on-rename="onRenameFolder"
+      :on-remove="onRemoveFolder"
+    />
   </div>
 </template>
 
@@ -851,6 +939,27 @@ async function remove(file: FileItem): Promise<void> {
 }
 
 /* ---- 文件夹 ---- */
+/* 卡片头右上角的管理入口：图标按钮，弱化到与标题同一层级 */
+.folder-manage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 22px;
+  height: 22px;
+  border-radius: @radius-sm;
+
+  color: var(--wb-color-text-3);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+  }
+}
+
 .folder-list {
   display: flex;
   flex-direction: column;

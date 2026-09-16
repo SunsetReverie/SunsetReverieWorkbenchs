@@ -200,6 +200,51 @@ export const useFilesStore = defineStore('files', () => {
     await fetchList();
   }
 
+  /**
+   * 新建文件夹。
+   *
+   * 建的是**顶层**文件夹（不带 `parentId`）：当前侧栏是平铺列表，
+   * 界面上没有任何地方能表达嵌套，建一个看不见的层级只会让人困惑。
+   *
+   * @param name 文件夹名
+   * @throws ApiError 同级下已有同名文件夹（判重忽略大小写）
+   */
+  async function createFolder(name: string): Promise<void> {
+    await api.post<FileFolder>('/file-folders', { name });
+    await fetchSideData();
+  }
+
+  /**
+   * 重命名文件夹。
+   *
+   * @param id 文件夹 id
+   * @param name 新名字
+   * @throws ApiError 同级下重名
+   */
+  async function renameFolder(id: string, name: string): Promise<void> {
+    await api.patch<FileFolder>(`/file-folders/${id}`, { name });
+    await fetchSideData();
+  }
+
+  /**
+   * 删除文件夹。
+   *
+   * ★ 与收藏分类同理：被删的正好是当前筛选的文件夹时必须复位筛选，
+   * 否则列表会因为一个不存在的 id 而空白，且侧栏没有任何高亮项。
+   *
+   * 服务端只解除关联（外键 `onDelete: 'set null'`），文件本身不会删，
+   * 因此列表也要刷新：那些文件现在归入未归档。
+   *
+   * @param id 文件夹 id
+   */
+  async function removeFolder(id: string): Promise<void> {
+    await api.delete(`/file-folders/${id}`);
+
+    if (folderFilter.value === id) folderFilter.value = null;
+
+    await refresh();
+  }
+
   /** 切换「只看星标」 */
   async function toggleStarred(): Promise<void> {
     starredOnly.value = !starredOnly.value;
@@ -241,6 +286,9 @@ export const useFilesStore = defineStore('files', () => {
     setKeyword,
     setCategory,
     setFolder,
+    createFolder,
+    renameFolder,
+    removeFolder,
     toggleStarred,
     reset,
   };

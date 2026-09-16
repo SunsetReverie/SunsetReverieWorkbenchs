@@ -139,6 +139,15 @@ export default tseslint.config(
        * 保留它就是保留一场永不停歇的格式化战争，因此关掉。
        */
       'vue/html-quotes': 'off',
+      /*
+       * 同一个原因：Prettier 会在「标签属性很多、内容很短」时把内容换行，
+       * 而本规则要求闭合括号紧跟内容。两者对同一段代码给出不同答案，
+       * 于是每次跑完一个再跑另一个都会产生 diff。
+       *
+       * 这不是理论问题：本轮 `prettier --write .` 改了一行，
+       * 紧接着 `eslint .` 就报了两条警告，指的正是同一处。
+       */
+      'vue/html-closing-bracket-newline': 'off',
       // 我们统一用 withDefaults 提供默认值，该规则识别不到那种写法
       'vue/require-default-prop': 'off',
     },

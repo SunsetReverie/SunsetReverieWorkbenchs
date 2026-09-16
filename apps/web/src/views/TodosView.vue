@@ -620,7 +620,9 @@ async function onTagClick(tagId: string): Promise<void> {
                     :aria-label="`${store.expandedId === todo.id ? '收起' : '展开'}「${todo.title}」的 ${todo.subtaskTotal} 个子任务`"
                     @click="store.toggleExpand(todo.id)"
                   >
-                    <span class="task__expand-count">{{ todo.subtaskDone }}/{{ todo.subtaskTotal }}</span>
+                    <span class="task__expand-count"
+                      >{{ todo.subtaskDone }}/{{ todo.subtaskTotal }}</span
+                    >
                     <WbIcon name="chevron-down" :size="13" />
                   </button>
                 </div>

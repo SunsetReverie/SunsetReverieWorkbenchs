@@ -185,8 +185,12 @@ function runAction(id: number, handler: () => void): void {
     </TransitionGroup>
   </div>
 
-  <!-- 确认框：复用 WbModal，直接获得焦点陷阱、滚动锁与 Esc 处理 -->
+  <!--
+    确认框：复用 WbModal，直接获得焦点陷阱、滚动锁与 Esc 处理。
+    额外的 class 用来把它抬到普通模态之上（见下方样式与 tokens.less 的 @z-confirm）。
+  -->
   <WbModal
+    class="wb-confirm-modal"
     :model-value="confirmVisible"
     :title="activeConfirm?.title"
     size="sm"

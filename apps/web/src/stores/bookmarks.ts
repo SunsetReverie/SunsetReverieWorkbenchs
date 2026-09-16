@@ -185,6 +185,52 @@ export const useBookmarksStore = defineStore('bookmarks', () => {
     await fetchList();
   }
 
+  /**
+   * 新建分类。
+   *
+   * @param name 分类名
+   * @throws ApiError 同名分类已存在（服务端的判重**忽略大小写**）
+   */
+  async function createCategory(name: string): Promise<void> {
+    await api.post<BookmarkCategoryWithCount>('/bookmark-categories', { name });
+    await fetchCategories();
+  }
+
+  /**
+   * 重命名分类。
+   *
+   * @param id 分类 id
+   * @param name 新名字
+   * @throws ApiError 与已有分类重名
+   */
+  async function renameCategory(id: string, name: string): Promise<void> {
+    await api.patch<BookmarkCategoryWithCount>(`/bookmark-categories/${id}`, { name });
+    await fetchCategories();
+  }
+
+  /**
+   * 删除分类。
+   *
+   * ★ 被删的正好是**当前筛选的分类**时，必须把筛选复位。
+   *
+   * 否则后续请求会带着一个已经不存在的 id 去查，结果是一片空白，
+   * 而工具栏上「全部」也没有高亮 —— 用户看到的是「既没选中任何分类、
+   * 又什么都没有」的列表，除了刷新没有别的办法恢复。
+   *
+   * 服务端只解除关联（外键 `onDelete: 'set null'`），收藏本身不会删，
+   * 因此列表也要刷新：那些收藏现在归入未分类。
+   *
+   * @param id 分类 id
+   */
+  async function removeCategory(id: string): Promise<void> {
+    await api.delete(`/bookmark-categories/${id}`);
+
+    // 先复位筛选再刷新，避免用已删除的 id 发一次注定为空的查询
+    if (categoryFilter.value === id) categoryFilter.value = null;
+
+    await refresh();
+  }
+
   /** 切换「只看星标」 */
   async function toggleStarredFilter(): Promise<void> {
     starredOnly.value = !starredOnly.value;
@@ -225,6 +271,9 @@ export const useBookmarksStore = defineStore('bookmarks', () => {
     remove,
     setKeyword,
     setCategoryFilter,
+    createCategory,
+    renameCategory,
+    removeCategory,
     toggleStarredFilter,
     reset,
   };

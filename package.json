@@ -27,7 +27,8 @@
     "backup": "pnpm --filter @workbench/server backup",
     "gc:files": "pnpm --filter @workbench/server gc:files",
     "audit-native": "tsx scripts/audit-native.ts",
-    "audit-css-vars": "tsx scripts/audit-css-vars.ts"
+    "audit-css-vars": "tsx scripts/audit-css-vars.ts",
+    "audit-ui-imports": "tsx scripts/audit-ui-imports.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
