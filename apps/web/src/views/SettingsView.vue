@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { formatBytes, formatRelativeTime } from '@workbench/core';
 import {
   ACCENT_DESCRIPTORS,
@@ -30,6 +31,7 @@ import { api } from '../api/client';
 import { useSettingsStore } from '../stores/settings';
 import SettingRow from '../components/SettingRow.vue';
 
+const route = useRoute();
 const settings = useSettingsStore();
 const theme = useThemeStore();
 
@@ -48,8 +50,19 @@ const PANELS = [
 
 type PanelKey = (typeof PANELS)[number]['key'];
 
-/** 当前面板 */
-const active = ref<PanelKey>('appearance');
+/**
+ * 当前面板。
+ *
+ * 支持用 `?panel=ai` 直接定位到某一组：别的地方（如 AI 对话报
+ * 「未配置 Key」时）需要在提示里给一个**可点的下一步**，
+ * 而只跳转到设置页首页会让人再找一遍。参数非法时退回默认分组，
+ * 不报错 —— 一个拼错的 query 不该让整页打不开。
+ */
+const active = ref<PanelKey>(
+  PANELS.some((panel) => panel.key === String(route.query.panel ?? ''))
+    ? (route.query.panel as PanelKey)
+    : 'appearance',
+);
 
 /* ==================== 主题 ==================== */
 

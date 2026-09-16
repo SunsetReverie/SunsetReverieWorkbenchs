@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import MarkdownIt from 'markdown-it';
 import {
   WbButton,
   WbCard,
@@ -17,6 +16,7 @@ import {
   type Tone,
 } from '@workbench/ui';
 import type { Note } from '@workbench/shared';
+import { renderMarkdown } from '../lib/markdown';
 import MarkdownEditor from '../components/MarkdownEditor.vue';
 import { useNotesStore } from '../stores/notes';
 
@@ -26,16 +26,14 @@ const route = useRoute();
 /* ==================== Markdown 渲染 ==================== */
 
 /**
- * ⚠️ `html: false`（默认值）**必须保持**。
+ * 渲染预览 HTML。
  *
- * 开启后 Markdown 里的原始 HTML 会被原样插入 DOM，配合 `v-html` 就是
- * 一个 XSS 入口 —— 而笔记内容可能来自导入的 .md 文件（第三方来源）。
- * 本地应用同样要守住这条：一次导入就把恶意脚本带进主进程边界之外。
+ * 配置来自 `lib/markdown.ts` —— **不在本文件里 `new MarkdownIt()`**。
+ * 理由见那个文件的说明：笔记与 AI 对话共用一份配置，
+ * 才能保证「收紧 `html: false`」对所有渲染点同时生效。
+ * 那里是唯一一处能决定「要不要允许原始 HTML」的地方。
  */
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-
-/** 渲染预览 HTML */
-const previewHtml = computed(() => (store.active ? md.render(store.active.contentMd) : ''));
+const previewHtml = computed(() => (store.active ? renderMarkdown(store.active.contentMd) : ''));
 
 /* ==================== 本地交互状态 ==================== */
 
@@ -382,7 +380,7 @@ function formatWords(count: number): string {
               aria-label="Markdown 正文"
               @update:model-value="onContentChange"
             />
-            <!-- eslint-disable-next-line vue/no-v-html -- markdown-it 已关闭 html 解析，见 script 中的说明 -->
+            <!-- eslint-disable-next-line vue/no-v-html -- 渲染配置来自 lib/markdown.ts，已关闭 html 解析 -->
             <div v-else class="md-view" v-html="previewHtml" />
           </div>
         </template>

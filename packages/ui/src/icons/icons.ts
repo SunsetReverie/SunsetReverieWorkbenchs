@@ -37,6 +37,8 @@ export const ICONS = {
   folder:
     '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2.5h5.5A2.5 2.5 0 0 1 20 9v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17Z"/>',
   upload: '<path d="M12 20V7.5M7.5 12 12 7.5 16.5 12"/><path d="M5 4.5h14"/>',
+  send: '<path d="M4.5 12 20 4.5l-5.5 15.5-3-6.5-7-1.5Z"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
   image:
     '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.6" cy="9.4" r="1.6"/><path d="m4.5 16.5 4.3-4.2 3.4 3.2 3-2.8 4.3 4"/>',
   code: '<path d="m9 7.5-4.5 4.5L9 16.5M15 7.5l4.5 4.5L15 16.5"/>',

@@ -22,6 +22,7 @@ import { useTodosStore } from '../stores/todos';
 import { useNotesStore } from '../stores/notes';
 import { useBookmarksStore } from '../stores/bookmarks';
 import { useFilesStore } from '../stores/files';
+import { useAiStore } from '../stores/ai';
 import { usePomodoroStore } from '../stores/pomodoro';
 
 import { useAutoLock } from '../composables/useAutoLock';
@@ -36,6 +37,7 @@ const todos = useTodosStore();
 const notes = useNotesStore();
 const bookmarks = useBookmarksStore();
 const files = useFilesStore();
+const ai = useAiStore();
 const pomodoro = usePomodoroStore();
 
 /**
@@ -52,9 +54,9 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
   { key: 'bookmarks', label: '收藏夹', icon: 'star', to: '/bookmarks' },
   { key: 'files', label: '文件管理', icon: 'folder', to: '/files' },
+  { key: 'ai', label: 'AI 助手', icon: 'ai', to: '/ai' },
   { key: 'pomodoro', label: '番茄钟', icon: 'timer', to: '/pomodoro' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
-  { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'settings', label: '设置', icon: 'settings', to: '/settings' },
 ];
 
@@ -165,6 +167,7 @@ async function handleLogout(): Promise<void> {
   notes.reset();
   bookmarks.reset();
   files.reset();
+  ai.reset();
   pomodoro.reset();
   void router.push({ name: 'login' });
 }
