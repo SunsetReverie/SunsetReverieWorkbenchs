@@ -78,6 +78,22 @@ export const SystemInfo = z.object({
   aiApiKeyMasked: z.string(),
   /** 存储占用 */
   storage: StorageUsage,
+  /**
+   * 自动备份的调度状态。
+   *
+   * 让「配置了自动备份」这件事**可见**：只有一个开关而没有下文，
+   * 用户无法判断它到底有没有在跑、下次什么时候跑。
+   */
+  backupSchedule: z.object({
+    enabled: z.boolean(),
+    frequency: z.string(),
+    /** 上次备份时间；从未备份为 null */
+    lastBackupAt: z.number().int().nullable(),
+    /** 下一次预计执行时间；未启用为 null */
+    nextBackupAt: z.number().int().nullable(),
+    /** 是否有备份正在执行 */
+    running: z.boolean(),
+  }),
 });
 export type SystemInfo = z.infer<typeof SystemInfo>;
 

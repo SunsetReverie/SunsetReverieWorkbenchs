@@ -12,9 +12,13 @@ import {
   backupsBytes,
   backupsRoot,
   createBackup,
+  isBackupRunning,
+  lastBackupAt,
   listBackups,
   pruneBySettings,
 } from './backup.service';
+import { nextBackupAt } from './backup-policy';
+import { getSettings } from './settings.service';
 
 /**
  * 系统信息、备份触发与危险操作。
@@ -65,11 +69,20 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   const env = getEnv();
   const described = describeEnv(env);
 
-  const [uploads, backups, backupsList] = await Promise.all([
+  const [uploads, backups, backupsList, last] = await Promise.all([
     dirUsage(uploadsRoot()),
     backupsBytes(),
     listBackups(),
+    lastBackupAt(),
   ]);
+
+  const scheduleSettings = getSettings();
+  const decision = {
+    enabled: scheduleSettings['backup.autoEnabled'],
+    frequency: scheduleSettings['backup.frequency'],
+    lastBackupAt: last,
+    now: Date.now(),
+  };
 
   // 数据库体积把 -wal 也算上：WAL 模式下未 checkpoint 的数据还在那个文件里，
   // 只报主文件会让人觉得「怎么才这么小」
@@ -94,6 +107,13 @@ export async function getSystemInfo(): Promise<SystemInfo> {
       uploadsCount: uploads.count,
       backupsCount: backupsList.length,
       trashedCount: fileRepo.trashedCount(),
+    },
+    backupSchedule: {
+      enabled: decision.enabled,
+      frequency: decision.frequency,
+      lastBackupAt: last,
+      nextBackupAt: nextBackupAt(decision),
+      running: isBackupRunning(),
     },
   };
 }

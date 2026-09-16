@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ERROR_CODES, type BackupEntry } from '@workbench/shared';
@@ -59,6 +60,40 @@ export function backupsRoot(): string {
 }
 
 /**
+ * 是否有备份正在进行。
+ *
+ * 手动备份与自动备份共用这一个标志 —— 保护要放在**资源所在的地方**，
+ * 而不是放在调用方。两个 200MB 的备份同时跑，既争磁盘 IO，
+ * 又可能在保留策略上互相删掉对方刚写的文件。
+ */
+let inFlight = false;
+
+/**
+ * 查询当前是否有备份在执行。
+ *
+ * @returns 是否进行中
+ */
+export function isBackupRunning(): boolean {
+  return inFlight;
+}
+
+/**
+ * 取最近一次备份的时间。
+ *
+ * ⚠️ 由**最新备份文件的 mtime 推导**，而不是另存一个 `backup.lastRunAt` 设置项。
+ * 存时间戳会引入一种不一致：记录说「昨天备过」，但文件被删了 ——
+ * 此时正确行为恰恰是重新备份，而记录会阻止它。
+ * 「文件在不在」本身就是最可靠的判据。
+ *
+ * @returns 时间戳；从未备份过为 null
+ */
+export async function lastBackupAt(): Promise<number | null> {
+  const backups = await listBackups();
+  // listBackups 已按时间倒序
+  return backups[0]?.createdAt ?? null;
+}
+
+/**
  * 把时间戳格式化成文件名用的紧凑形式（本地时区）。
  *
  * @param timestamp Unix 毫秒
@@ -85,6 +120,33 @@ const MANIFEST_TABLES = [
   'file_folders',
   'pomodoro_sessions',
 ] as const;
+
+/**
+ * 取一个不会与已有文件冲突的备份名。
+ *
+ * ⚠️ 这一层不是多余的谨慎。文件名的时间戳只精确到**秒**，
+ * 而一次备份在数据量小的时候只要 0.1 秒 —— 用户连点两次「立即备份」
+ * 就会命中同一个名字，**后一次静默覆盖前一次**。
+ * 备份本该是不可变的快照，覆盖掉一份就少一个回滚点，
+ * 而且没有任何提示。
+ *
+ * @param root 备份目录
+ * @param base 不含扩展名的基准名
+ * @returns 可用的完整文件名
+ */
+async function uniqueFileName(root: string, base: string): Promise<string> {
+  const first = `${base}.tar.gz`;
+  if (!existsSync(join(root, first))) return first;
+
+  // 冲突时加序号而不是加毫秒：序号能一眼看出「同一时刻的几份备份」，更好读
+  for (let index = 2; index < 100; index += 1) {
+    const candidate = `${base}-${index}.tar.gz`;
+    if (!existsSync(join(root, candidate))) return candidate;
+  }
+
+  // 同一秒内超过 99 份（现实中不可能）时退回毫秒，保证绝不覆盖
+  return `${base}-${Date.now()}.tar.gz`;
+}
 
 /**
  * 统计各业务表的行数。
@@ -179,11 +241,30 @@ async function collectUploads(
  * @throws AppError(STORAGE_ERROR) 打包失败
  */
 export async function createBackup(): Promise<BackupEntry> {
+  if (inFlight) {
+    throw new AppError(ERROR_CODES.CONFLICT, '已有备份正在进行，请稍后再试');
+  }
+
+  inFlight = true;
+  try {
+    return await writeBackup();
+  } finally {
+    inFlight = false;
+  }
+}
+
+/**
+ * 实际的打包流程（并发保护之外的实现，见 `createBackup`）。
+ *
+ * @returns 新备份的条目信息
+ * @throws AppError(STORAGE_ERROR) 快照或打包失败
+ */
+async function writeBackup(): Promise<BackupEntry> {
   const root = backupsRoot();
   await mkdir(root, { recursive: true });
 
   const now = Date.now();
-  const fileName = `${PREFIX}${stampOf(now)}.tar.gz`;
+  const fileName = await uniqueFileName(root, `${PREFIX}${stampOf(now)}`);
   const target = join(root, fileName);
 
   // 快照必须落在同一个磁盘上，且目标文件不能已存在（SQLite 会直接报错）

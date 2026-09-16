@@ -131,6 +131,20 @@ async function write(key: string, value: unknown): Promise<void> {
 }
 
 /**
+ * 写入设置项并刷新系统信息。
+ *
+ * 用于会影响「下次自动备份」时间的项：不刷新的话，
+ * 用户刚把频率从每周改成每天，界面还显示着旧的下次执行时间。
+ *
+ * @param key 设置项键
+ * @param value 值
+ */
+async function writeAndRefresh(key: string, value: unknown): Promise<void> {
+  await write(key, value);
+  await loadSystem();
+}
+
+/**
  * 取某个设置项的当前值。
  *
  * @param key 设置项键
@@ -243,6 +257,25 @@ const totalBytes = computed(() => {
   if (!storage) return 0;
   return storage.databaseBytes + storage.uploadsBytes + storage.backupsBytes;
 });
+
+/**
+ * 描述下一次自动备份的时间。
+ *
+ * @returns 形如「在 3 小时后」/「即将执行」
+ */
+function describeNextBackup(): string {
+  const schedule = systemInfo.value?.backupSchedule;
+  if (!schedule?.nextBackupAt) return '待定';
+
+  const diff = schedule.nextBackupAt - Date.now();
+  // 已经过期说明这一轮检查马上就会执行，不该显示成「-2 小时前」
+  if (diff <= 0) return '即将执行';
+
+  const hours = diff / 3_600_000;
+  if (hours < 1) return `在 ${Math.max(1, Math.round(diff / 60_000))} 分钟后`;
+  if (hours < 24) return `在 ${hours.toFixed(1)} 小时后`;
+  return `在 ${(hours / 24).toFixed(1)} 天后`;
+}
 
 /**
  * 立即备份。
@@ -424,8 +457,8 @@ onMounted(async () => {
                 aria-label="新密码"
               />
               <WbButton size="sm" :loading="changingPassword" @click="changePassword">
-修改
-</WbButton>
+                修改
+              </WbButton>
             </div>
           </SettingRow>
 
@@ -718,18 +751,14 @@ onMounted(async () => {
                 }}</span>
               </li>
               <li>
-                <span class="dot dot--uploads" />附件（{{
-                  systemInfo?.storage.uploadsCount ?? 0
-                }}
+                <span class="dot dot--uploads" />附件（{{ systemInfo?.storage.uploadsCount ?? 0 }}
                 个）
                 <span class="usage-value">{{
                   formatBytes(systemInfo?.storage.uploadsBytes ?? 0)
                 }}</span>
               </li>
               <li>
-                <span class="dot dot--backups" />备份（{{
-                  systemInfo?.storage.backupsCount ?? 0
-                }}
+                <span class="dot dot--backups" />备份（{{ systemInfo?.storage.backupsCount ?? 0 }}
                 份）
                 <span class="usage-value">{{
                   formatBytes(systemInfo?.storage.backupsBytes ?? 0)
@@ -741,18 +770,37 @@ onMounted(async () => {
           <WbCard>
             <template #header><div class="set-title">自动备份</div></template>
 
-            <SettingRow label="启用自动备份" desc="按频率打包数据库与附件">
+            <SettingRow
+              label="启用自动备份"
+              desc="按频率打包数据库与附件。检查在服务端进行，因此需要服务在运行。"
+            >
               <WbSwitch
                 :model-value="valueOf('backup.autoEnabled', true)"
-                @update:model-value="write('backup.autoEnabled', $event)"
+                @update:model-value="writeAndRefresh('backup.autoEnabled', $event)"
               />
+            </SettingRow>
+
+            <!-- 把「配置了」变成「看得见在跑」：只有开关而没有下文，
+                 用户无法判断它到底有没有生效、下次什么时候跑 -->
+            <SettingRow label="调度状态" desc="服务端每 30 分钟检查一次是否到了该备份的时间">
+              <div class="schedule-state">
+                <template v-if="systemInfo?.backupSchedule.enabled">
+                  <WbTag :tone="systemInfo.backupSchedule.running ? 'blue' : 'green'" size="sm">
+                    {{ systemInfo.backupSchedule.running ? '正在备份' : '已启用' }}
+                  </WbTag>
+                  <span class="schedule-text"> 下次约 {{ describeNextBackup() }} </span>
+                </template>
+                <WbTag v-else tone="default" size="sm">已关闭</WbTag>
+              </div>
             </SettingRow>
 
             <SettingRow label="备份频率" desc="自动备份的执行间隔">
               <select
                 :value="valueOf('backup.frequency', 'daily')"
                 aria-label="备份频率"
-                @change="write('backup.frequency', ($event.target as HTMLSelectElement).value)"
+                @change="
+                  writeAndRefresh('backup.frequency', ($event.target as HTMLSelectElement).value)
+                "
               >
                 <option value="daily">每天</option>
                 <option value="weekly">每周</option>
@@ -1150,6 +1198,17 @@ onMounted(async () => {
 }
 
 /* ---- 存储占用 ---- */
+.schedule-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-text {
+  font-size: 12px;
+  color: var(--wb-color-text-3);
+}
+
 .usage-bar {
   display: flex;
   gap: 2px;
