@@ -122,3 +122,44 @@ export const UpdateFolderInput = z.object({
   sortOrder: z.number().int().optional(),
 });
 export type UpdateFolderInput = z.infer<typeof UpdateFolderInput>;
+
+/* ==================== 导入 / 导出 ==================== */
+
+/**
+ * 一个导入过程中的问题。
+ *
+ * `name` 用**原始文件名**（未净化）—— 用户要能对上号是哪个文件出问题了。
+ * 净化后的名字可能与磁盘上看到的不一样（非法字符被替换成下划线），
+ * 拿它去对号会让人怀疑自己选错了文件。
+ */
+export const NoteImportIssue = z.object({
+  name: z.string(),
+  reason: z.string(),
+});
+export type NoteImportIssue = z.infer<typeof NoteImportIssue>;
+
+/**
+ * 批量导入的结果。
+ *
+ * ## `skipped` 与 `errors` 是两件不同的事
+ *
+ * - `skipped`：**文件是好的**，只是没什么可导入的（空文件、或只有 frontmatter）。
+ *   这是中性信息 —— 界面用普通提示即可。
+ * - `errors`：**文件有问题**（不是 UTF-8、超过大小上限、读取失败）。
+ *   这是警告 —— 界面要标出来，因为用户可能以为导入成功了。
+ *
+ * 合成一个数组的话，界面只能统一按错误展示，
+ * 于是「空文件被跳过」会跟「编码不对」长得一样。
+ */
+export const ImportNotesQuery = z.object({
+  /** 目标文件夹；不传表示未归类 */
+  folderId: z.string().max(64).optional(),
+});
+export type ImportNotesQuery = z.infer<typeof ImportNotesQuery>;
+
+export const NoteImportResult = z.object({
+  imported: z.array(Note),
+  skipped: z.array(NoteImportIssue),
+  errors: z.array(NoteImportIssue),
+});
+export type NoteImportResult = z.infer<typeof NoteImportResult>;

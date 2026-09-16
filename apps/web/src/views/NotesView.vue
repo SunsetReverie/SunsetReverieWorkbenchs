@@ -15,7 +15,8 @@ import {
   toast,
   type Tone,
 } from '@workbench/ui';
-import type { Note } from '@workbench/shared';
+import { API_PREFIX, type Note, type NoteImportResult } from '@workbench/shared';
+import { api } from '../api/client';
 import { renderMarkdown } from '../lib/markdown';
 import MarkdownEditor from '../components/MarkdownEditor.vue';
 import { useNotesStore } from '../stores/notes';
@@ -158,6 +159,88 @@ async function openNote(note: Note): Promise<void> {
   await store.open(note.id);
 }
 
+/* ==================== 导入 / 导出 ==================== */
+
+/** 隐藏的文件选择器（导入按钮触发它） */
+const importInput = ref<HTMLInputElement | null>(null);
+const importing = ref(false);
+
+/** 打开文件选择器 */
+function pickImport(): void {
+  importInput.value?.click();
+}
+
+/**
+ * 导入选中的 `.md` 文件。
+ *
+ * ## 两个必须处理的细节
+ *
+ * 1. **立刻清空 input 的值**。不清空的话，连续选同一个文件不会触发
+ *    `change` —— 而「改完再导一次」正是最常见的用法，
+ *    症状是「点了没反应」。
+ * 2. **按文件展示结果**。批量导入里「一个文件坏了」是常态，
+ *    统一报一句「导入失败」会让人不知道是哪个文件、也不知道
+ *    其余的有没有进来。
+ *
+ * @param event 文件选择事件
+ */
+async function onImportPicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+
+  // 先清空再干活：见上方说明
+  input.value = '';
+
+  if (files.length === 0) return;
+
+  importing.value = true;
+
+  try {
+    const form = new FormData();
+    for (const file of files) form.append('files', file);
+
+    // 导入到当前所在的文件夹（「未归类」时不传，落在未归类里）
+    const folderId =
+      typeof store.folderFilter === 'string' && store.folderFilter !== 'root'
+        ? store.folderFilter
+        : undefined;
+
+    const result = await api.postForm<NoteImportResult>(
+      `/notes/import${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ''}`,
+      form,
+    );
+
+    if (result.imported.length > 0) {
+      toast.success(`已导入 ${result.imported.length} 篇笔记`);
+      await store.refresh();
+
+      // 直接打开第一篇：导入完还得自己去列表里找是多余的
+      const first = result.imported[0];
+      if (first) await store.open(first.id);
+    }
+
+    if (result.skipped.length > 0) {
+      // 跳过是中性信息（文件是好的，只是没内容），不该用错误样式
+      toast.info(`${result.skipped.length} 个文件没有正文内容，已跳过`);
+    }
+
+    if (result.errors.length > 0) {
+      const first = result.errors[0];
+      const more = result.errors.length > 1 ? `（共 ${result.errors.length} 个）` : '';
+      toast.error(`${first?.name}：${first?.reason}${more}`);
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导入失败');
+  } finally {
+    importing.value = false;
+  }
+}
+
+/** 导出当前笔记的下载链接 */
+const exportHref = computed(() =>
+  store.active ? `${API_PREFIX}/notes/${store.active.id}/export` : '',
+);
+
 /** 新建笔记 */
 async function createNote(): Promise<void> {
   try {
@@ -266,10 +349,29 @@ function formatWords(count: number): string {
         <h1 class="page-title">笔记文档</h1>
         <p class="page-sub">Markdown 编辑 · 全文搜索 · 标签管理</p>
       </div>
-      <WbButton @click="createNote">
-        <template #icon><WbIcon name="plus" :size="15" /></template>
-        新建笔记
-      </WbButton>
+      <div class="page-head__actions">
+        <WbButton variant="ghost" :disabled="importing" @click="pickImport">
+          <template #icon><WbIcon name="upload" :size="15" /></template>
+          {{ importing ? '导入中…' : '导入 .md' }}
+        </WbButton>
+        <WbButton @click="createNote">
+          <template #icon><WbIcon name="plus" :size="15" /></template>
+          新建笔记
+        </WbButton>
+      </div>
+
+      <!--
+        隐藏的文件选择器。`accept` 不写 `.md` 之外的类型，但服务端仍会
+        逐个校验（`accept` 只是选择器上的提示，用户可以切成「所有文件」）。
+      -->
+      <input
+        ref="importInput"
+        class="import-input"
+        type="file"
+        multiple
+        accept=".md,.markdown,.txt,text/markdown"
+        @change="onImportPicked"
+      />
     </header>
 
     <div class="notes__grid">
@@ -371,6 +473,14 @@ function formatWords(count: number): string {
                 :label="store.active.isPinned ? '取消置顶' : '置顶'"
                 @click="togglePin(store.active)"
               />
+              <!--
+                导出用 <a download> 而不是 fetch + Blob：
+                cookie 会跟着导航发出去，而 Blob 方案还得自己处理文件名。
+                服务端会带 Content-Disposition: attachment，浏览器直接下载。
+              -->
+              <a class="editor-head__icon" :href="exportHref" download aria-label="导出为 .md">
+                <WbIcon name="download" :size="15" />
+              </a>
               <WbIconButton icon="trash" label="删除笔记" @click="removeActive" />
             </div>
           </div>
@@ -602,6 +712,38 @@ function formatWords(count: number): string {
   align-items: center;
   gap: @space-2;
   flex: none;
+}
+
+/* 导出按钮是个 <a>（见模板里的说明），外观要与旁边的图标按钮一致 */
+.editor-head__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 30px;
+  height: 30px;
+  border-radius: @radius-sm;
+
+  color: var(--wb-color-text-2);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+  }
+}
+
+/* 文件选择器只作为「触发器」存在，不显示 */
+.import-input {
+  display: none;
+}
+
+.page-head__actions {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
 }
 
 .editor-alert {

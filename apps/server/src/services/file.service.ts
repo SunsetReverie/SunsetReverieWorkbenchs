@@ -1,6 +1,5 @@
 import { rm } from 'node:fs/promises';
 import type { MultipartFile } from '@fastify/multipart';
-import type { Readable } from 'node:stream';
 import {
   categoryOf,
   extensionOf,
@@ -27,6 +26,7 @@ import {
   type UploadResult,
 } from '@workbench/shared';
 import { AppError, errors } from '../lib/errors';
+import { drain } from '../lib/multipart';
 import {
   MAX_FILE_BYTES,
   buildStoragePath,
@@ -95,18 +95,6 @@ function toDto(row: fileRepo.FileRow): FileItem {
  *
  * @param stream 上传流
  */
-async function drain(stream: Readable & { truncated?: boolean }): Promise<void> {
-  if (stream.readableEnded || stream.destroyed) return;
-
-  await new Promise<void>((resolve) => {
-    stream.on('data', () => undefined);
-    stream.on('end', resolve);
-    // 'close' 也要兜住：某些中断路径只发 close 不发 end
-    stream.on('close', resolve);
-    stream.on('error', () => resolve());
-    stream.resume();
-  });
-}
 
 /**
  * 把「保存阶段」抛出的各种错误翻译成业务错误。

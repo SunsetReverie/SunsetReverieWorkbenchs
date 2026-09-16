@@ -34,6 +34,7 @@ export * from './stats/overview';
 export * from './stats/charts';
 export * from './stats/completion';
 export * from './stats/csv';
+export * from './note/import-export';
 export * from './notification/group';
 export * from './pomodoro/cycle';
 export * from './pomodoro/stats';
