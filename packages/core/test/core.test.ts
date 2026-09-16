@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildExcerpt,
+  buildExcerptFromMarkdown,
+  countWords,
   diffLocalDays,
   formatDuration,
   progressFromCounts,
@@ -9,6 +11,7 @@ import {
   summarizeProgress,
   toFtsMatchExpression,
   toLocalDateKey,
+  toPlainText,
 } from '../src';
 
 /** 构造一个本地时间的时间戳，避免测试受运行环境时区影响 */
@@ -152,6 +155,74 @@ describe('buildExcerpt · 摘要生成', () => {
     const excerpt = buildExcerpt('前面内容关键词后面内容', '关键词', 2);
     expect(excerpt).toContain('关键词');
     expect(excerpt.startsWith('…')).toBe(true);
+  });
+});
+
+describe('toPlainText · Markdown 转纯文本', () => {
+  it('去掉标题、强调与行首标记', () => {
+    expect(toPlainText('# 标题\n\n**重点**内容')).toBe('标题 重点内容');
+  });
+
+  it('链接与图片只保留文字', () => {
+    expect(toPlainText('[设计稿](https://a.com) 与 ![封面](img.png)')).toBe('设计稿 与 封面');
+  });
+
+  it('代码块整体丢弃（摘要里不该出现代码）', () => {
+    expect(toPlainText('说明\n\n```js\nconst a = 1;\n```\n\n结束')).toBe('说明 结束');
+  });
+
+  it('行内代码保留内容但去掉反引号', () => {
+    expect(toPlainText('使用 `pnpm dev` 启动')).toBe('使用 pnpm dev 启动');
+  });
+
+  it('列表与引用标记被去掉', () => {
+    expect(toPlainText('- 第一项\n- 第二项\n\n> 引用')).toBe('第一项 第二项 引用');
+  });
+
+  it('分隔线与表格分隔行被去掉', () => {
+    expect(toPlainText('上面\n\n---\n\n下面')).toBe('上面 下面');
+    expect(toPlainText('| a | b |\n| --- | --- |\n| 1 | 2 |')).toBe('a b 1 2');
+  });
+
+  it('空输入返回空串', () => {
+    expect(toPlainText('')).toBe('');
+    expect(toPlainText('   \n  ')).toBe('');
+  });
+});
+
+describe('countWords · 字数统计', () => {
+  it('中文按字符计数', () => {
+    expect(countWords('液态玻璃')).toBe(4);
+  });
+
+  it('英文按单词计数', () => {
+    expect(countWords('liquid glass design')).toBe(3);
+  });
+
+  it('中英混排分别计数，不重复', () => {
+    // 中文 4 字 + 英文 2 词
+    expect(countWords('液态玻璃 liquid glass')).toBe(6);
+  });
+
+  it('标点与空白不计', () => {
+    expect(countWords('你好，世界！')).toBe(4);
+    expect(countWords('  hello   world  ')).toBe(2);
+  });
+
+  it('空输入为 0', () => {
+    expect(countWords('')).toBe(0);
+  });
+});
+
+describe('buildExcerptFromMarkdown · 摘要生成', () => {
+  it('短内容原样返回（已去标记）', () => {
+    expect(buildExcerptFromMarkdown('**短**内容')).toBe('短内容');
+  });
+
+  it('超长内容截断并加省略号', () => {
+    const excerpt = buildExcerptFromMarkdown('甲'.repeat(300), 10);
+    expect(excerpt).toHaveLength(11);
+    expect(excerpt.endsWith('…')).toBe(true);
   });
 });
 

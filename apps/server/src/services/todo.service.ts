@@ -15,6 +15,7 @@ import { AppError, errors } from '../lib/errors';
 import { ulid } from '../lib/ulid';
 import * as tagRepo from '../repositories/tag.repo';
 import * as todoRepo from '../repositories/todo.repo';
+import { indexEntity, unindexEntity } from './search.service';
 
 /**
  * 待办服务。
@@ -172,6 +173,10 @@ export function createTodo(input: CreateTodoInput): Todo {
   todoRepo.insert(row);
   if (tagIds.length > 0) todoRepo.setTags(row.id, tagIds);
 
+  // 同步全文索引：所有写入路径都必须走这一步，
+  // 漏掉的表现为「新建的待办搜不到」，而搜索本身看起来完全正常
+  indexEntity('todo', row.id, row.title, row.description ?? '', now);
+
   // 重新读一次而不是把入参拼成 TodoRow：数据库可能规范化过默认值，
   // 拼出来的「假行」与真实存储不一致时，调用方会拿到一个不存在的状态
   return readTodo(row.id);
@@ -218,7 +223,9 @@ export function updateTodo(id: string, input: UpdateTodoInput): Todo {
     todoRepo.setTags(id, normalizeTagIds(tagIds));
   }
 
-  return readTodo(id);
+  const saved = readTodo(id);
+  indexEntity('todo', saved.id, saved.title, saved.description ?? '', saved.updatedAt);
+  return saved;
 }
 
 /**
@@ -258,7 +265,12 @@ export function toggleTodo(id: string): ToggleTodoResult {
 export function deleteTodo(id: string): void {
   const existing = todoRepo.findById(id);
   if (!existing) throw errors.notFound('待办');
-  todoRepo.softDelete(id, Date.now());
+
+  // softDelete 会连同子任务一起软删，返回被删的 id 列表 ——
+  // **每一个**都要清索引，只清父任务会让子任务残留成「搜得到但打不开」
+  for (const deletedId of todoRepo.softDelete(id, Date.now())) {
+    unindexEntity('todo', deletedId);
+  }
 }
 
 /**

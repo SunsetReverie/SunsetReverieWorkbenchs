@@ -147,5 +147,106 @@ export const todoTags = sqliteTable(
   ],
 );
 
+/** 笔记文件夹 */
+export const noteFolders = sqliteTable(
+  'note_folders',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    /** 父文件夹；当前只支持一层，保留字段以便扩展 */
+    parentId: text('parent_id').references((): AnySQLiteColumn => noteFolders.id, {
+      onDelete: 'cascade',
+    }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_note_folders_parent').on(table.parentId, table.sortOrder)],
+);
+
+/** 笔记 */
+export const notes = sqliteTable(
+  'notes',
+  {
+    id: text('id').primaryKey(),
+    /** 允许空标题：新建后未命名是正常状态 */
+    title: text('title').notNull().default(''),
+    /**
+     * 所属文件夹；删除文件夹时置空而不是级联删除笔记 ——
+     * 笔记是内容，文件夹只是组织手段，删文件夹不该丢内容。
+     */
+    folderId: text('folder_id').references(() => noteFolders.id, { onDelete: 'set null' }),
+    contentMd: text('content_md').notNull().default(''),
+    /** 纯文本摘要（保存时由 packages/core 计算，列表与搜索都用它） */
+    excerpt: text('excerpt'),
+    /** 字数：中文按字符、英文按单词 */
+    wordCount: integer('word_count').notNull().default(0),
+    isPinned: integer('is_pinned', { mode: 'boolean' }).notNull().default(false),
+    pinnedAt: integer('pinned_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    deletedAt: integer('deleted_at'),
+  },
+  (table) => [
+    index('idx_notes_folder').on(table.deletedAt, table.folderId),
+    index('idx_notes_updated').on(table.deletedAt, table.updatedAt),
+  ],
+);
+
+/** 笔记 ↔ 标签关联 */
+export const noteTags = sqliteTable(
+  'note_tags',
+  {
+    noteId: text('note_id')
+      .notNull()
+      .references(() => notes.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.noteId, table.tagId] }),
+    index('idx_note_tags_tag').on(table.tagId),
+  ],
+);
+
+/**
+ * 全局搜索索引源表。
+ *
+ * ⚠️ `title` / `body` 存的是**已逐字切分**的文本（`个人工作台` → `个 人 工 作 台`），
+ * 不是原始文本 —— FTS5 的 unicode61 分词器不切中文，必须在这里预处理。
+ * 因此**展示用的标题与摘要一律回源表取**，不要拿这个表的字段直接渲染。
+ *
+ * FTS5 虚表 `search_fts` 无法用 drizzle 声明（它是虚拟表），
+ * 由迁移文件手写，并通过触发器与之同步。
+ */
+export const searchIndex = sqliteTable(
+  'search_index',
+  {
+    idxId: integer('idx_id').primaryKey({ autoIncrement: true }),
+    /** note | todo | bookmark | file */
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    title: text('title').notNull().default(''),
+    body: text('body').notNull().default(''),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_search_index').on(table.entityType, table.entityId),
+    index('idx_search_index_entity').on(table.entityType, table.entityId),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
-export const schema = { users, sessions, settings, tags, todos, todoTags };
+export const schema = {
+  users,
+  sessions,
+  settings,
+  tags,
+  todos,
+  todoTags,
+  noteFolders,
+  notes,
+  noteTags,
+  searchIndex,
+};

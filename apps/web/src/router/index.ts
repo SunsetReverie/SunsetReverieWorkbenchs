@@ -36,6 +36,13 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '待办事项' },
       },
       {
+        // `?id=` 用于从命令面板直接打开某一篇：[`⌘K` → 输入 → Enter]
+        path: 'notes',
+        name: 'notes',
+        component: () => import('../views/NotesView.vue'),
+        meta: { title: '笔记文档' },
+      },
+      {
         path: 'dev/ui',
         name: 'dev-ui',
         component: () => import('../views/DevUiView.vue'),

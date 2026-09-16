@@ -416,6 +416,52 @@ export function reorder(
 }
 
 /**
+ * 批量查待办（供搜索结果补齐展示信息）。
+ *
+ * @param ids 待办 id 列表
+ * @returns 待办行列表
+ */
+export function findManyByIds(ids: readonly string[]): TodoRow[] {
+  if (ids.length === 0) return [];
+  return getDb()
+    .select()
+    .from(todos)
+    .where(
+      and(
+        isNull(todos.deletedAt),
+        sql`${todos.id} IN (${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      ),
+    )
+    .all();
+}
+
+/**
+ * 取全部未删除待办的索引所需字段（重建全文索引时用）。
+ *
+ * @returns 待办的索引源数据
+ */
+export function listAllForIndex(): Array<{
+  id: string;
+  title: string;
+  description: string | null;
+  updatedAt: number;
+}> {
+  return getDb()
+    .select({
+      id: todos.id,
+      title: todos.title,
+      description: todos.description,
+      updatedAt: todos.updatedAt,
+    })
+    .from(todos)
+    .where(isNull(todos.deletedAt))
+    .all();
+}
+
+/**
  * 取当前最大排序位（新建时排到末尾）。
  *
  * @param parentId 父任务 id；顶层任务传 null

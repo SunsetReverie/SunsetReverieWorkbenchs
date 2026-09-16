@@ -13,3 +13,4 @@
 export * from './time';
 export * from './todo/due-state';
 export * from './search/cjk';
+export * from './markdown/plain-text';

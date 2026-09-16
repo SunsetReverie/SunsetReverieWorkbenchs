@@ -9,25 +9,42 @@
 | `0001_init.sql`                 | 手写的建档迁移（账户 / 会话 / 设置） | ✅                                |
 | `<时间戳>_<名称>/migration.sql` | `pnpm db:generate` 产出的增量迁移    | ✅                                |
 | `<时间戳>_<名称>/snapshot.json` | drizzle 的结构快照，供下次 diff 用   | ❌（runner 只读 `migration.sql`） |
-| `_baseline/baseline.sql`        | 基线快照，见下                       | ❌（文件名不是 `migration.sql`）  |
+| `0000_baseline/baseline.sql`    | 基线快照，见下                       | ❌（文件名不是 `migration.sql`）  |
 
 runner 识别**两种布局**：顶层 `*.sql` 扁平文件，以及子目录内的 `migration.sql`。
-按版本名升序执行 —— `0001_init` 排在任何 `2026…` 之前（`'0' < '2'`）。
+按版本名升序执行 —— `0000_baseline`／`0001_init` 排在任何 `2026…` 之前。
 
-## 为什么有 `_baseline/`
+## ⚠️ 基线目录必须命名为 `0000_baseline`（实测踩过）
 
 `0001_init.sql` 是**手写**的，drizzle 手里没有任何结构快照。若不处理，
 第一次 `pnpm db:generate` 会把**整库结构**再吐一遍（建表语句全都在），
 在已有数据库上执行必然失败。
 
-所以先用一份只含「0001 之后状态」的临时 schema 生成一次快照，
-再删掉它产出的 SQL、把目录改名为 `_baseline/`：
+因此先用一份只含「0001 之后状态」的临时 schema 生成一次快照，再：
 
 - 保留 `snapshot.json` → drizzle 后续 generate 只算增量；
-- 把 `migration.sql` 改成 `baseline.sql` → runner 不会执行它（那批表已由 `0001_init.sql` 建好）。
+- 把 `migration.sql` 改名 `baseline.sql` → runner 不会执行它（那批表已由 `0001_init.sql` 建好）。
 
-> ⚠️ **不要删除 `_baseline/snapshot.json`**，否则下次 generate 又会吐出整库。
-> ⚠️ 也不要把它改回 `migration.sql` —— 会在新库上重复建表而失败。
+**但目录名不能叫 `_baseline`。** 这个坑很隐蔽：
+
+> drizzle-kit v1 判断「当前结构」的方式是**取 `migrations/` 下按目录名排序的最后一项**。
+> ASCII 里 `_`(0x5F) **大于** `2`(0x32)，所以 `_baseline` 永远排在 `2026…` 之后、
+> 永远被当成最新快照 —— 于是每次 generate 都在拿**基线**做对比，
+> 生成出「把已有表再建一遍」的迁移。
+
+症状是：生成的 SQL 里出现 `tags` / `todos` 等**早就存在**的表。
+改名为 `0000_baseline` 让它排在所有时间戳目录之前，问题即消失。
+
+> 判定方法：看新生成迁移的 `snapshot.json` 里的 `prevIds` 是否等于
+> **上一个迁移**的 `id`。若指向基线，说明排序出了问题。
+
+## 生成的 SQL 允许人工增补
+
+`20260916011006_notes_and_search` 就是例子：前半段是 drizzle 产出，
+后半段的 **FTS5 虚表与同步触发器是手写的** —— drizzle 无法声明虚拟表。
+
+约定：增补内容必须写注释说明原因。手写部分不在 drizzle 的快照里，
+因此后续 generate 不会尝试改动或删除它们。
 
 ## 新增迁移
 
@@ -35,14 +52,14 @@ runner 识别**两种布局**：顶层 `*.sql` 扁平文件，以及子目录内
 # 1. 改 src/db/schema.ts
 # 2. 生成增量 SQL
 pnpm db:generate
-# 3. 看一眼产出的 SQL（确认没有意外的 DROP / 整表重建），必要时重命名目录为有意义的名字
-# 4. 执行
+# 3. **必看**：确认产物里没有重复建已有表（见上面的排序坑），必要时重命名目录为可读名字
+# 4. 若涉及 FTS5 等 drizzle 无法表达的对象，手动追加并注释
+# 5. 执行
 pnpm db:migrate
 ```
 
-drizzle-kit v1 RC 不再支持 `prefix: 'index'` 之类的命名选项，只会产出
-`<时间戳>_<随机词>/migration.sql`。因此**目录名里的随机词可以随手改成可读的名字**
-（快照链靠 `snapshot.json` 里的 `id` / `prevIds`，与目录名无关）。
+目录名里的随机词可以随手改成可读的名字 —— 快照链靠 `snapshot.json` 里的
+`id` / `prevIds`，与目录名无关（**只影响排序，所以 `0000_baseline` 不能乱改**）。
 
 ## 已应用的迁移不可修改
 

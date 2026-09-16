@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
 import {
@@ -9,7 +9,6 @@ import {
   WbIconButton,
   WbKbd,
   WbNav,
-  toast,
   useBreakpoint,
   useClickOutside,
   useThemeStore,
@@ -19,14 +18,18 @@ import {
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useTodosStore } from '../stores/todos';
+import { useNotesStore } from '../stores/notes';
+
 import { useAutoLock } from '../composables/useAutoLock';
 import LockOverlay from '../components/LockOverlay.vue';
+import CommandPalette from '../components/CommandPalette.vue';
 
 /** 无操作自动锁定（阈值来自设置项 security.autoLockMinutes，0 = 从不） */
 const autoLock = useAutoLock();
 
-/** 待办 store：登出时需要清空，避免跨会话残留 */
+/** 业务 store：登出时需要清空，避免下一个会话看到上一个的数据 */
 const todos = useTodosStore();
+const notes = useNotesStore();
 
 /**
  * 侧栏导航配置。
@@ -39,7 +42,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'dashboard', label: '仪表盘', icon: 'dashboard', to: '/dashboard' },
   { key: 'dev-ui', label: '组件预览', icon: 'palette', to: '/dev/ui' },
   { key: 'todos', label: '待办事项', icon: 'todo', to: '/todos' },
-  { key: 'notes', label: '笔记文档', icon: 'note' },
+  { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
   { key: 'tools', label: '工具箱', icon: 'tools' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'settings', label: '设置', icon: 'settings' },
@@ -93,6 +96,17 @@ useClickOutside(paletteRef, { enabled: paletteOpen, onClose: () => (paletteOpen.
 const drawerOpen = ref(false);
 
 /**
+ * 命令面板（⌘K 全局搜索）是否展开。
+ *
+ * ⚠️ 注意与上面的 `paletteOpen`（**配色弹层**）区分 ——
+ * 两者名字相近但完全无关，混用会让配色选择器突然变成搜索框。
+ */
+const commandOpen = ref(false);
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
+
+/**
  * 切换配色。
  * @param key 配色方案 key
  */
@@ -123,18 +137,28 @@ async function handleLogout(): Promise<void> {
   settings.reset();
   // 业务 store 也要清：否则重新登录时列表会先闪出上一个会话的数据
   todos.reset();
+  notes.reset();
   void router.push({ name: 'login' });
 }
 
 /**
- * 点击顶栏搜索。
+ * 全局快捷键：⌘K / Ctrl+K 打开命令面板。
  *
- * 命令面板（⌘K）尚未实现。做成真按钮而不是 readonly input，
- * 是为了让「它现在做不了什么」这件事通过点击反馈明确传达，
- * 而不是让用户对着一个看起来能输入、实际打不了字的框发呆。
+ * 同时支持两套修饰键：Windows/Linux 用 Ctrl，macOS 用 ⌘ ——
+ * 桌面端打包后两种平台都要能用，只绑一个会让一半用户以为没做。
+ *
+ * @param event 键盘事件
  */
-function onSearchClick(): void {
-  toast.info('搜索（⌘K 命令面板）还在规划中');
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    commandOpen.value = true;
+  }
+}
+
+/** 打开命令面板（顶栏搜索按钮用） */
+function openPalette(): void {
+  commandOpen.value = true;
 }
 </script>
 
@@ -193,13 +217,13 @@ function onSearchClick(): void {
         />
 
         <!-- 搜索是「命令面板的触发器」而不是输入框：
-             命令面板（⌘K）尚未实现，做成 readonly input 会让用户以为能输入
-             —— 实测反馈「显示了激活状态但没有光标，也不能输入」。 -->
+             它本身不接受输入，点击（或 ⌘K）打开命令面板再输入 ——
+             这样顶栏始终只占一行，而且有一个统一的键盘入口。 -->
         <button
           class="topbar-search"
           type="button"
-          aria-label="搜索（命令面板尚未实现）"
-          @click="onSearchClick"
+          aria-label="打开搜索（⌘K）"
+          @click="openPalette"
         >
           <WbIcon name="search" :size="16" />
           <span class="topbar-search__text">搜索笔记、待办、收藏…</span>
@@ -252,6 +276,9 @@ function onSearchClick(): void {
         <RouterView />
       </main>
     </div>
+
+    <!-- 命令面板（⌘K 全局搜索） -->
+    <CommandPalette v-if="commandOpen" @close="commandOpen = false" />
 
     <!-- 无操作自动锁定。z-index 高于一切内容，挂在这里意味着登录页不会误锁 -->
     <LockOverlay
