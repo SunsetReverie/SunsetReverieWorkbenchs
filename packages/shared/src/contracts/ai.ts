@@ -138,7 +138,17 @@ export const SseDelta = z.object({ text: z.string() });
 
 /** `tool_call`：模型请求调用工具（**写操作需用户确认**） */
 export const SseToolCall = z.object({
-  invocationId: z.string(),
+  /**
+   * 卡片标识。
+   *
+   * - 写操作：`tool_invocations` 的记录 id（确认接口要用它）；
+   * - 只读操作：派生自上游调用 id —— 读工具不落 `tool_invocations`，
+   *   而这个标识只需要在**一次对话内唯一**，用来让界面把
+   *   「开始读取」与「读取完成」配成同一张卡片。
+   */
+  id: z.string(),
+  /** 读 / 写。界面据此决定显示按钮，还是只显示一条可查的记录 */
+  kind: z.enum(['read', 'write']),
   name: z.string(),
   /** 已通过校验（并填过默认值）的参数 —— 与最终执行的是同一份 */
   arguments: z.record(z.string(), z.unknown()),
@@ -162,7 +172,8 @@ export const SseToolCall = z.object({
  * 靠正文里的文字去推测状态是不可靠的。
  */
 export const SseToolResult = z.object({
-  invocationId: z.string(),
+  /** 卡片标识，与 `SseToolCall.id` 对应 */
+  id: z.string(),
   /** 是否执行成功（拒绝与失败都是 false） */
   ok: z.boolean(),
   /** 一句话结果，直接显示在卡片上 */

@@ -89,6 +89,16 @@ const folderOptions = computed(() => [
 onMounted(async () => {
   await store.refresh();
 
+  /*
+   * `?new=1`：从别处（仪表盘的「快速笔记」）跳过来时直接新建一篇。
+   * 只跳转到列表页而不新建，会让「快速笔记」这个按钮名不副实 ——
+   * 用户点它是想立刻开始写。
+   */
+  if (route.query.new === '1') {
+    void createNote();
+    return;
+  }
+
   // 优先打开 URL 指定的笔记（命令面板搜到后跳过来会带 ?id=），
   // 否则默认打开第一篇，避免右侧一直是空白
   const targetId = typeof route.query.id === 'string' ? route.query.id : '';

@@ -41,6 +41,18 @@ export class UpstreamError extends Error {
   }
 }
 
+/**
+ * 已知提供商的固定地址。
+ *
+ * ⚠️ **必须写死在这里**，不能让调用方（更不能让界面）传入任意地址 ——
+ * 那会立刻变成 SSRF：服务端带着 API Key 去请求任何地方，包括内网。
+ * `custom` 走 `.env` 里的 `AI_BASE_URL`，而 `.env` 只有部署者能改。
+ */
+const KNOWN_BASE_URLS: Record<string, string> = {
+  deepseek: 'https://api.deepseek.com',
+  openai: 'https://api.openai.com/v1',
+};
+
 /** 调用入参 */
 export interface ChatCompletionInput {
   /** 消息（已组装好，含 system） */
@@ -53,6 +65,14 @@ export interface ChatCompletionInput {
   tools?: unknown[];
   /** 外部中断信号 */
   signal?: AbortSignal;
+  /**
+   * 提供商（来自界面设置）。不传或未知值一律回落 `.env`。
+   *
+   * 只用来在**写死的**地址表里选一个，因此界面能改它而不会引入 SSRF。
+   */
+  provider?: string;
+  /** 模型名（来自界面设置）。不传回落 `.env` 的 `AI_MODEL` */
+  model?: string;
 }
 
 /**
@@ -74,9 +94,16 @@ function buildRequest(input: ChatCompletionInput): { url: string; init: RequestI
     );
   }
 
-  // baseUrl 只从 .env 读取，**接口层面不可设置**。
-  // 若允许请求指定，它就成了 SSRF：让服务端带着 Key 去请求任意地址（含内网）
-  const url = `${env.AI_BASE_URL.replace(/\/$/, '')}/chat/completions`;
+  /*
+   * baseUrl 的取值只有两个来源，都不可被请求体影响：
+   * 1. **写死的已知提供商地址表**（界面选了 deepseek / openai）；
+   * 2. `.env` 的 `AI_BASE_URL`（界面选了 custom，或值不认得）。
+   *
+   * 绝不允许「请求里带一个 baseUrl」—— 那会立刻变成 SSRF：
+   * 服务端带着 API Key 去请求任意地址，包括内网。
+   */
+  const baseUrl = (input.provider ? KNOWN_BASE_URLS[input.provider] : undefined) ?? env.AI_BASE_URL;
+  const url = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
 
   return {
     url,
@@ -89,7 +116,8 @@ function buildRequest(input: ChatCompletionInput): { url: string; init: RequestI
         Accept: input.stream ? 'text/event-stream' : 'application/json',
       },
       body: JSON.stringify({
-        model: env.AI_MODEL,
+        // 界面里设了就用界面的，否则用 .env —— 设置项不能是「存了但没用」
+        model: input.model?.trim() || env.AI_MODEL,
         messages: input.messages,
         temperature: input.temperature,
         stream: input.stream,

@@ -48,6 +48,14 @@ const FLUSH_INTERVAL_MS = 90;
  */
 export interface ToolCard {
   id: string;
+  /**
+   * 读 / 写。
+   *
+   * 读工具（如读取网页）**不需要确认**，但同样要显示 ——
+   * 用户得知道模型读了哪个网址，否则无法判断答案的出处。
+   * 界面据这个字段决定是显示确认按钮，还是只显示一条记录。
+   */
+  kind: 'read' | 'write';
   name: string;
   /** 已校验的参数（与服务端最终执行的是同一份） */
   arguments: Record<string, unknown>;
@@ -360,24 +368,29 @@ export const useAiStore = defineStore('ai', () => {
 
     if (event === 'tool_call') {
       const call = payload as {
-        invocationId: string;
+        id: string;
+        kind: 'read' | 'write';
         name: string;
         arguments: Record<string, unknown>;
         summary: string;
       };
 
+      const existing = toolCards.value[call.id];
+
       toolCards.value = {
         ...toolCards.value,
-        [call.invocationId]: {
-          id: call.invocationId,
+        [call.id]: {
+          id: call.id,
+          kind: call.kind,
           name: call.name,
           arguments: call.arguments,
           summary: call.summary,
-          status: 'pending',
-          result: '',
+          // 写操作等用户点确认；读操作服务端已经在执行了
+          status: call.kind === 'read' ? 'running' : 'pending',
+          result: existing?.result ?? '',
           undoable: false,
           // 此刻正在生成的就是它所属的消息，直接挂上去
-          messageId: streamingId.value,
+          messageId: existing?.messageId ?? streamingId.value,
         },
       };
       return;
@@ -385,19 +398,28 @@ export const useAiStore = defineStore('ai', () => {
 
     if (event === 'tool_result') {
       const result = payload as {
-        invocationId: string;
+        id: string;
         ok: boolean;
         summary: string;
         undoable: boolean;
       };
-      const card = toolCards.value[result.invocationId];
+      const card = toolCards.value[result.id];
       if (!card) return;
+
+      /*
+       * 读与写的「没成功」是两件事：
+       * - 写操作 ok=false 是**用户拒绝**（正常流程）；
+       * - 读操作 ok=false 是**读取失败**（要如实显示为失败）。
+       * 混成同一个状态会让用户以为「AI 想读网页但被我拒绝了」，
+       * 而他根本没做过这个决定。
+       */
+      const status = result.ok ? 'executed' : card.kind === 'read' ? 'failed' : 'rejected';
 
       toolCards.value = {
         ...toolCards.value,
-        [result.invocationId]: {
+        [result.id]: {
           ...card,
-          status: result.ok ? 'executed' : 'rejected',
+          status,
           result: result.summary,
           undoable: result.undoable,
         },
@@ -556,6 +578,8 @@ export const useAiStore = defineStore('ai', () => {
         if (next[item.id]) continue;
         next[item.id] = {
           id: item.id,
+          // 待确认列表里只会有写操作（读操作执行完就结束了）
+          kind: 'write',
           name: item.toolName,
           arguments: item.arguments,
           // 刷新后的卡片拿不到服务端摘要（它跟着事件走）——
@@ -591,8 +615,8 @@ export const useAiStore = defineStore('ai', () => {
    */
   async function confirmTool(id: string, approve: boolean): Promise<void> {
     const card = toolCards.value[id];
-    // 生成中不处理：确认会带起一轮新的生成，同时只允许一轮
-    if (!card || card.status !== 'pending' || streaming.value) return;
+    // 只处理**写操作**的待确认卡片：读操作没有确认这一步
+    if (!card || card.kind !== 'write' || card.status !== 'pending' || streaming.value) return;
 
     toolCards.value = { ...toolCards.value, [id]: { ...card, status: 'running' } };
     streamError.value = null;

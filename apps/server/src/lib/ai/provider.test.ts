@@ -114,6 +114,63 @@ describe('★ Key 的传递方式', () => {
   });
 });
 
+describe('★ 提供商与模型（界面设置只在这两条安全边界内生效）', () => {
+  /** 发一次请求并取回 fetch 的调用参数 */
+  async function callOnce(input: Record<string, unknown>): Promise<{ url: string; body: unknown }> {
+    const provider = await loadProvider({ key: 'sk-x', baseUrl: 'https://env.test/v1' });
+
+    fetchMock.mockResolvedValue(
+      new Response('data: [DONE]\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+
+    await drain(
+      provider.chatCompletion({
+        messages: [{ role: 'user', content: 'x' }],
+        temperature: 0,
+        stream: true,
+        ...input,
+      } as never),
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return { url, body: JSON.parse(String(init.body)) as unknown };
+  }
+
+  it('选了已知提供商用它的**写死地址**，而不是 env 的', async () => {
+    const { url } = await callOnce({ provider: 'deepseek' });
+    expect(url).toBe('https://api.deepseek.com/chat/completions');
+  });
+
+  it('★ 未知提供商回落到 env，绝不使用请求里的值', async () => {
+    /*
+     * 这是本组最重要的一条：如果这里变成「用请求里的地址」，
+     * 任何能改这个设置的人（或将来某个接口漏洞）
+     * 就能让服务端带着 API Key 去请求任意地址 —— 典型的 SSRF。
+     */
+    const { url } = await callOnce({ provider: 'evil.example.com' });
+    expect(url).toBe('https://env.test/v1/chat/completions');
+  });
+
+  it('★ 请求里不存在可以指定完整地址的字段', async () => {
+    // 把 baseUrl 混进 payload 也不该有任何效果
+    const { url } = await callOnce({ baseUrl: 'https://attacker.test/', provider: 'nope' });
+    expect(url).toBe('https://env.test/v1/chat/completions');
+  });
+
+  it('界面设的模型会覆盖 env 的', async () => {
+    const { body } = await callOnce({ model: 'deepseek-reasoner' });
+    expect((body as { model: string }).model).toBe('deepseek-reasoner');
+  });
+
+  it('模型名为空或只有空格时回落 env（不发出一个空的 model）', async () => {
+    expect(((await callOnce({ model: '' })).body as { model: string }).model).toBe('test-model');
+    expect(((await callOnce({ model: '   ' })).body as { model: string }).model).toBe('test-model');
+  });
+});
+
 describe('★ 上游错误不外泄', () => {
   it('401 的响应体不会被带进错误信息（里面可能回显 Key）', async () => {
     const provider = await loadProvider({ key: 'sk-secret-abcdef' });

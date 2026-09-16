@@ -4,6 +4,7 @@ import {
   MAX_TOOL_ARGS_BYTES,
   TOOLS,
   ToolArgumentError,
+  availableTools,
   findTool,
   toolDefinitions,
   validateToolArguments,
@@ -51,7 +52,14 @@ const WRITE_TOOLS = [
 ];
 
 /** 只读工具（不需确认） */
-const READ_TOOLS = ['search_all', 'search_notes', 'get_note', 'list_todos', 'get_stats'];
+const READ_TOOLS = [
+  'search_all',
+  'search_notes',
+  'get_note',
+  'list_todos',
+  'get_stats',
+  'fetch_url',
+];
 
 describe('★ 读写分类（安全属性）', () => {
   it('写工具集合与文档一致', () => {
@@ -73,6 +81,55 @@ describe('★ 读写分类（安全属性）', () => {
     for (const tool of TOOLS) {
       expect(tool.description.length, tool.name).toBeGreaterThan(15);
     }
+  });
+});
+
+/* ==================== 联网读取的门控 ==================== */
+
+describe('★ 联网工具受设置门控（关闭时既不下发也执行不了）', () => {
+  it('关闭时不会下发给模型', () => {
+    const names = toolDefinitions({ webSearch: false }).map(
+      (item) => (item.function as { name: string }).name,
+    );
+    expect(names).not.toContain('fetch_url');
+  });
+
+  it('打开时才下发', () => {
+    const names = toolDefinitions({ webSearch: true }).map(
+      (item) => (item.function as { name: string }).name,
+    );
+    expect(names).toContain('fetch_url');
+  });
+
+  it('★ 关闭时**查找也拿不到**（只在定义列表过滤的话，猜中名字就能执行）', () => {
+    /*
+     * 这是门控的关键：只在 `toolDefinitions()` 里过滤，等于只关掉了
+     * 「告知」。模型（或注入内容）只要写出 `fetch_url` 这个名字，
+     * 服务端依然会查得到并执行它 —— 开关就形同虚设。
+     */
+    expect(findTool('fetch_url', { webSearch: false })).toBeNull();
+    expect(findTool('fetch_url')).toBeNull(); // 不传等同于关闭
+    expect(findTool('fetch_url', { webSearch: true })).not.toBeNull();
+  });
+
+  it('不受门控的工具在任何情况下都可用', () => {
+    expect(findTool('create_todo', { webSearch: false })).not.toBeNull();
+    expect(findTool('search_all', { webSearch: false })).not.toBeNull();
+  });
+
+  it('availableTools 与实际下发的列表一致', () => {
+    for (const webSearch of [true, false]) {
+      const available = availableTools({ webSearch }).map((tool) => tool.name);
+      const sent = toolDefinitions({ webSearch }).map(
+        (item) => (item.function as { name: string }).name,
+      );
+      expect(sent).toEqual(available);
+    }
+  });
+
+  it('联网工具是只读的（不会绕过二次确认）', () => {
+    const tool = findTool('fetch_url', { webSearch: true });
+    expect(tool?.write).toBe(false);
   });
 });
 

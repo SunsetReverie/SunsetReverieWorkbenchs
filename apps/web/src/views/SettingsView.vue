@@ -628,7 +628,10 @@ onMounted(async () => {
             />
           </SettingRow>
 
-          <SettingRow label="联网检索" desc="回答时搜索公开网页补充上下文">
+          <SettingRow
+            label="允许读取网页"
+            desc="开启后 AI 可读取你或它给出的网址（受 SSRF 防护限制，不能访问内网）"
+          >
             <WbSwitch
               :model-value="valueOf('ai.webSearch', false)"
               @update:model-value="write('ai.webSearch', $event)"
@@ -636,7 +639,9 @@ onMounted(async () => {
           </SettingRow>
 
           <p class="panel-hint">
-            AI 助手模块尚未实现，这里的设置项会先存下来，等模块接入后直接生效。
+            设置立即生效。API 地址由服务端 <code>.env</code> 的
+            <code>AI_BASE_URL</code> 决定，<strong>不能</strong>在界面上填 ——
+            允许填任意地址等于让服务端带着 Key 去请求任何地方（含内网）。
           </p>
         </WbCard>
 

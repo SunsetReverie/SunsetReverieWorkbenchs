@@ -107,20 +107,26 @@ const undoSecondsLeft = computed(() =>
     : Math.max(0, Math.ceil((UNDO_WINDOW_MS - (now.value - executedAt.value)) / 1000)),
 );
 
+/** 是否为写操作（只有写操作需要确认） */
+const isWrite = computed(() => props.card.kind === 'write');
+
 /** 是否为待决定状态 */
-const isPending = computed(() => props.card.status === 'pending');
+const isPending = computed(() => isWrite.value && props.card.status === 'pending');
 /** 是否正在执行 */
 const isRunning = computed(() => props.card.status === 'running');
 
 /** 状态徽章文案 */
 const statusLabel = computed(() => {
+  // 同样是 running / executed，读与写的说法完全不同
+  const read = props.card.kind === 'read';
+
   switch (props.card.status) {
     case 'pending':
       return '等待确认';
     case 'running':
-      return '执行中';
+      return read ? '读取中' : '执行中';
     case 'executed':
-      return '已执行';
+      return read ? '已读取' : '已执行';
     case 'rejected':
       return '已取消';
     case 'undone':
@@ -128,7 +134,7 @@ const statusLabel = computed(() => {
     case 'stale':
       return '已被处理';
     default:
-      return '执行失败';
+      return read ? '读取失败' : '执行失败';
   }
 });
 
@@ -139,6 +145,7 @@ const statusLabel = computed(() => {
  * （卡片是唯一展示工具名的地方）。
  */
 const TOOL_LABELS: Record<string, string> = {
+  fetch_url: '读取网页',
   create_todo: '创建待办',
   update_todo: '修改待办',
   complete_todo: '标记待办完成',
@@ -155,9 +162,9 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
 </script>
 
 <template>
-  <div class="tool-card" :class="`is-${card.status}`">
+  <div class="tool-card" :class="[`is-${card.status}`, { 'is-read': card.kind === 'read' }]">
     <header class="tool-card__head">
-      <WbIcon :name="card.status === 'pending' ? 'alert' : 'check'" :size="14" />
+      <WbIcon :name="isPending ? 'alert' : card.kind === 'read' ? 'eye' : 'check'" :size="14" />
       <span class="tool-card__name">{{ toolLabel }}</span>
       <span class="tool-card__badge">{{ statusLabel }}</span>
     </header>
@@ -205,6 +212,12 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
   /* 待确认时用暖色边框提示「这里需要你决定」 */
   &.is-pending {
     border-color: color-mix(in srgb, var(--wb-color-warning) 45%, transparent);
+  }
+
+  /* 读取记录弱化一点：它是「说明来源」，不是需要你操作的东西 */
+  &.is-read {
+    border-color: var(--wb-glass-border-soft);
+    background: color-mix(in srgb, var(--wb-color-text-3) 6%, transparent);
   }
 
   &.is-executed {

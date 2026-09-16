@@ -188,6 +188,26 @@ export interface RawToolCall {
 }
 
 /**
+ * 界面上的工具调用卡片数据。
+ *
+ * 读与写共用一种卡片形状：用户看到的都是「AI 做了什么 / 打算做什么」，
+ * 差别只在写操作多了确认按钮。分成两种形状会让界面与事件处理都要写两遍。
+ */
+export interface ToolCallEvent {
+  /** 卡片标识（写操作是记录 id，只读操作派生自上游调用 id） */
+  id: string;
+  /** 读 / 写 */
+  kind: 'read' | 'write';
+  name: string;
+  /** 已校验的参数 */
+  arguments: Record<string, unknown>;
+  /** 影响范围 / 结果摘要 */
+  summary: string;
+  /** 是否需要用户确认 */
+  requiresConfirm: boolean;
+}
+
+/**
  * 一次工具提议的处理结果。
  *
  * ## 为什么要回传 `toolCallId`
@@ -209,21 +229,38 @@ export interface ProposalResult {
   /** 直接执行得到的回灌内容（读工具） */
   content?: string;
   /**
-   * 界面要展示的调用（写工具）。
+   * 界面要展示的卡片。
    *
-   * `requiresConfirm` 恒为 true：能走到这里就说明该工具是写操作。
-   * 但仍然显式带上 —— 它是共享契约要求的字段，缺了的话前端
-   * 拿到的事件与契约对不上（`undefined` 在 `v-if` 里是假值，
-   * 卡片会静默地不显示确认按钮，用户就永远没法确认）。
+   * 写工具在**提议时**推（`requiresConfirm` 恒为 true，界面据此显示确认按钮）；
+   * 只读工具在**开始时**推（`kind: 'read'`，界面只显示一条可查的记录）。
+   *
+   * 写操作的 `requiresConfirm` 显式带上而不是靠 `kind` 推：
+   * 它是共享契约要求的字段，缺了的话前端拿到的事件与契约对不上
+   * （`undefined` 在 `v-if` 里是假值，卡片会静默地不显示确认按钮，
+   * 用户就永远没法确认）。
    */
-  event?: {
-    invocationId: string;
-    name: string;
-    arguments: Record<string, unknown>;
-    /** 影响范围摘要：由 `tool.describe(已校验参数)` 生成 */
-    summary: string;
-    requiresConfirm: boolean;
-  };
+  event?: ToolCallEvent;
+}
+
+/** 只读工具在界面上的卡片标识：上游调用 id 在一次对话内唯一，够用 */
+function readCardId(call: RawToolCall): string {
+  return `read_${call.id}`;
+}
+
+/**
+ * 只读工具的执行回调。
+ *
+ * 存在的理由：读工具在服务端直接执行，用户**看不到任何过程** ——
+ * 一次网页读取可能耗时数秒（还有 8 秒超时），界面上却什么也不动；
+ * 读完之后用户也不知道模型读了哪个网址，于是无法判断答案的出处。
+ * 这两个回调让界面能显示「正在读取 → 已读取《标题》」，
+ * 顺带把来源摊开给用户看。
+ */
+export interface ProposeHooks {
+  /** 只读工具开始执行 */
+  onReadStart?: (card: ToolCallEvent) => void;
+  /** 只读工具执行结束（成功或失败都调，summary 为结论） */
+  onReadDone?: (id: string, ok: boolean, summary: string) => void;
 }
 
 /**
@@ -238,12 +275,13 @@ export interface ProposalResult {
  * @param sessionId 会话 id
  * @returns 处理结果
  */
-export function proposeToolCall(
+export async function proposeToolCall(
   tool: ToolDefinition,
   call: RawToolCall,
   messageId: string,
   sessionId: string,
-): ProposalResult {
+  hooks: ProposeHooks = {},
+): Promise<ProposalResult> {
   /*
    * 参数校验对读写工具是同一套。但**失败后的处理不同**：
    * - 读工具：把修正提示回灌给模型，让它自己改对（不打扰用户）；
@@ -289,7 +327,8 @@ export function proposeToolCall(
       toolCallId: `call_${invocationId}`,
       requiresConfirm: true,
       event: {
-        invocationId,
+        id: invocationId,
+        kind: 'write',
         name: tool.name,
         arguments: args as Record<string, unknown>,
         // 用**已校验的参数**生成摘要，与 execute 拿到的完全一致
@@ -299,41 +338,80 @@ export function proposeToolCall(
     };
   }
 
-  // 读工具：直接执行。失败也只回灌，不让整轮生成失败 ——
-  // 「查不到」是模型该知道的信息，不是系统的故障
+  /*
+   * 读工具：直接执行。失败也只回灌，不让整轮生成失败 ——
+   * 「查不到」「打不开」是模型该知道的信息，不是系统的故障。
+   *
+   * ⚠️ 这里必须 `await`：读工具里有**异步**的（读取网页要发请求）。
+   * 调用链上每一层都要 await —— 任何一层漏掉，
+   * 错误就会变成 unhandled rejection，而不是给模型的回灌。
+   */
+  const id = readCardId(call);
+
+  // 先推一张「进行中」的卡片：读取网页可能耗时数秒，
+  // 不给反馈会让人以为界面卡住了
+  hooks.onReadStart?.({
+    id,
+    kind: 'read',
+    name: tool.name,
+    arguments: args as Record<string, unknown>,
+    summary: tool.describe(args),
+    requiresConfirm: false,
+  });
+
   let content: string;
+  let summary: string;
+  let ok = true;
+
   try {
-    const outcome = tool.execute(args);
-    content =
-      outcome instanceof Promise
-        ? // 本函数是同步的（在 stream 的 for-await 里被调用），
-          // 读工具当前都是同步实现；真需要异步读工具时再改签名，
-          // 而不是在这里偷偷吞掉一个未 await 的 Promise
-          `${tool.name} 暂时不可用，请换个方式回答用户。`
-        : outcome.content;
+    const outcome = await tool.execute(args);
+    content = outcome.content;
+    // 结果摘要（如「已读取《标题》（域名）」）优先：它比入参描述更有信息量
+    summary = outcome.summary;
   } catch (error) {
-    content = `${tool.name} 执行失败：${
-      error instanceof AppError ? error.message : '本地数据访问出错'
-    }`;
+    // 抓取类的失败会把「地址不被允许」「超时」这类原因带出来，
+    // 这些恰好是模型应该知道并且可以据此调整的（比如换个地址或如实告知）
+    ok = false;
+    summary = error instanceof AppError ? error.message : '执行失败';
+    content = `${tool.name} 执行失败：${summary}`;
   }
 
+  hooks.onReadDone?.(id, ok, summary);
+
   insertToolResult(sessionId, call.id, content);
-  return { toolCallId: call.id, requiresConfirm: false, content };
+  return {
+    toolCallId: call.id,
+    requiresConfirm: false,
+    content,
+    event: {
+      id,
+      kind: 'read',
+      name: tool.name,
+      arguments: args as Record<string, unknown>,
+      summary,
+      requiresConfirm: false,
+    },
+  };
 }
 
 /* ==================== 确认 / 拒绝 ==================== */
 
-/** 执行工具并按实体类型记录撤销信息 */
-function executeTool(
+/**
+ * 执行工具。
+ *
+ * 返回结果而不是抛错：调用方要把失败原因回灌给模型，
+ * 抛出来会被当成「整个请求失败」处理，那是两回事。
+ *
+ * @param tool 工具定义
+ * @param args 已校验的参数
+ * @returns 执行结果或失败原因
+ */
+async function executeTool(
   tool: ToolDefinition,
   args: unknown,
-): { outcome: ToolOutcome } | { error: string } {
+): Promise<{ outcome: ToolOutcome } | { error: string }> {
   try {
-    const outcome = tool.execute(args);
-    if (outcome instanceof Promise) {
-      return { error: '该工具需要异步执行，当前执行链路不支持' };
-    }
-    return { outcome };
+    return { outcome: await tool.execute(args) };
   } catch (error) {
     return {
       error: error instanceof AppError ? error.message : '执行失败（本地数据访问出错）',
@@ -350,10 +428,10 @@ function executeTool(
  * @throws AppError(NOT_FOUND) 记录不存在
  * @throws AppError(CONFLICT) 记录已被处理过（重复点击 / 并发）
  */
-export function confirmInvocation(
+export async function confirmInvocation(
   invocationId: string,
   approve: boolean,
-): { sessionId: string; toolCallId: string; summary: string; ok: boolean } {
+): Promise<{ sessionId: string; toolCallId: string; summary: string; ok: boolean }> {
   const invocation = aiRepo.findInvocationById(invocationId);
   if (!invocation) throw new AppError(ERROR_CODES.NOT_FOUND, '工具调用记录不存在');
 
@@ -405,7 +483,7 @@ export function confirmInvocation(
   }
 
   const args = JSON.parse(invocation.arguments) as unknown;
-  const result = executeTool(tool, args);
+  const result = await executeTool(tool, args);
 
   if ('error' in result) {
     aiRepo.updateInvocation(invocationId, {

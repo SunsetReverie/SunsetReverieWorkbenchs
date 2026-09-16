@@ -316,7 +316,13 @@ const QUICK_ENTRIES: QuickEntry[] = [
     icon: 'chart',
     tint: 'linear-gradient(135deg, #ffc46b, #f59e0b)',
   },
-  { key: 'ai', label: '问 AI', icon: 'ai', tint: 'linear-gradient(135deg, #ff9ecb, #ec4899)' },
+  {
+    key: 'ai',
+    label: '问 AI',
+    icon: 'ai',
+    to: '/ai',
+    tint: 'linear-gradient(135deg, #ff9ecb, #ec4899)',
+  },
   {
     key: 'tools',
     label: '工具箱',
@@ -383,9 +389,7 @@ onBeforeUnmount(() => {
             <template #icon><WbIcon name="plus" :size="15" /></template>
             新建待办
           </WbButton>
-          <WbButton variant="glass" @click="toast.info('「快速笔记」模块还在规划中')">
-            快速笔记
-          </WbButton>
+          <WbButton variant="glass" @click="router.push('/notes?new=1')">快速笔记</WbButton>
         </div>
       </div>
     </WbCard>

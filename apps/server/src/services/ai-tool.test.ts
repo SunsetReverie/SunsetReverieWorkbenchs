@@ -348,6 +348,70 @@ describe('读工具：服务端直接执行并继续生成', () => {
     expect(toolRow?.toolCallId).toBe('call_read');
   });
 
+  it('★ 读工具会推两张卡片：开始（读取中）与结束（已读取）—— 用户要看得见来源', async () => {
+    const session = await newSession();
+
+    scriptRounds([
+      [toolCall('list_todos', {}, 'call_src'), { type: 'finish', reason: 'tool_pending' }],
+      [
+        { type: 'text', text: '好的' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const { events } = await chat(session.id);
+
+    const call = events.find((item) => item.event === 'tool_call');
+    expect(call).toBeTruthy();
+    const callPayload = JSON.parse(call!.data) as {
+      id: string;
+      kind: string;
+      requiresConfirm: boolean;
+    };
+    expect(callPayload.kind).toBe('read');
+    // 读操作不需要确认
+    expect(callPayload.requiresConfirm).toBe(false);
+
+    const result = events.find((item) => item.event === 'tool_result');
+    expect(result).toBeTruthy();
+    const resultPayload = JSON.parse(result!.data) as {
+      id: string;
+      ok: boolean;
+      undoable: boolean;
+    };
+
+    // ★ 两张卡片的 id 必须一致，界面才能把「开始」与「结束」配成同一条
+    expect(resultPayload.id).toBe(callPayload.id);
+    expect(resultPayload.ok).toBe(true);
+    // 读操作没有可撤销的东西
+    expect(resultPayload.undoable).toBe(false);
+  });
+
+  it('★ 读工具失败时如实报告（不假装成功）', async () => {
+    const session = await newSession();
+
+    // 引用不存在的笔记 → 工具内部抛错
+    scriptRounds([
+      [
+        toolCall('get_note', { id: 'NOTE_NOT_EXIST' }, 'call_bad'),
+        { type: 'finish', reason: 'tool_pending' },
+      ],
+      [
+        { type: 'text', text: '我找不到那篇笔记。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const { events } = await chat(session.id);
+
+    const result = events.find((item) => item.event === 'tool_result');
+    expect(JSON.parse(result!.data).ok).toBe(false);
+
+    // 失败原因也要回灌给模型，它才能如实告诉用户
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('执行失败');
+  });
+
   it('★ 读工具结果被包成「数据」再回灌（防注入）', async () => {
     const session = await newSession();
 

@@ -142,6 +142,7 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
         // 模型提议了一个写操作：推给界面渲染确认卡片。
         // **此时模型并没有执行任何东西** —— 执行要等用户点确认
         onToolCall: (payload) => raw.write(encodeSseEvent('tool_call', payload)),
+        onToolResult: (payload) => raw.write(encodeSseEvent('tool_result', payload)),
         onDone: (payload) => raw.write(encodeSseEvent('done', payload)),
         onError: (payload) => raw.write(encodeSseEvent('error', payload)),
       },
@@ -226,7 +227,7 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
        * 塞成一个 error 事件 —— 而客户端本来应该得到的是一个 409。
        * 先处理则冲突会正常抛成 AppError，由全局错误处理器映射成 409。
        */
-      const result = aiToolService.confirmInvocation(request.params.id, request.body.approve);
+      const result = await aiToolService.confirmInvocation(request.params.id, request.body.approve);
 
       const stream = openSseStream(reply);
 
@@ -235,7 +236,7 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
         // 不能等模型把话说完
         stream.raw.write(
           encodeSseEvent('tool_result', {
-            invocationId: request.params.id,
+            id: request.params.id,
             ok: result.ok,
             summary: result.summary,
             undoable: result.ok,

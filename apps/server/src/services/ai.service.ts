@@ -17,7 +17,7 @@ import {
 import { getEnv } from '../config/env';
 import { AppError, errors } from '../lib/errors';
 import { UpstreamError, chatCompletion } from '../lib/ai/provider';
-import { findTool, toolDefinitions } from '../lib/ai/tools';
+import { availableTools, findTool, toolDefinitions } from '../lib/ai/tools';
 import { ulid } from '../lib/ulid';
 import * as aiRepo from '../repositories/ai.repo';
 import {
@@ -26,6 +26,7 @@ import {
   proposeToolCall,
   recordToolResult,
   resolveDanglingToolCalls,
+  type ToolCallEvent,
 } from './ai-tool.service';
 import { getSettings } from './settings.service';
 
@@ -78,14 +79,10 @@ export interface ChatHooks {
   onMeta: (payload: { userMessageId: string; assistantMessageId: string; model: string }) => void;
   onReasoning: (text: string) => void;
   onDelta: (text: string) => void;
-  /** 模型提议了一个写操作，等用户确认 */
-  onToolCall: (payload: {
-    invocationId: string;
-    name: string;
-    arguments: Record<string, unknown>;
-    summary: string;
-    requiresConfirm: boolean;
-  }) => void;
+  /** 工具卡片：写操作在提议时推，只读操作在开始时推 */
+  onToolCall: (payload: ToolCallEvent) => void;
+  /** 只读工具执行结束（把卡片从「进行中」改成结论） */
+  onToolResult: (payload: { id: string; ok: boolean; summary: string; undoable: boolean }) => void;
   onDone: (payload: {
     messageId: string;
     finishReason: 'stop' | 'length' | 'tool_pending' | 'aborted';
@@ -486,7 +483,23 @@ async function runGeneration(params: {
   const signal = controller.signal;
   const settings = getSettings();
 
-  const systemPrompt = buildSystemPrompt({ webSearch: settings['ai.webSearch'] });
+  /** 联网读取开关：工具下发、工具查找、提示词三处都要用它 */
+  const webSearch = settings['ai.webSearch'] === true;
+
+  /*
+   * ⚠️ 必须把工具清单传进提示词。
+   *
+   * `buildSystemPrompt` 里有一段「你可以使用的工具」，其中包含一条对模型
+   * 行为影响很大的说明：**写操作不会立即生效，因此不必反复征询「我可以吗」**。
+   * 不传 `tools` 的话整段都不生成 —— 模型不知道自己有哪些工具，
+   * 也不知道写操作要等确认，于是会在该直接给方案的时候先反问一轮。
+   * 这是一个「功能看起来正常、体验明显更差」的静默缺陷。
+   */
+  const systemPrompt = buildSystemPrompt({
+    webSearch,
+    tools: availableTools({ webSearch }).map((tool) => tool.name),
+  });
+
   const truncated = truncateMessages(toContextMessages(params.history), {
     budget: MODEL_CONTEXT_TOKENS - REPLY_RESERVE_TOKENS,
     systemBudget: Math.ceil(systemPrompt.length / 1.5),
@@ -558,8 +571,12 @@ async function runGeneration(params: {
         messages: toWireMessages([...context, ...roundExtra]),
         temperature: settings['ai.temperature'],
         stream: settings['ai.stream'],
-        // 工具定义每次都带上：模型需要知道它这一轮还能用什么
-        tools: toolDefinitions(),
+        // 工具定义每次都带上：模型需要知道它这一轮还能用什么。
+        // 关闭联网时 fetch_url 根本不会被下发
+        tools: toolDefinitions({ webSearch }),
+        // 界面上的提供商与模型：不传下去的话这两个设置项存了也白存
+        provider: String(settings['ai.provider'] ?? ''),
+        model: String(settings['ai.model'] ?? ''),
         signal,
       })) {
         switch (event.type) {
@@ -599,7 +616,8 @@ async function runGeneration(params: {
               break;
             }
 
-            const tool = findTool(event.name);
+            // 门控在查找处生效：未开启的工具即使被模型猜中名字也拿不到
+            const tool = findTool(event.name, { webSearch });
             if (!tool) {
               // 模型编了一个不存在的工具名。也必须回一条 tool 消息 ——
               // 少一条就让整个历史形状非法
@@ -610,11 +628,18 @@ async function runGeneration(params: {
               break;
             }
 
-            const proposal = proposeToolCall(
+            const proposal = await proposeToolCall(
               tool,
               { id: event.id, name: event.name, arguments: event.arguments },
               assistantId,
               sessionId,
+              {
+                // 读工具：开始与结束各推一张卡片状态，用户据此看见
+                // 「正在读取 → 已读取《标题》（域名）」
+                onReadStart: (card) => hooks.onToolCall(card),
+                onReadDone: (cardId, ok, summary) =>
+                  hooks.onToolResult({ id: cardId, ok, summary, undoable: false }),
+              },
             );
 
             /*
@@ -635,10 +660,13 @@ async function runGeneration(params: {
               arguments: event.arguments,
             });
 
-            if (proposal.requiresConfirm && proposal.event) {
+            if (proposal.requiresConfirm) {
+              // 写操作：把卡片推给用户，然后**结束本轮**等确认
               writeProposed = true;
-              hooks.onToolCall(proposal.event);
+              if (proposal.event) hooks.onToolCall(proposal.event);
             } else {
+              // 读工具的结果要回灌给模型继续生成。卡片已经由
+              // onReadStart / onReadDone 推过了，这里不再重复
               roundResults.push({
                 role: 'tool',
                 toolCallId: proposal.toolCallId,

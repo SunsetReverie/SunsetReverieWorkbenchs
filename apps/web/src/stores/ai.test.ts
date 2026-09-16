@@ -381,9 +381,10 @@ describe('★ 错误处理', () => {
 
 describe('★ 写操作确认卡片', () => {
   /** 造一个 tool_call 事件分片 */
-  const toolCallEvent = (invocationId = 'inv1', name = 'create_todo') =>
+  const toolCallEvent = (id = 'inv1', name = 'create_todo') =>
     encodeSseEvent('tool_call', {
-      invocationId,
+      id,
+      kind: 'write',
       name,
       arguments: { title: '写周报' },
       summary: '创建待办「写周报」',
@@ -422,6 +423,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: { title: '写周报' },
         summary: '创建待办「写周报」',
@@ -435,7 +438,7 @@ describe('★ 写操作确认卡片', () => {
     respondWithChunks([
       encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a2', model: 't' }),
       encodeSseEvent('tool_result', {
-        invocationId: 'inv1',
+        id: 'inv1',
         ok: true,
         summary: '已创建待办「写周报」',
         undoable: true,
@@ -460,6 +463,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -507,6 +512,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: { title: 'x' },
         summary: '创建待办「x」',
@@ -520,7 +527,7 @@ describe('★ 写操作确认卡片', () => {
     respondWithChunks([
       encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a2', model: 't' }),
       encodeSseEvent('tool_result', {
-        invocationId: 'inv1',
+        id: 'inv1',
         ok: false,
         summary: '已取消该操作',
         undoable: false,
@@ -542,6 +549,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: '创建待办',
@@ -575,6 +584,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -597,6 +608,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -620,6 +633,8 @@ describe('★ 写操作确认卡片', () => {
     store.toolCards = {
       inv1: {
         id: 'inv1',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: 'x',
@@ -634,11 +649,96 @@ describe('★ 写操作确认卡片', () => {
     expect(vi.mocked(api.post)).not.toHaveBeenCalled();
   });
 
+  it('★ 读工具：开始时是「读取中」，结束后是「已读取」', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      encodeSseEvent('tool_call', {
+        id: 'read_call_1',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'https://example.com' },
+        summary: '读取网页 https://example.com',
+        requiresConfirm: false,
+      }),
+      encodeSseEvent('tool_result', {
+        id: 'read_call_1',
+        ok: true,
+        summary: '已读取《示例站点》（example.com）',
+        undoable: false,
+      }),
+      encodeSseEvent('delta', { text: '这个页面在讲……' }),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('看看这个 https://example.com');
+
+    const card = store.toolCards.read_call_1;
+    expect(card?.kind).toBe('read');
+    expect(card?.status).toBe('executed');
+    expect(card?.summary).toContain('example.com');
+  });
+
+  it('★ 读工具失败与「用户拒绝写操作」是两种状态（别让用户以为是自己拒的）', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      encodeSseEvent('tool_call', {
+        id: 'read_call_2',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: { url: 'http://127.0.0.1/' },
+        summary: '读取网页 http://127.0.0.1/',
+        requiresConfirm: false,
+      }),
+      encodeSseEvent('tool_result', {
+        id: 'read_call_2',
+        ok: false,
+        summary: '不允许访问内网或本机地址',
+        undoable: false,
+      }),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('读一下本机');
+
+    // 读失败 → failed；而不是写成 rejected（那是「用户拒绝」的意思）
+    expect(store.toolCards.read_call_2?.status).toBe('failed');
+  });
+
+  it('读工具卡片不接受确认（它没有确认这一步）', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      read_call_3: {
+        id: 'read_call_3',
+        kind: 'read',
+        name: 'fetch_url',
+        arguments: {},
+        summary: '',
+        status: 'running',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    vi.stubGlobal('fetch', vi.fn());
+    await store.confirmTool('read_call_3', true);
+
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
   it('cardsOf 只返回该消息的卡片（内联渲染用）', () => {
     const store = readyStore();
     store.toolCards = {
       a: {
         id: 'a',
+
+        kind: 'write',
         name: 'create_todo',
         arguments: {},
         summary: '',
@@ -649,6 +749,8 @@ describe('★ 写操作确认卡片', () => {
       },
       b: {
         id: 'b',
+
+        kind: 'write',
         name: 'create_note',
         arguments: {},
         summary: '',
