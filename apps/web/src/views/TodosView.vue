@@ -200,9 +200,74 @@ function rowMenu(todo: Todo): MenuItem[] {
       ? { key: 'reopen', label: '标记未完成', icon: 'refresh' }
       : { key: 'done', label: '标记完成', icon: 'check' },
     { key: 'doing', label: '标为进行中', icon: 'timer', dividerBefore: todo.status === 'done' },
+    { key: 'subtask', label: '添加子任务', icon: 'plus' },
     { key: 'edit', label: '编辑', icon: 'edit', dividerBefore: true },
     { key: 'delete', label: '删除', icon: 'trash', danger: true, dividerBefore: true },
   ];
+}
+
+/* ==================== 子任务 ==================== */
+
+/**
+ * 子任务输入框的草稿（按父任务 id）。
+ *
+ * 用「按父任务分别记草稿」而不是一个全局草稿：展开 A 写了一半、
+ * 又展开 B 写一半，切回来时 A 的内容不该丢。
+ */
+const subtaskDraft = ref<Record<string, string>>({});
+const savingSubtask = ref<string | null>(null);
+
+/**
+ * 添加一个子任务。
+ *
+ * @param parentId 父任务 id
+ */
+async function onAddSubtask(parentId: string): Promise<void> {
+  const title = (subtaskDraft.value[parentId] ?? '').trim();
+  if (!title) return;
+
+  savingSubtask.value = parentId;
+
+  try {
+    await store.addSubtask(parentId, title);
+    subtaskDraft.value = { ...subtaskDraft.value, [parentId]: '' };
+  } catch {
+    toast.error('添加子任务失败');
+  } finally {
+    savingSubtask.value = null;
+  }
+}
+
+/**
+ * 勾选 / 取消勾选子任务。
+ *
+ * @param parentId 父任务 id
+ * @param subtask 子任务
+ */
+async function onToggleSubtask(parentId: string, subtask: Todo): Promise<void> {
+  try {
+    const warning = await store.toggleSubtask(parentId, subtask.id);
+    if (warning) toast.warning(warning);
+  } catch {
+    toast.error('操作失败，请重试');
+  }
+}
+
+/**
+ * 删除子任务。
+ *
+ * 不做二次确认：子任务是轻量内容，而列表里每删一项都弹确认框
+ * 会让清理变得很烦 —— 与「删除整篇笔记」那种不可逆操作不是一回事。
+ *
+ * @param parentId 父任务 id
+ * @param subtask 子任务
+ */
+async function onRemoveSubtask(parentId: string, subtask: Todo): Promise<void> {
+  try {
+    await store.removeSubtask(parentId, subtask.id);
+  } catch {
+    toast.error('删除子任务失败');
+  }
 }
 
 /* ==================== 交互 ==================== */
@@ -323,6 +388,13 @@ async function onRowAction(key: string, todo: Todo): Promise<void> {
         break;
       case 'doing':
         await store.update(todo.id, { status: 'doing' });
+        break;
+      case 'subtask':
+        /*
+         * 展开而不是直接弹输入框：子任务面板就在这一行下面，
+         * 展开之后用户能看到已有的子任务 —— 那往往是他真正想看的。
+         */
+        if (store.expandedId !== todo.id) await store.toggleExpand(todo.id);
         break;
       case 'edit':
         openEdit(todo);
@@ -482,79 +554,145 @@ async function onTagClick(tagId: string): Promise<void> {
               而 `:ref="容器ref"` 又会被当成一个值而不是 ref，同样通不过类型检查。
             -->
         <ul v-else :ref="setContainer" class="task-list">
-          <li
-            v-for="(todo, index) in store.list"
-            :key="todo.id"
-            class="task"
-            :class="{
-              'is-done': todo.status === 'done',
-              'is-dragging': draggingId === todo.id,
-              'is-drop-before': showIndicatorBefore(index),
-            }"
-            data-sort-row
-            :data-sort-id="todo.id"
-          >
-            <!--
+          <!--
+            用 <template v-for> 包住「任务行 + 子任务面板」两个 li：
+            面板必须是**兄弟节点**而不是行内的子节点 —— 否则展开后
+            行的中点会大幅下移，拖拽的落点计算跟着变得别扭。
+            面板自身不带 data-sort-row，因此也不会成为拖拽目标。
+          -->
+          <template v-for="(todo, index) in store.list" :key="todo.id">
+            <li
+              class="task"
+              :class="{
+                'is-done': todo.status === 'done',
+                'is-dragging': draggingId === todo.id,
+                'is-drop-before': showIndicatorBefore(index),
+              }"
+              data-sort-row
+              :data-sort-id="todo.id"
+            >
+              <!--
               拖拽手柄。
               绑在**手柄**而不是整行上：整行可拖的话，点复选框、
               点下拉菜单都会变成一次拖拽的开始。
               同时提供 Alt + 上/下 的键盘操作 —— 只能用鼠标拖的话，
               键盘与读屏用户完全无法重排列表。
             -->
-            <button
-              class="task__handle"
-              type="button"
-              :aria-label="`拖动排序：${todo.title}（也可按 Alt 加上下方向键）`"
-              @pointerdown="startDrag($event, todo.id)"
-              @keydown.alt.up.prevent="move(todo.id, -1)"
-              @keydown.alt.down.prevent="move(todo.id, 1)"
-            >
-              <WbIcon name="grip" :size="14" />
-            </button>
+              <button
+                class="task__handle"
+                type="button"
+                :aria-label="`拖动排序：${todo.title}（也可按 Alt 加上下方向键）`"
+                @pointerdown="startDrag($event, todo.id)"
+                @keydown.alt.up.prevent="move(todo.id, -1)"
+                @keydown.alt.down.prevent="move(todo.id, 1)"
+              >
+                <WbIcon name="grip" :size="14" />
+              </button>
 
-            <WbCheckbox
-              :model-value="todo.status === 'done'"
-              :aria-label="`标记「${todo.title}」为${todo.status === 'done' ? '未完成' : '已完成'}`"
-              @update:model-value="onToggle(todo)"
-            />
+              <WbCheckbox
+                :model-value="todo.status === 'done'"
+                :aria-label="`标记「${todo.title}」为${todo.status === 'done' ? '未完成' : '已完成'}`"
+                @update:model-value="onToggle(todo)"
+              />
 
-            <div class="task__body">
-              <div class="task__title">{{ todo.title }}</div>
-              <p v-if="todo.description" class="task__desc">{{ todo.description }}</p>
+              <div class="task__body">
+                <div class="task__head">
+                  <div class="task__title">{{ todo.title }}</div>
 
-              <div class="task__foot">
-                <!-- 优先级用色点而不是文字：一屏之内扫视成本更低 -->
-                <span
-                  class="task__dot"
-                  :class="`task__dot--${todo.priority}`"
-                  :title="`优先级：${todo.priority}`"
-                />
+                  <!--
+                  展开入口只在**有子任务**（或已展开）时出现：
+                  没有子任务的行多一个按钮只是噪音。
+                  想给一条任务加第一个子任务，走行菜单的「添加子任务」。
+                -->
+                  <button
+                    v-if="todo.subtaskTotal > 0 || store.expandedId === todo.id"
+                    class="task__expand"
+                    :class="{ 'is-open': store.expandedId === todo.id }"
+                    type="button"
+                    :aria-expanded="store.expandedId === todo.id"
+                    :aria-label="`${store.expandedId === todo.id ? '收起' : '展开'}「${todo.title}」的 ${todo.subtaskTotal} 个子任务`"
+                    @click="store.toggleExpand(todo.id)"
+                  >
+                    <span class="task__expand-count">{{ todo.subtaskDone }}/{{ todo.subtaskTotal }}</span>
+                    <WbIcon name="chevron-down" :size="13" />
+                  </button>
+                </div>
+                <p v-if="todo.description" class="task__desc">{{ todo.description }}</p>
 
-                <WbTag
-                  v-for="tagId in todo.tagIds"
-                  :key="tagId"
-                  size="sm"
-                  :tone="(tagOf(tagId)?.color as Tone) ?? 'default'"
-                >
-                  {{ tagOf(tagId)?.name ?? '已删除的标签' }}
-                </WbTag>
+                <div class="task__foot">
+                  <!-- 优先级用色点而不是文字：一屏之内扫视成本更低 -->
+                  <span
+                    class="task__dot"
+                    :class="`task__dot--${todo.priority}`"
+                    :title="`优先级：${todo.priority}`"
+                  />
 
-                <WbTag v-if="dueLabel(todo)" size="sm" :tone="dueTone(dueOf(todo))">
-                  {{ dueLabel(todo) }}
-                </WbTag>
+                  <WbTag
+                    v-for="tagId in todo.tagIds"
+                    :key="tagId"
+                    size="sm"
+                    :tone="(tagOf(tagId)?.color as Tone) ?? 'default'"
+                  >
+                    {{ tagOf(tagId)?.name ?? '已删除的标签' }}
+                  </WbTag>
+
+                  <WbTag v-if="dueLabel(todo)" size="sm" :tone="dueTone(dueOf(todo))">
+                    {{ dueLabel(todo) }}
+                  </WbTag>
+                </div>
               </div>
-            </div>
 
-            <WbBadge :tone="statusBadge(todo).tone" dot class="task__badge">
-              {{ statusBadge(todo).label }}
-            </WbBadge>
+              <WbBadge :tone="statusBadge(todo).tone" dot class="task__badge">
+                {{ statusBadge(todo).label }}
+              </WbBadge>
 
-            <WbDropdown
-              :items="rowMenu(todo)"
-              :label="`「${todo.title}」的操作`"
-              @select="(key) => onRowAction(key, todo)"
-            />
-          </li>
+              <WbDropdown
+                :items="rowMenu(todo)"
+                :label="`「${todo.title}」的操作`"
+                @select="(key) => onRowAction(key, todo)"
+              />
+            </li>
+
+            <!-- 子任务面板 -->
+            <li v-if="store.expandedId === todo.id" class="subtasks">
+              <div v-if="store.loadingSubtasks === todo.id" class="subtasks__hint">加载中…</div>
+
+              <ul v-else-if="(store.subtasks[todo.id] ?? []).length > 0" class="subtasks__list">
+                <li v-for="sub in store.subtasks[todo.id] ?? []" :key="sub.id" class="subtask">
+                  <WbCheckbox
+                    :model-value="sub.status === 'done'"
+                    :aria-label="`标记子任务「${sub.title}」为${sub.status === 'done' ? '未完成' : '已完成'}`"
+                    @update:model-value="onToggleSubtask(todo.id, sub)"
+                  />
+
+                  <span class="subtask__title" :class="{ 'is-done': sub.status === 'done' }">
+                    {{ sub.title }}
+                  </span>
+
+                  <button
+                    class="subtask__remove"
+                    type="button"
+                    :aria-label="`删除子任务：${sub.title}`"
+                    @click="onRemoveSubtask(todo.id, sub)"
+                  >
+                    <WbIcon name="close" :size="12" />
+                  </button>
+                </li>
+              </ul>
+
+              <p v-else class="subtasks__hint">还没有子任务</p>
+
+              <div class="subtasks__add">
+                <WbInput
+                  v-model="subtaskDraft[todo.id]"
+                  size="sm"
+                  :placeholder="savingSubtask === todo.id ? '添加中…' : '添加子任务，回车确认'"
+                  :aria-label="`给「${todo.title}」添加子任务`"
+                  @keyup.enter="onAddSubtask(todo.id)"
+                />
+              </div>
+            </li>
+          </template>
 
           <!--
             末尾的落位指示线。
@@ -845,6 +983,146 @@ async function onTagClick(tagId: string): Promise<void> {
   height: 2px;
   border-radius: 2px;
   background: var(--wb-color-primary);
+}
+
+/* ==================== 子任务 ==================== */
+
+/* 标题与展开按钮同一行：展开入口贴近它所展开的内容 */
+.task__head {
+  display: flex;
+  align-items: flex-start;
+  gap: @space-2;
+}
+
+.task__head .task__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.task__expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  flex: none;
+  padding: 2px 8px;
+  border-radius: @radius-pill;
+
+  font-size: 11px;
+  color: var(--wb-color-text-2);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-text-3) 20%, transparent);
+  }
+
+  /* 展开时箭头翻转，明确「再点一下会收起」 */
+  .wb-icon {
+    transition: transform 0.18s ease;
+  }
+
+  &.is-open .wb-icon {
+    transform: rotate(180deg);
+  }
+}
+
+.task__expand-count {
+  color: inherit;
+}
+
+/* 子任务面板：整块缩进，视觉上从属于上面那一行 */
+.subtasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  margin-top: -2px;
+  padding: 10px 14px 12px 42px;
+  border-radius: var(--wb-radius-lg);
+
+  /* 比任务行更淡：它是附属内容，不该与任务行争视觉重量 */
+  background: color-mix(in srgb, var(--wb-color-surface-solid) 26%, transparent);
+  border: 1px solid var(--wb-glass-border-soft);
+}
+
+.subtasks__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+}
+
+.subtask {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+
+  padding: 4px 0;
+
+  &:hover .subtask__remove {
+    opacity: 1;
+  }
+}
+
+.subtask__title {
+  flex: 1;
+  min-width: 0;
+
+  font-size: 12.5px;
+  color: var(--wb-color-text-2);
+  line-height: 1.5;
+
+  .truncate();
+
+  &.is-done {
+    color: var(--wb-color-text-3);
+    text-decoration: line-through;
+  }
+}
+
+.subtask__remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: @radius-sm;
+
+  color: var(--wb-color-text-3);
+  cursor: pointer;
+
+  /* 默认隐藏、悬停才出现：一列叉号会让面板看起来很吵 */
+  opacity: 0;
+  transition: opacity 0.15s ease;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-warning);
+    background: color-mix(in srgb, var(--wb-color-warning) 12%, transparent);
+  }
+
+  /* 键盘走到它时必须可见，否则焦点落在了一个看不见的按钮上 */
+  &:focus-visible {
+    opacity: 1;
+  }
+}
+
+.subtasks__hint {
+  font-size: 11.5px;
+  color: var(--wb-color-text-3);
+}
+
+.subtasks__add {
+  margin-top: 2px;
 }
 
 .task-list {

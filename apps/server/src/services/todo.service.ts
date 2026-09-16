@@ -31,7 +31,11 @@ import { indexEntity, unindexEntity } from './search.service';
  * @param tagIds 关联标签 id
  * @returns 对外的待办对象
  */
-function toDto(row: todoRepo.TodoRow, tagIds: readonly string[]): Todo {
+function toDto(
+  row: todoRepo.TodoRow,
+  tagIds: readonly string[],
+  subtasks: { total: number; done: number },
+): Todo {
   return {
     id: row.id,
     title: row.title,
@@ -43,20 +47,29 @@ function toDto(row: todoRepo.TodoRow, tagIds: readonly string[]): Todo {
     parentId: row.parentId,
     sortOrder: row.sortOrder,
     tagIds: [...tagIds],
+    subtaskTotal: subtasks.total,
+    subtaskDone: subtasks.done,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
 /**
- * 批量转 DTO（一次性补齐标签，避免 N+1）。
+ * 批量转 DTO（一次性补齐标签与子任务进度，避免 N+1）。
+ *
+ * 两次批量查询而不是每条一次：列表一页几十条，逐条查就是几十次往返。
  *
  * @param rows 待办行列表
  * @returns DTO 列表
  */
 function toDtoList(rows: todoRepo.TodoRow[]): Todo[] {
-  const tagMap = todoRepo.findTagIdsByTodoIds(rows.map((row) => row.id));
-  return rows.map((row) => toDto(row, tagMap.get(row.id) ?? []));
+  const ids = rows.map((row) => row.id);
+  const tagMap = todoRepo.findTagIdsByTodoIds(ids);
+  const subtaskMap = todoRepo.countSubtasksByParentIds(ids);
+
+  return rows.map((row) =>
+    toDto(row, tagMap.get(row.id) ?? [], subtaskMap.get(row.id) ?? { total: 0, done: 0 }),
+  );
 }
 
 /**
@@ -125,7 +138,9 @@ function readTodo(id: string): Todo {
   if (!row) throw errors.notFound('待办');
 
   const tagIds = todoRepo.findTagIdsByTodoIds([id]).get(id) ?? [];
-  return toDto(row, tagIds);
+
+  // 单条走逐条统计即可（只有一条，谈不上 N+1）
+  return toDto(row, tagIds, todoRepo.countSubtasks(id));
 }
 
 /**

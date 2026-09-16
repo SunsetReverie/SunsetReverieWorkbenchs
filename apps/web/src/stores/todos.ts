@@ -5,6 +5,7 @@ import {
   type CreateTodoInput,
   type Paginated,
   type Todo,
+  type TodoDetail,
   type TodoStats,
   type ToggleTodoResult,
   type UpdateTodoInput,
@@ -31,6 +32,21 @@ const PAGE_SIZE = 50;
 export const useTodosStore = defineStore('todos', () => {
   /** 当前页待办 */
   const list = ref<Todo[]>([]);
+
+  /**
+   * 已加载的子任务（按父任务 id）。
+   *
+   * 做成**缓存**而不是「展开时现拉、收起就丢」：收起再展开是高频操作
+   * （只是想看一眼），每次都发一次请求没有必要。写操作（增删改）之后
+   * 会重新拉取那一个父任务，因此不存在读到过期数据的问题。
+   */
+  const subtasks = ref<Record<string, Todo[]>>({});
+
+  /** 当前展开的父任务 id（同时只展开一个） */
+  const expandedId = ref<string | null>(null);
+
+  /** 正在加载子任务的父任务 id（用于显示加载态） */
+  const loadingSubtasks = ref<string | null>(null);
   /** 符合条件的总数（可能大于 list.length，因为分页） */
   const total = ref(0);
   /** 统计（进度、计数、标签云） */
@@ -105,6 +121,117 @@ export const useTodosStore = defineStore('todos', () => {
     } finally {
       loading.value = false;
     }
+  }
+
+  /* ==================== 子任务 ==================== */
+
+  /**
+   * 展开 / 收起某个父任务的子任务。
+   *
+   * 同时只展开一个：列表里同时展开好几行会把页面拉得很长，
+   * 而用户在同一时刻只关心一条任务的细节。
+   *
+   * @param parentId 父任务 id
+   */
+  async function toggleExpand(parentId: string): Promise<void> {
+    if (expandedId.value === parentId) {
+      expandedId.value = null;
+      return;
+    }
+
+    expandedId.value = parentId;
+    await loadSubtasks(parentId);
+  }
+
+  /**
+   * 拉取某个父任务的子任务。
+   *
+   * @param parentId 父任务 id
+   */
+  async function loadSubtasks(parentId: string): Promise<void> {
+    loadingSubtasks.value = parentId;
+
+    try {
+      const detail = await api.get<TodoDetail>(`/todos/${parentId}`);
+      subtasks.value = { ...subtasks.value, [parentId]: detail.subtasks };
+      syncParentProgress(parentId);
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '加载子任务失败';
+    } finally {
+      loadingSubtasks.value = null;
+    }
+  }
+
+  /**
+   * 用本地的子任务数组刷新父任务行的进度。
+   *
+   * ⚠️ 不能重新拉整个列表：那会丢掉滚动位置、也让一次勾选变成一次全量请求。
+   * 而进度**就是**本地这个数组的两个计数，算出来与服务端必然一致。
+   *
+   * @param parentId 父任务 id
+   */
+  function syncParentProgress(parentId: string): void {
+    const children = subtasks.value[parentId];
+    if (!children) return;
+
+    const index = list.value.findIndex((todo) => todo.id === parentId);
+    const current = list.value[index];
+    if (index < 0 || !current) return;
+
+    list.value[index] = {
+      ...current,
+      subtaskTotal: children.length,
+      subtaskDone: children.filter((child) => child.status === 'done').length,
+    };
+  }
+
+  /**
+   * 添加子任务。
+   *
+   * @param parentId 父任务 id
+   * @param title 标题
+   * @throws Error 创建失败
+   */
+  async function addSubtask(parentId: string, title: string): Promise<void> {
+    await api.post<Todo>('/todos', { title, parentId });
+    await loadSubtasks(parentId);
+  }
+
+  /**
+   * 勾选 / 取消勾选一个子任务。
+   *
+   * @param parentId 父任务 id
+   * @param subtaskId 子任务 id
+   * @returns 服务端的提示（如「还有 N 个子任务未完成」）
+   */
+  async function toggleSubtask(parentId: string, subtaskId: string): Promise<string | null> {
+    const result = await api.post<ToggleTodoResult>(`/todos/${subtaskId}/toggle`);
+
+    const children = subtasks.value[parentId] ?? [];
+    subtasks.value = {
+      ...subtasks.value,
+      [parentId]: children.map((child) => (child.id === subtaskId ? result.todo : child)),
+    };
+    syncParentProgress(parentId);
+
+    return result.warning;
+  }
+
+  /**
+   * 删除一个子任务。
+   *
+   * @param parentId 父任务 id
+   * @param subtaskId 子任务 id
+   */
+  async function removeSubtask(parentId: string, subtaskId: string): Promise<void> {
+    await api.delete(`/todos/${subtaskId}`);
+
+    const children = subtasks.value[parentId] ?? [];
+    subtasks.value = {
+      ...subtasks.value,
+      [parentId]: children.filter((child) => child.id !== subtaskId),
+    };
+    syncParentProgress(parentId);
   }
 
   /**
@@ -274,6 +401,9 @@ export const useTodosStore = defineStore('todos', () => {
 
   /** 退出登录时复位，避免下一个会话看到上一个的数据 */
   function reset(): void {
+    subtasks.value = {};
+    expandedId.value = null;
+    loadingSubtasks.value = null;
     list.value = [];
     total.value = 0;
     stats.value = null;
@@ -286,6 +416,9 @@ export const useTodosStore = defineStore('todos', () => {
   return {
     list,
     total,
+    subtasks,
+    expandedId,
+    loadingSubtasks,
     stats,
     loading,
     error,
@@ -298,6 +431,11 @@ export const useTodosStore = defineStore('todos', () => {
     fetchList,
     fetchStats,
     reorder,
+    toggleExpand,
+    loadSubtasks,
+    addSubtask,
+    toggleSubtask,
+    removeSubtask,
     refresh,
     setFilter,
     setKeyword,

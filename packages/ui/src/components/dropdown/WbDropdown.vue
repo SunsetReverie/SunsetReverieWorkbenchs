@@ -51,9 +51,21 @@ function select(item: MenuItem): void {
 
 <template>
   <WbPopover ref="popoverRef" :placement="placement" trigger="click">
-    <template #trigger="{ toggle, active }">
-      <slot name="trigger" :toggle="toggle" :active="active">
-        <WbIconButton :icon="defaultIcon" :label="label" :active="active" @click="toggle" />
+    <template #trigger="{ active }">
+      <slot name="trigger" :active="active">
+        <!--
+          ⚠️ 这里**不能**再写 `@click="toggle"`。
+          
+          `WbPopover` 的触发包裹层已经绑了 `@click`（`onTriggerClick`），
+          按钮上的点击会冒泡过去 —— 再绑一次就是**切换两次**，
+          净效果为零，菜单永远打不开。
+          
+          这个 bug 存在了很久且很难被发现：DevUiView 的示例与待办的行操作菜单
+          全都用默认触发按钮，也就是**全都点不开**。只有「直接用鼠标点外层
+          div」才能打开 —— 而那正是用户点不到的地方。
+          见 WbDropdown.test.ts 里的回归用例。
+        -->
+        <WbIconButton :icon="defaultIcon" :label="label" :active="active" />
       </slot>
     </template>
 

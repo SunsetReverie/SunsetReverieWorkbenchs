@@ -84,6 +84,57 @@ export function countSubtasks(parentId: string): { total: number; done: number }
 }
 
 /**
+ * 批量统计多个父任务的子任务完成情况。
+ *
+ * ## 为什么要有批量版本
+ *
+ * 列表一页几十条，逐条调 `countSubtasks` 就是几十次查询（N+1）。
+ * 而列表**必须**带上这个数字：没有它，界面上无法知道哪一行有子任务，
+ * 于是「展开子任务」这个功能根本无从发现 —— 用户不会去点一个
+ * 看起来点不开的行。
+ *
+ * 一次 `GROUP BY` 解决，与标签的批量查询（`findTagIdsByTodoIds`）同一个思路。
+ *
+ * @param parentIds 父任务 id 列表
+ * @returns 父任务 id → 总数与已完成数；没有子任务的 id 不出现在结果里
+ */
+export function countSubtasksByParentIds(
+  parentIds: readonly string[],
+): Map<string, { total: number; done: number }> {
+  const result = new Map<string, { total: number; done: number }>();
+  if (parentIds.length === 0) return result;
+
+  const rows = getDb()
+    .select({
+      parentId: todos.parentId,
+      total: count(),
+      done: sql<number>`COALESCE(SUM(CASE WHEN ${todos.status} = 'done' THEN 1 ELSE 0 END), 0)`,
+    })
+    .from(todos)
+    .where(
+      and(
+        isNull(todos.deletedAt),
+        sql`${todos.parentId} IN (${sql.join(
+          parentIds.map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      ),
+    )
+    .groupBy(todos.parentId)
+    .all();
+
+  for (const row of rows) {
+    // `parent_id` 在建表时可空，而 GROUP BY 不会返回空值组（IN 已经把空排除了），
+    // 这里仍然收窄一次以满足类型
+    if (row.parentId === null) continue;
+
+    result.set(row.parentId, { total: Number(row.total), done: Number(row.done) });
+  }
+
+  return result;
+}
+
+/**
  * 插入待办。
  *
  * @param row 待办行

@@ -616,8 +616,13 @@ function pickAccent(key: AccentKey): void {
                 placement="bottom-start"
                 @select="onMenuSelect"
               >
-                <template #trigger="{ toggle, active }">
-                  <WbButton variant="glass" size="sm" @click="toggle">
+                <!--
+                  自定义触发器**不要**自己调 toggle：`WbPopover` 的触发包裹层
+                  已经处理了点击，再调一次会切换两次、菜单打不开。
+                  插槽只给 `active`（用于显示展开状态）。
+                -->
+                <template #trigger="{ active }">
+                  <WbButton variant="glass" size="sm">
                     自定义触发器
                     <WbIcon :name="active ? 'chevron-down' : 'chevron-right'" :size="15" />
                   </WbButton>

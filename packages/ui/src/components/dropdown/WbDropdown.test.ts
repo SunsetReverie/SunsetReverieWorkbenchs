@@ -1,0 +1,143 @@
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it } from 'vitest';
+import WbDropdown from './WbDropdown.vue';
+
+/**
+ * WbDropdown 的浮层通过 Teleport 渲染在 body 下，
+ * 因此断言要用 `document.body`，并且**用例结束后必须卸载组件** ——
+ * 否则上一个用例留在 body 里的浮层会让下一个用例直接命中残留节点，
+ * 表现为「单跑能过、连跑必挂」。
+ */
+enableAutoUnmount(afterEach);
+
+/** 菜单项 */
+const ITEMS = [
+  { key: 'edit', label: '编辑' },
+  { key: 'delete', label: '删除', danger: true },
+  { key: 'disabled', label: '禁用项', disabled: true },
+];
+
+/**
+ * 在触发按钮上派发一次**会冒泡**的点击。
+ *
+ * ⚠️ 不能用 `wrapper.find('button').trigger('click')`。
+ *
+ * 双重 toggle 的成因正是「按钮上的点击**冒泡到包裹层**，两个 handler
+ * 各切换一次」。而 `trigger()` 派发的事件在测试环境里到不了包裹层 ——
+ * 于是只切换一次、菜单正常打开，**bug 存在时测试照样通过**
+ * （我第一版就是这么写的，把 bug 加回去复跑仍然全绿）。
+ *
+ * 这里手工派发 `bubbles: true` 的事件，与真实浏览器一致。
+ *
+ * @param wrapper 组件实例
+ */
+function clickTrigger(wrapper: ReturnType<typeof mount>): void {
+  wrapper.find('button').element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+/**
+ * 查找已挂载到 body 的菜单面板。
+ *
+ * @returns 面板元素；未打开时为 null
+ */
+function findMenu(): Element | null {
+  return document.body.querySelector('.wb-dropdown__menu');
+}
+
+/**
+ * 在 body 里点击一个菜单项。
+ *
+ * 菜单项渲染在 Teleport 里，不在 wrapper 内，因此要走 DOM 而不是 wrapper.find。
+ *
+ * @param index 第几个菜单项
+ */
+function clickItem(index: number): void {
+  const items = document.body.querySelectorAll('.wb-dropdown__item');
+  const target = items[index];
+
+  target?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+describe('WbDropdown', () => {
+  it('★ 点击默认触发按钮能打开菜单', async () => {
+    /*
+     * 这条用例锁住的是一个**存在了很久**的 bug：
+     *
+     * 默认触发按钮上写着 `@click="toggle"`，而 `WbPopover` 的触发包裹层
+     * 也绑了 `@click`（`onTriggerClick`，同样 toggle）。按钮的点击会
+     * 冒泡到包裹层，于是一次点击切换了**两次** —— 净效果为零，
+     * 菜单永远打不开。
+     *
+     * 难发现的原因：从外层 div 派发点击是能打开的（只切换一次），
+     * 而用户的鼠标只会落在按钮上。DevUiView 的两个示例与待办的行操作菜单
+     * 全部用默认触发按钮，也就是全都点不开。
+     */
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    expect(findMenu()).toBeNull();
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+
+    expect(findMenu()).not.toBeNull();
+  });
+
+  it('再点一次关闭', async () => {
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+    expect(findMenu()).not.toBeNull();
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+    expect(findMenu()).toBeNull();
+  });
+
+  it('菜单项全部渲染出来', async () => {
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+
+    const labels = Array.from(document.body.querySelectorAll('.wb-dropdown__label')).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(['编辑', '删除', '禁用项']);
+  });
+
+  it('点击菜单项抛出 select 并关掉面板', async () => {
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+
+    clickItem(0);
+    await Promise.resolve();
+
+    expect(wrapper.emitted('select')?.[0]).toEqual(['edit']);
+    // 先关面板再抛事件：反过来会让「点击后弹确认框」出现面板悬在上面的残留
+    expect(findMenu()).toBeNull();
+  });
+
+  it('禁用项不抛事件', async () => {
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    clickTrigger(wrapper);
+    await Promise.resolve();
+
+    clickItem(2);
+    await Promise.resolve();
+
+    expect(wrapper.emitted('select')).toBeUndefined();
+  });
+
+  it('键盘也能打开（Enter）', async () => {
+    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    await wrapper.find('.wb-popover__trigger').trigger('keydown', { key: 'Enter' });
+    await Promise.resolve();
+
+    expect(findMenu()).not.toBeNull();
+  });
+});

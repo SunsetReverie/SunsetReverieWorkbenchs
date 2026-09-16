@@ -40,6 +40,18 @@ export const Todo = z.object({
   sortOrder: z.number().int(),
   /** 关联标签 id */
   tagIds: z.array(z.string()),
+  /**
+   * 子任务进度。
+   *
+   * 放在 `Todo` 里而不是只放列表专用的类型上，是为了让**每个**返回待办的
+   * 地方形状一致：创建、更新、切换、列表、详情都带这两个字段。
+   * 只放列表的话，切换完一个子任务之后父任务那一行的进度就得靠前端
+   * 自己猜（或者再拉一次列表），而这类「自己猜」的逻辑迟早会与真实值不一致。
+   *
+   * 子任务自身的这两个值恒为 0（只支持一层）。
+   */
+  subtaskTotal: z.number().int().nonnegative(),
+  subtaskDone: z.number().int().nonnegative(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
