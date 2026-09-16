@@ -38,6 +38,41 @@ import { api } from '../api/client';
 /** 渲染节流间隔：90ms 约等于每秒 11 次，肉眼看是「连续吐字」 */
 const FLUSH_INTERVAL_MS = 90;
 
+/**
+ * 界面上的工具调用卡片。
+ *
+ * `stale` 是一个必要的状态：确认请求返回 409 时，说明这条记录**已经被
+ * 处理过了**（另一个标签页点过、或重复点击）。此时它的真实状态在服务端，
+ * 而「待确认列表」里已经查不到它，本地无从得知是执行了还是被拒了 ——
+ * 如实显示「已由其它操作处理」比猜一个状态诚实。
+ */
+export interface ToolCard {
+  id: string;
+  name: string;
+  /** 已校验的参数（与服务端最终执行的是同一份） */
+  arguments: Record<string, unknown>;
+  /** 服务端生成的影响范围摘要 */
+  summary: string;
+  /** pending | running | executed | rejected | failed | undone | stale */
+  status: string;
+  /** 执行结果或失败原因 */
+  result: string;
+  /** 是否提供撤销入口 */
+  undoable: boolean;
+  /** 所属的 assistant 消息（内联渲染用） */
+  messageId: string | null;
+}
+
+/** 工具名 → 中文标签（只用于界面展示；未知工具回落到原名） */
+const TOOL_LABELS: Record<string, string> = {
+  create_todo: '创建待办',
+  update_todo: '修改待办',
+  complete_todo: '标记待办完成',
+  create_note: '创建笔记',
+  append_note: '追加笔记内容',
+  create_bookmark: '新建收藏',
+};
+
 export const useAiStore = defineStore('ai', () => {
   /* ==================== 会话 ==================== */
 
@@ -65,6 +100,9 @@ export const useAiStore = defineStore('ai', () => {
   const streamingReasoning = ref('');
   /** 本次流的错误（有值时界面显示错误态与重试入口） */
   const streamError = ref<SseError | null>(null);
+
+  /** 工具调用卡片（按 invocationId 索引） */
+  const toolCards = ref<Record<string, ToolCard>>({});
 
   /** 当前请求的中断控制器 */
   let controller: AbortController | null = null;
@@ -253,12 +291,50 @@ export const useAiStore = defineStore('ai', () => {
   /* ==================== 发送与流式接收 ==================== */
 
   /**
+   * 消费一个 SSE 响应体。
+   *
+   * 抽出来是因为**两个**端点会返回流：`/ai/chat`（发消息）与
+   * `/ai/tools/invocations/:id/confirm`（确认后继续生成）。
+   * 两份实现的话，节流、分帧、错误处理迟早只有一份被修。
+   *
+   * @param response 流式响应（调用方已确认 ok）
+   */
+  async function consumeStream(response: Response): Promise<void> {
+    if (!response.body) return;
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    let buffer = '';
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      // 复用与服务端编码配套的解码器：分片落在哪都不会丢事件
+      const { events, rest } = decodeSse(buffer);
+      buffer = rest;
+
+      for (const event of events) {
+        handleEvent(event.event, parseSseData<unknown>(event));
+      }
+    }
+  }
+
+  /**
    * 处理一个 SSE 事件。
    *
    * @param event 事件名
    * @param payload 已解析的负载
    */
   function handleEvent(event: string, payload: unknown): void {
+    /*
+     * 非 JSON 的帧（心跳、代理注入的提示行）解析出来是 null。
+     * 一律忽略：带着 null 往下走会在取字段时抛错，
+     * 症状是「某次流莫名其妙断在某一条事件上」。
+     */
+    if (payload === null) return;
+
     if (event === 'meta') {
       const meta = payload as { userMessageId: string; assistantMessageId: string };
       streamingId.value = meta.assistantMessageId;
@@ -279,6 +355,53 @@ export const useAiStore = defineStore('ai', () => {
 
     if (event === 'error') {
       streamError.value = payload as SseError;
+      return;
+    }
+
+    if (event === 'tool_call') {
+      const call = payload as {
+        invocationId: string;
+        name: string;
+        arguments: Record<string, unknown>;
+        summary: string;
+      };
+
+      toolCards.value = {
+        ...toolCards.value,
+        [call.invocationId]: {
+          id: call.invocationId,
+          name: call.name,
+          arguments: call.arguments,
+          summary: call.summary,
+          status: 'pending',
+          result: '',
+          undoable: false,
+          // 此刻正在生成的就是它所属的消息，直接挂上去
+          messageId: streamingId.value,
+        },
+      };
+      return;
+    }
+
+    if (event === 'tool_result') {
+      const result = payload as {
+        invocationId: string;
+        ok: boolean;
+        summary: string;
+        undoable: boolean;
+      };
+      const card = toolCards.value[result.invocationId];
+      if (!card) return;
+
+      toolCards.value = {
+        ...toolCards.value,
+        [result.invocationId]: {
+          ...card,
+          status: result.ok ? 'executed' : 'rejected',
+          result: result.summary,
+          undoable: result.undoable,
+        },
+      };
       return;
     }
 
@@ -343,23 +466,7 @@ export const useAiStore = defineStore('ai', () => {
         return;
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8', { fatal: false });
-      let buffer = '';
-
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        // 复用与服务端编码配套的解码器：分片落在哪都不会丢事件
-        const { events, rest } = decodeSse(buffer);
-        buffer = rest;
-
-        for (const event of events) {
-          handleEvent(event.event, parseSseData<unknown>(event));
-        }
-      }
+      await consumeStream(response);
 
       flushNow();
 
@@ -423,6 +530,170 @@ export const useAiStore = defineStore('ai', () => {
     void loadSessions();
   }
 
+  /* ==================== 工具调用 ==================== */
+
+  /**
+   * 从服务端同步「待确认」的写操作。
+   *
+   * 只用来补上**刷新页面后**的卡片：流式过程中收到的 `tool_call` 事件
+   * 已经把卡片建好了，这里不重复拉取。
+   *
+   * @param sessionId 限定会话；不传表示全部
+   */
+  async function loadPendingInvocations(sessionId?: string): Promise<void> {
+    try {
+      const list = await api.get<
+        Array<{
+          id: string;
+          toolName: string;
+          arguments: Record<string, unknown>;
+          messageId: string;
+        }>
+      >('/ai/tools/invocations', sessionId ? { sessionId } : {});
+
+      const next = { ...toolCards.value };
+      for (const item of list) {
+        if (next[item.id]) continue;
+        next[item.id] = {
+          id: item.id,
+          name: item.toolName,
+          arguments: item.arguments,
+          // 刷新后的卡片拿不到服务端摘要（它跟着事件走）——
+          // 用工具名兜底，不要去猜参数的含义
+          summary: TOOL_LABELS[item.toolName] ?? item.toolName,
+          status: 'pending',
+          result: '',
+          undoable: false,
+          messageId: item.messageId,
+        };
+      }
+      toolCards.value = next;
+    } catch {
+      // 拉取失败不影响对话：卡片缺失比整页报错好
+    }
+  }
+
+  /**
+   * 取某条消息下的工具卡片（内联渲染用）。
+   *
+   * @param messageId 消息 id
+   * @returns 卡片列表
+   */
+  function cardsOf(messageId: string): ToolCard[] {
+    return Object.values(toolCards.value).filter((card) => card.messageId === messageId);
+  }
+
+  /**
+   * 确认或拒绝一次写操作。
+   *
+   * @param id 记录 id
+   * @param approve 是否批准
+   */
+  async function confirmTool(id: string, approve: boolean): Promise<void> {
+    const card = toolCards.value[id];
+    // 生成中不处理：确认会带起一轮新的生成，同时只允许一轮
+    if (!card || card.status !== 'pending' || streaming.value) return;
+
+    toolCards.value = { ...toolCards.value, [id]: { ...card, status: 'running' } };
+    streamError.value = null;
+    resetBuffers();
+    streaming.value = true;
+    controller = new AbortController();
+
+    try {
+      const response = await fetch(API_PREFIX + '/ai/tools/invocations/' + id + '/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ approve }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        await applyHttpFailure(response, id);
+        return;
+      }
+
+      await consumeStream(response);
+      flushNow();
+      await finalizeMessages();
+    } catch (error) {
+      flushNow();
+      const aborted = error instanceof Error && error.name === 'AbortError';
+      if (!aborted && streamError.value === null) {
+        streamError.value = { kind: 'upstream', message: '操作失败，请重试', retryable: true };
+      }
+      await finalizeMessages(aborted);
+    } finally {
+      streaming.value = false;
+      controller = null;
+    }
+  }
+
+  /**
+   * 处理确认接口的 HTTP 层失败。
+   *
+   * 最常见的是 409「已经处理过了」—— 用户在两个标签页里各点了一次，
+   * 或重复点击。这不是错误操作，只是状态已经变了，因此要**如实告知**
+   * 并重新同步，而不是把卡片留在「待确认」上让用户再点一次
+   * （那样他只会再拿到一次 409）。
+   *
+   * @param response 失败响应
+   * @param cardId 卡片 id
+   */
+  async function applyHttpFailure(response: Response, cardId: string): Promise<void> {
+    let message = '操作失败，请重试';
+    try {
+      const body = (await response.json()) as { message?: string };
+      if (body.message) message = body.message;
+    } catch {
+      // 非 JSON 响应（网关错误页等）：用兜底文案
+    }
+
+    const card = toolCards.value[cardId];
+
+    // 真实状态在服务端，本地无从推断 —— 409 一律标成「已处理」，
+    // 再去拉一次消息列表让结果落地
+    if (card) {
+      toolCards.value = {
+        ...toolCards.value,
+        [cardId]: {
+          ...card,
+          status: response.status === 409 ? 'stale' : 'failed',
+          result: message,
+        },
+      };
+    }
+
+    streamError.value = { kind: 'bad_request', message, retryable: false };
+    await finalizeMessages();
+  }
+
+  /**
+   * 撤销一次已执行的写操作。
+   *
+   * @param id 记录 id
+   */
+  async function undoTool(id: string): Promise<void> {
+    const card = toolCards.value[id];
+    if (!card || !card.undoable) return;
+
+    try {
+      await api.post('/ai/tools/invocations/' + id + '/undo', {});
+      toolCards.value = {
+        ...toolCards.value,
+        [id]: { ...card, status: 'undone', undoable: false, result: '已撤销' },
+      };
+      await finalizeMessages();
+    } catch (error) {
+      streamError.value = {
+        kind: 'bad_request',
+        message: error instanceof Error ? error.message : '撤销失败',
+        retryable: false,
+      };
+    }
+  }
+
   /**
    * 中断当前生成。
    */
@@ -467,6 +738,7 @@ export const useAiStore = defineStore('ai', () => {
     activeId.value = null;
     nextCursor.value = null;
     keyword.value = '';
+    toolCards.value = {};
     streaming.value = false;
     loadingSessions.value = false;
     loadingMessages.value = false;
@@ -497,6 +769,11 @@ export const useAiStore = defineStore('ai', () => {
     removeSession,
     renameSession,
     exportSession,
+    toolCards,
+    cardsOf,
+    loadPendingInvocations,
+    confirmTool,
+    undoTool,
     send,
     stop,
     regenerate,

@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue';
+import { WbButton, WbIcon } from '@workbench/ui';
+import type { ToolCard } from '../stores/ai';
+
+/**
+ * 写操作确认卡片。
+ *
+ * ## 它是「二次确认」这条防线的**界面那一半**
+ *
+ * 后端保证「没有确认就绝不执行」，而这里保证**用户确实看到了他确认的是什么**。
+ * 两者缺一不可：后端再严，只要界面把卡片做得让人不看内容就点确认，
+ * 防线在实际上就没起作用。因此这张卡片：
+ *
+ * - 显示**服务端给的**影响范围摘要（不是前端自己拼的）；
+ * - 参数完整可查（折叠而不是隐藏：需要时能核对，平时不占地方）；
+ * - 「确认」是可撤销的次要按钮样式，不诱导点击。
+ */
+
+const props = defineProps<{
+  card: ToolCard;
+}>();
+
+const emit = defineEmits<{
+  /** 用户批准 */
+  confirm: [id: string];
+  /** 用户拒绝 */
+  reject: [id: string];
+  /** 用户撤销 */
+  undo: [id: string];
+}>();
+
+/** 参数是否展开 */
+const argsOpen = ref(false);
+
+/** 撤销窗口：文档规定 10 秒（界面侧的可用性设计，见服务端注释） */
+const UNDO_WINDOW_MS = 10_000;
+
+/** 执行完成的时间点（用于计算撤销剩余时间） */
+const executedAt = ref<number | null>(null);
+
+/** 当前时间（驱动倒计时显示） */
+const now = ref(Date.now());
+
+let ticker: number | null = null;
+
+/**
+ * 停止倒计时。
+ */
+function stopTicker(): void {
+  if (ticker !== null) {
+    window.clearInterval(ticker);
+    ticker = null;
+  }
+}
+
+/*
+ * ⚠️ 计时器与时间戳的维护必须放在 watch 里，**不能放进 computed**。
+ *
+ * computed 要求是纯函数：Vue 只会在有人读它的时候才求值，
+ * 因此「在 computed 里启动定时器」的时机完全不可控 ——
+ * 卡片没被渲染就不会启动，而一旦渲染又可能在一次求值里
+ * 反复改动依赖它的状态（`no-side-effects-in-computed-properties`
+ * 拦下的正是这个）。这类问题表现为计时器时好时坏，极难复现。
+ */
+watch(
+  () => [props.card.status, props.card.undoable] as const,
+  ([status, undoable]) => {
+    if (status !== 'executed' || !undoable) {
+      stopTicker();
+      return;
+    }
+
+    executedAt.value = Date.now();
+    now.value = executedAt.value;
+
+    if (ticker !== null) return;
+
+    ticker = window.setInterval(() => {
+      now.value = Date.now();
+
+      // 窗口结束就自己停掉，不留一个每 500ms 空转的定时器
+      if (executedAt.value !== null && now.value - executedAt.value >= UNDO_WINDOW_MS) {
+        stopTicker();
+      }
+    }, 500);
+  },
+  { immediate: true },
+);
+
+onUnmounted(stopTicker);
+
+/** 是否还在可撤销窗口内（纯计算，无副作用） */
+const canUndo = computed(() => {
+  if (props.card.status !== 'executed' || !props.card.undoable) return false;
+  // 还没记录时间点（watch 尚未跑）时按可撤销处理：宁可多给一次机会，
+  // 也不要因为一次时序差让用户失去撤销入口
+  if (executedAt.value === null) return true;
+
+  return now.value - executedAt.value < UNDO_WINDOW_MS;
+});
+
+/** 剩余秒数 */
+const undoSecondsLeft = computed(() =>
+  executedAt.value === null
+    ? 0
+    : Math.max(0, Math.ceil((UNDO_WINDOW_MS - (now.value - executedAt.value)) / 1000)),
+);
+
+/** 是否为待决定状态 */
+const isPending = computed(() => props.card.status === 'pending');
+/** 是否正在执行 */
+const isRunning = computed(() => props.card.status === 'running');
+
+/** 状态徽章文案 */
+const statusLabel = computed(() => {
+  switch (props.card.status) {
+    case 'pending':
+      return '等待确认';
+    case 'running':
+      return '执行中';
+    case 'executed':
+      return '已执行';
+    case 'rejected':
+      return '已取消';
+    case 'undone':
+      return '已撤销';
+    case 'stale':
+      return '已被处理';
+    default:
+      return '执行失败';
+  }
+});
+
+/**
+ * 工具名 → 中文标签。
+ *
+ * 与 store 里那份保持一致；这里再存一份是为了让组件独立可读
+ * （卡片是唯一展示工具名的地方）。
+ */
+const TOOL_LABELS: Record<string, string> = {
+  create_todo: '创建待办',
+  update_todo: '修改待办',
+  complete_todo: '标记待办完成',
+  create_note: '创建笔记',
+  append_note: '追加笔记内容',
+  create_bookmark: '新建收藏',
+};
+
+/** 展示用的工具名 */
+const toolLabel = computed(() => TOOL_LABELS[props.card.name] ?? props.card.name);
+
+/** 参数 JSON（折叠区内容） */
+const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
+</script>
+
+<template>
+  <div class="tool-card" :class="`is-${card.status}`">
+    <header class="tool-card__head">
+      <WbIcon :name="card.status === 'pending' ? 'alert' : 'check'" :size="14" />
+      <span class="tool-card__name">{{ toolLabel }}</span>
+      <span class="tool-card__badge">{{ statusLabel }}</span>
+    </header>
+
+    <!-- 影响范围：服务端用**已校验的参数**生成，与实际执行的一致 -->
+    <p class="tool-card__summary">{{ card.summary }}</p>
+
+    <button class="tool-card__toggle" type="button" @click="argsOpen = !argsOpen">
+      <WbIcon :name="argsOpen ? 'minus' : 'plus'" :size="11" />
+      {{ argsOpen ? '收起参数' : '查看参数' }}
+    </button>
+
+    <pre v-if="argsOpen" class="tool-card__args">{{ argsJson }}</pre>
+
+    <!-- 结果 -->
+    <p v-if="card.result && !isPending" class="tool-card__result">{{ card.result }}</p>
+
+    <!-- 操作 -->
+    <div v-if="isPending || isRunning || canUndo" class="tool-card__actions">
+      <template v-if="isPending">
+        <WbButton size="sm" variant="ghost" @click="emit('reject', card.id)">取消</WbButton>
+        <WbButton size="sm" @click="emit('confirm', card.id)">确认执行</WbButton>
+      </template>
+
+      <span v-else-if="isRunning" class="tool-card__hint">正在执行…</span>
+
+      <WbButton v-else size="sm" variant="glass" @click="emit('undo', card.id)">
+        撤销（{{ undoSecondsLeft }}s）
+      </WbButton>
+    </div>
+
+    <p v-if="card.status === 'pending'" class="tool-card__hint">确认之前不会有任何改动。</p>
+  </div>
+</template>
+
+<style scoped lang="less">
+.tool-card {
+  margin-top: 8px;
+  padding: 11px 13px;
+  border-radius: @radius-lg;
+
+  border: 1px solid var(--wb-glass-border-soft);
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+
+  /* 待确认时用暖色边框提示「这里需要你决定」 */
+  &.is-pending {
+    border-color: color-mix(in srgb, var(--wb-color-warning) 45%, transparent);
+  }
+
+  &.is-executed {
+    border-color: color-mix(
+      in srgb,
+      var(--wb-color-success, var(--wb-color-primary)) 40%,
+      transparent
+    );
+  }
+}
+
+.tool-card__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wb-color-text-1);
+}
+
+.tool-card__badge {
+  margin-left: auto;
+  padding: 1.5px 7px;
+  border-radius: @radius-pill;
+
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--wb-color-text-3);
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+}
+
+.tool-card__summary {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--wb-color-text-2);
+  word-break: break-word;
+}
+
+.tool-card__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+
+  font-size: 11px;
+  color: var(--wb-color-text-3);
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-2);
+  }
+}
+
+.tool-card__args {
+  max-height: 180px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: @radius-md;
+  overflow: auto;
+
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--wb-color-text-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+
+  background: color-mix(in srgb, var(--wb-color-text-3) 9%, transparent);
+}
+
+.tool-card__result {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--wb-color-text-2);
+}
+
+.tool-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: @space-2;
+  margin-top: 9px;
+}
+
+.tool-card__hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--wb-color-text-3);
+}
+</style>

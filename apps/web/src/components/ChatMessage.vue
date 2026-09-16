@@ -4,6 +4,8 @@ import { formatRelativeTime } from '@workbench/core';
 import type { ChatMessage } from '@workbench/shared';
 import { WbIcon } from '@workbench/ui';
 import { renderMarkdown } from '../lib/markdown';
+import type { ToolCard } from '../stores/ai';
+import ToolConfirmCard from './ToolConfirmCard.vue';
 
 /**
  * 一条对话消息。
@@ -27,11 +29,25 @@ const props = defineProps<{
   message: ChatMessage;
   /** 是否正在生成（显示光标动画、隐藏时间戳） */
   streaming?: boolean;
+  /**
+   * 这条消息下的工具调用卡片。
+   *
+   * ⚠️ 父组件必须传**引用稳定**的数组（同一份数据不要每次渲染都新建数组），
+   * 否则这个子组件会跟着流式刷新反复重渲染 ——
+   * 那正是「拆组件缓存 Markdown 解析」想避免的事。
+   */
+  tools?: ToolCard[];
 }>();
 
 defineEmits<{
   /** 点击「重新生成」 */
   regenerate: [];
+  /** 批准写操作 */
+  confirmTool: [id: string];
+  /** 拒绝写操作 */
+  rejectTool: [id: string];
+  /** 撤销写操作 */
+  undoTool: [id: string];
 }>();
 
 /** 渲染后的 HTML（配置来自 lib/markdown.ts，html 解析已关闭） */
@@ -90,13 +106,29 @@ const usageText = computed(() => {
         <span v-if="streaming" class="caret" aria-hidden="true" />
       </div>
 
+      <!-- 写操作确认卡片：跟在正文之后，属于同一条消息 -->
+      <ToolConfirmCard
+        v-for="card in tools ?? []"
+        :key="card.id"
+        :card="card"
+        @confirm="$emit('confirmTool', $event)"
+        @reject="$emit('rejectTool', $event)"
+        @undo="$emit('undoTool', $event)"
+      />
+
       <div class="msg__meta">
         <span v-if="statusLabel" class="msg__status">{{ statusLabel }}</span>
         <span v-if="usageText" class="msg__usage">{{ usageText }}</span>
         <span v-if="!streaming" class="msg__time">{{ formatRelativeTime(message.createdAt) }}</span>
 
+        <!--
+          有工具卡片时不提供「重新生成」：重生成会丢掉这条消息上的
+          待确认操作，用户刚决定好的东西会凭空消失。
+        -->
         <button
-          v-if="!isUser && !streaming && message.status !== 'streaming'"
+          v-if="
+            !isUser && !streaming && message.status !== 'streaming' && !(tools && tools.length > 0)
+          "
           class="msg__retry"
           type="button"
           @click="$emit('regenerate')"

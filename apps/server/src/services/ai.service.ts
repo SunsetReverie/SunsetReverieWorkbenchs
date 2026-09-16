@@ -1,5 +1,6 @@
 import {
   buildSystemPrompt,
+  trimToolBlocks,
   truncateMessages,
   type ChatMessage as CoreMessage,
 } from '@workbench/core';
@@ -16,8 +17,16 @@ import {
 import { getEnv } from '../config/env';
 import { AppError, errors } from '../lib/errors';
 import { UpstreamError, chatCompletion } from '../lib/ai/provider';
+import { findTool, toolDefinitions } from '../lib/ai/tools';
 import { ulid } from '../lib/ulid';
 import * as aiRepo from '../repositories/ai.repo';
+import {
+  MAX_TOOL_CALLS_PER_ROUND,
+  MAX_TOOL_ROUNDS,
+  proposeToolCall,
+  recordToolResult,
+  resolveDanglingToolCalls,
+} from './ai-tool.service';
 import { getSettings } from './settings.service';
 
 /**
@@ -69,6 +78,14 @@ export interface ChatHooks {
   onMeta: (payload: { userMessageId: string; assistantMessageId: string; model: string }) => void;
   onReasoning: (text: string) => void;
   onDelta: (text: string) => void;
+  /** 模型提议了一个写操作，等用户确认 */
+  onToolCall: (payload: {
+    invocationId: string;
+    name: string;
+    arguments: Record<string, unknown>;
+    summary: string;
+    requiresConfirm: boolean;
+  }) => void;
   onDone: (payload: {
     messageId: string;
     finishReason: 'stop' | 'length' | 'tool_pending' | 'aborted';
@@ -290,30 +307,472 @@ export function exportSession(sessionId: string): { markdown: string; messageCou
   return { markdown: lines.join('\n'), messageCount: rows.length };
 }
 
-/* ==================== 流式对话 ==================== */
+/* ==================== 上游消息组装 ==================== */
 
 /**
- * 展开历史为上游需要的格式。
+ * 上游协议里的工具调用。
  *
- * @param rows 历史消息行
- * @returns 上游消息列表
+ * ⚠️ 与共享契约里的 `ToolCall` **不是**同一个东西，不能混用：
+ *
+ * | | 共享契约 `ToolCall` | 这里的线上格式 |
+ * | --- | --- | --- |
+ * | 结构 | 平铺 `{id, name, arguments}` | 嵌套 `{id, type, function:{name, arguments}}` |
+ * | `arguments` | **已解析的对象** | **JSON 字符串** |
+ *
+ * 契约那份是给界面与数据库用的（方便直接渲染字段）；线上这份是协议要求的
+ * （`arguments` 必须是字符串，否则上游按「不是合法函数调用」处理）。
  */
-function toUpstreamMessages(
-  rows: readonly aiRepo.MessageRow[],
-): Array<{ role: string; content: string }> {
-  return (
-    rows
-      // system 由我们统一构造，不采用库里可能存在的旧 system（避免提示词被历史污染）
-      .filter((row) => row.role === 'user' || row.role === 'assistant')
-      .map((row) => ({ role: row.role, content: row.content }))
-  );
+interface WireToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** 发给上游的消息 */
+interface WireMessage {
+  role: string;
+  content: string;
+  tool_calls?: WireToolCall[];
+  tool_call_id?: string;
 }
 
 /**
- * 执行一次流式对话。
+ * 解析库里存的 tool_calls。
+ *
+ * 库里存的是 `{ id, name, arguments }[]`，其中 `arguments` 是**模型给的原始
+ * JSON 字符串**（原样保存，不做解析）。原样保存的理由：重建线上请求时
+ * 要原封不动地发回去，任何「解析再序列化」都可能改变内容
+ * （比如数字精度、键顺序），而模型看到自己的调用被改写会更容易跑偏。
+ *
+ * @param raw 库里的 JSON 字符串
+ * @returns 调用列表；解析失败返回空数组
+ */
+function parseToolCalls(
+  raw: string | null,
+): Array<{ id: string; name: string; arguments: string }> {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as Array<{ id?: unknown; name?: unknown; arguments?: unknown }>;
+    if (!Array.isArray(parsed)) return [];
+
+    // 逐项校验形状：一条坏记录不该让**整个会话**再也发不出去
+    return parsed.flatMap((item) =>
+      typeof item?.id === 'string' && typeof item.name === 'string'
+        ? [{ id: item.id, name: item.name, arguments: String(item.arguments ?? '{}') }]
+        : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 展开历史为「上下文消息」（用 core 的类型，逻辑处理用）。
+ *
+ * ## 为什么要把 assistant 的正文「推迟」
+ *
+ * 上游协议要求：带 `tool_calls` 的 assistant 消息，其后必须紧跟这些调用的结果。
+ * 而我们的库里，一条 assistant 行的正文**同时包含**工具调用前的铺垫与
+ * 拿到结果后的结论（整轮生成落在同一行）。
+ *
+ * 若原样发出去，模型看到的顺序是「我先说了结论，然后才拿到工具结果」——
+ * 与真实发生的顺序相反。所以这里发一条**空的** assistant（只带 tool_calls），
+ * 把正文推迟到工具结果之后，还原真实顺序。
+ *
+ * @param rows 历史消息行
+ * @returns 上下文消息（camelCase）
+ */
+function toContextMessages(rows: readonly aiRepo.MessageRow[]): CoreMessage[] {
+  const result: CoreMessage[] = [];
+  /** 待推迟的 assistant 正文 */
+  let deferred: string | null = null;
+
+  const flush = (): void => {
+    if (deferred !== null) {
+      result.push({ role: 'assistant', content: deferred });
+      deferred = null;
+    }
+  };
+
+  for (const row of rows) {
+    // system 由我们统一构造，不采用库里可能存在的旧 system（避免被历史污染）
+    if (row.role === 'system') continue;
+
+    if (row.role === 'tool') {
+      // 没有 call id 的 tool 消息是脏数据：发出去上游必然报错，
+      // 而它本身也不带任何有效信息
+      if (!row.toolCallId) continue;
+      result.push({ role: 'tool', content: row.content, toolCallId: row.toolCallId });
+      continue;
+    }
+
+    // 走到这里说明工具块结束了，可以放行被推迟的正文
+    flush();
+
+    if (row.role === 'assistant') {
+      const calls = parseToolCalls(row.toolCalls);
+      if (calls.length > 0) {
+        result.push({ role: 'assistant', content: '', toolCalls: calls });
+        deferred = row.content || null;
+        continue;
+      }
+      result.push({ role: 'assistant', content: row.content });
+      continue;
+    }
+
+    if (row.role === 'user') result.push({ role: 'user', content: row.content });
+  }
+
+  flush();
+  return result;
+}
+
+/**
+ * 上下文消息 → 线上格式。
+ *
+ * 只在这一步做两种转换：工具调用改嵌套结构、`arguments` 用字符串。
+ * 把它们集中在一处，是因为这两处差异一旦漏掉，症状是
+ * 「模型行为莫名其妙」（它收到的调用与自己发出的不一样），而不是一个报错。
+ *
+ * @param messages 上下文消息
+ * @returns 可直接发给上游的消息
+ */
+function toWireMessages(messages: readonly CoreMessage[]): WireMessage[] {
+  return messages.map((message) => {
+    if (message.role === 'assistant' && message.toolCalls && message.toolCalls.length > 0) {
+      return {
+        role: 'assistant',
+        content: message.content,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function' as const,
+          function: { name: call.name, arguments: call.arguments },
+        })),
+      };
+    }
+
+    if (message.role === 'tool') {
+      return {
+        role: 'tool',
+        content: message.content,
+        tool_call_id: message.toolCallId ?? '',
+      };
+    }
+
+    return { role: message.role, content: message.content };
+  });
+}
+
+/* ==================== 生成 ==================== */
+
+/**
+ * 跑完一次生成的**全部**模型轮次。
+ *
+ * 之所以是个循环：读工具由服务端直接执行，结果要回灌给模型让它继续回答 ——
+ * 「帮我找一下关于 X 的笔记」这类请求需要两轮才能给出答案。
+ *
+ * 写工具则相反：本轮立刻结束，等用户在界面上确认（见 ai-tool.service.ts）。
+ *
+ * @param params 入参
+ */
+async function runGeneration(params: {
+  sessionId: string;
+  assistantId: string;
+  history: readonly aiRepo.MessageRow[];
+  controller: AbortController;
+  hooks: ChatHooks;
+}): Promise<void> {
+  const { sessionId, assistantId, controller, hooks } = params;
+  const signal = controller.signal;
+  const settings = getSettings();
+
+  const systemPrompt = buildSystemPrompt({ webSearch: settings['ai.webSearch'] });
+  const truncated = truncateMessages(toContextMessages(params.history), {
+    budget: MODEL_CONTEXT_TOKENS - REPLY_RESERVE_TOKENS,
+    systemBudget: Math.ceil(systemPrompt.length / 1.5),
+  });
+
+  /*
+   * ⚠️ 截断之后必须再修一次工具块边界。
+   *
+   * `truncateMessages` 从尾部累积，可能恰好停在工具块中间，留下
+   * 「调用结果不全的 assistant」或「孤儿 tool 消息」。
+   * 上游遇到这两种形状会直接 400，而报出的文案是
+   * 「tool_calls must be followed by tool messages」——
+   * 与真正的原因（上下文超长）毫不相干。
+   */
+  const context: CoreMessage[] = [
+    { role: 'system', content: systemPrompt },
+    ...trimToolBlocks(truncated.messages),
+  ];
+
+  activeGenerations.set(assistantId, controller);
+
+  let content = '';
+  let reasoning = '';
+  let usage: { prompt: number; completion: number } | null = null;
+  let finishReason: 'stop' | 'length' | 'tool_pending' | 'aborted' = 'stop';
+  let lastPersistAt = Date.now();
+  /** 上游是否已正常收尾（决定出错时该记 error 还是 aborted） */
+  let upstreamFinished = false;
+  /** 累积的全部工具调用（写进 assistant 行，供后续重建上下文） */
+  const allCalls: Array<{ id: string; name: string; arguments: string }> = [];
+
+  /**
+   * 节流落库：崩溃时最多丢 1 秒内容。
+   *
+   * @param force 是否强制写入（结束时用）
+   */
+  const persist = (force = false): void => {
+    const nowMs = Date.now();
+    if (!force && nowMs - lastPersistAt < PERSIST_INTERVAL_MS) return;
+
+    lastPersistAt = nowMs;
+    aiRepo.updateMessage(assistantId, {
+      content,
+      reasoning: reasoning || null,
+      ...(allCalls.length > 0 ? { toolCalls: JSON.stringify(allCalls) } : {}),
+      ...(usage ? { promptTokens: usage.prompt, completionTokens: usage.completion } : {}),
+    });
+  };
+
+  try {
+    /** 供下一轮使用的额外上下文（上一轮的 assistant 与其工具结果） */
+    let roundExtra: CoreMessage[] = [];
+    let round = 0;
+    let roundsExhausted = false;
+
+    for (;;) {
+      round += 1;
+
+      /** 本轮生成的正文（要随本轮 assistant 一起进下一轮上下文） */
+      let roundText = '';
+      /** 本轮的工具调用 */
+      const roundCalls: Array<{ id: string; name: string; arguments: string }> = [];
+      /** 本轮的工具结果 */
+      const roundResults: CoreMessage[] = [];
+      /** 本轮是否提议了写操作（需等用户确认 → 本轮立即结束） */
+      let writeProposed = false;
+
+      for await (const event of chatCompletion({
+        messages: toWireMessages([...context, ...roundExtra]),
+        temperature: settings['ai.temperature'],
+        stream: settings['ai.stream'],
+        // 工具定义每次都带上：模型需要知道它这一轮还能用什么
+        tools: toolDefinitions(),
+        signal,
+      })) {
+        switch (event.type) {
+          case 'text':
+            content += event.text;
+            roundText += event.text;
+            hooks.onDelta(event.text);
+            persist();
+            break;
+
+          case 'reasoning':
+            reasoning += event.text;
+            hooks.onReasoning(event.text);
+            break;
+
+          case 'usage':
+            usage = { prompt: event.prompt, completion: event.completion };
+            break;
+
+          case 'tool_call': {
+            /** 无论走哪条分支都要记下来 —— 历史里的调用与结果必须能对上 */
+            const record = (id: string): void => {
+              const call = { id, name: event.name, arguments: event.arguments };
+              allCalls.push(call);
+              roundCalls.push(call);
+            };
+
+            // 单轮调用数上限：模型偶尔会一口气返回几十个调用，
+            // 全执行既慢又可能触到「一次改太多」
+            if (roundCalls.length >= MAX_TOOL_CALLS_PER_ROUND) {
+              record(event.id);
+              const text = `一次最多处理 ${MAX_TOOL_CALLS_PER_ROUND} 个工具调用，这个被忽略了。请分几次处理。`;
+              // 落库与进上下文必须同时做：只进上下文的话，
+              // 下一轮重建历史时这条调用没有结果 —— 上游直接 400
+              recordToolResult(sessionId, event.id, text);
+              roundResults.push({ role: 'tool', toolCallId: event.id, content: text });
+              break;
+            }
+
+            const tool = findTool(event.name);
+            if (!tool) {
+              // 模型编了一个不存在的工具名。也必须回一条 tool 消息 ——
+              // 少一条就让整个历史形状非法
+              record(event.id);
+              const text = `不存在名为 ${event.name} 的工具。请只使用系统提示里列出的工具。`;
+              recordToolResult(sessionId, event.id, text);
+              roundResults.push({ role: 'tool', toolCallId: event.id, content: text });
+              break;
+            }
+
+            const proposal = proposeToolCall(
+              tool,
+              { id: event.id, name: event.name, arguments: event.arguments },
+              assistantId,
+              sessionId,
+            );
+
+            /*
+             * ⚠️ 用 proposal 回传的 id，而不是模型给的 id。
+             *
+             * 写操作的确认是**异步**的（用户可能很晚才点），届时我们只有
+             * invocationId。若这里沿用模型的 id，确认流程就拼不出与历史
+             * 匹配的 tool_call_id，症状是「确认之后整段对话再也发不出消息」。
+             */
+            allCalls.push({
+              id: proposal.toolCallId,
+              name: event.name,
+              arguments: event.arguments,
+            });
+            roundCalls.push({
+              id: proposal.toolCallId,
+              name: event.name,
+              arguments: event.arguments,
+            });
+
+            if (proposal.requiresConfirm && proposal.event) {
+              writeProposed = true;
+              hooks.onToolCall(proposal.event);
+            } else {
+              roundResults.push({
+                role: 'tool',
+                toolCallId: proposal.toolCallId,
+                content: proposal.content ?? '',
+              });
+            }
+            break;
+          }
+
+          case 'finish':
+            upstreamFinished = true;
+            finishReason =
+              event.reason === 'length'
+                ? 'length'
+                : event.reason === 'tool_pending'
+                  ? 'tool_pending'
+                  : 'stop';
+            break;
+        }
+      }
+
+      /* ---------- 本轮的走向 ---------- */
+
+      // 写操作等用户确认：本轮到此为止（读工具的结果已经落库，
+      // 用户确认后它们会一起进下一轮的上下文）
+      if (writeProposed) {
+        finishReason = 'tool_pending';
+        break;
+      }
+
+      // 没有工具结果 → 模型这一轮就是最终回答
+      if (roundResults.length === 0) break;
+
+      // 有工具结果 → 带着结果再跑一轮，让模型基于结果回答
+      roundExtra = [
+        ...roundExtra,
+        { role: 'assistant', content: roundText, toolCalls: roundCalls },
+        ...roundResults,
+      ];
+
+      if (round >= MAX_TOOL_ROUNDS) {
+        roundsExhausted = true;
+        finishReason = 'length';
+        break;
+      }
+    }
+
+    if (roundsExhausted) {
+      // 如实告诉用户为什么停下来了。静默结束会让人以为模型「答完了」
+      const note = `\n\n（本轮工具调用已达 ${MAX_TOOL_ROUNDS} 轮上限，先停在这里。需要继续的话再回复一次。）`;
+      content += note;
+      hooks.onDelta(note);
+    }
+
+    /*
+     * 竞态：用户可能在**最后一个分片之后、循环退出之前**点了停止。
+     * 此时 for-await 会正常结束，但用户的意图是中断 —— 以 signal 为准，
+     * 否则界面会显示「生成完成」，而用户明明刚点了停止。
+     */
+    if (signal.aborted) {
+      persist(true);
+      aiRepo.updateMessage(assistantId, { status: 'aborted' });
+      aiRepo.updateSession(sessionId, { updatedAt: Date.now() });
+      hooks.onDone({ messageId: assistantId, finishReason: 'aborted', usage });
+      return;
+    }
+
+    persist(true);
+    aiRepo.updateMessage(assistantId, { status: 'ok' });
+
+    aiRepo.updateSession(sessionId, { updatedAt: Date.now() });
+    hooks.onDone({ messageId: assistantId, finishReason, usage });
+  } catch (error) {
+    // ---- 失败路径：状态必须落到一个「有结论」的值上 ----
+    //
+    // 中断（用户点了停止 / 客户端断开）与出错要区分开：
+    // 前者是预期行为，后者才需要提示。混成一类会让「我点了停止」
+    // 表现为「出错了」，用户会以为功能坏了。
+    const aborted = signal.aborted || (error instanceof Error && error.name === 'AbortError');
+
+    persist(true);
+
+    if (aborted) {
+      aiRepo.updateMessage(assistantId, { status: 'aborted' });
+      hooks.onDone({ messageId: assistantId, finishReason: 'aborted', usage });
+      return;
+    }
+
+    const normalized =
+      error instanceof UpstreamError
+        ? { kind: error.kind, message: error.message, retryable: error.retryable }
+        : {
+            kind: 'upstream' as const,
+            // 兜底文案：**绝不外泄原始错误**（可能含请求详情）
+            message: 'AI 服务暂时不可用',
+            retryable: true,
+          };
+
+    aiRepo.updateMessage(assistantId, { status: 'error' });
+    aiRepo.updateSession(sessionId, { updatedAt: Date.now() });
+
+    // 服务端日志留全量（脱敏后），用户侧只给分类与文案
+    console.error('[ai] 生成失败', { kind: normalized.kind, upstreamFinished, err: error });
+
+    hooks.onError(normalized);
+  } finally {
+    // 无论成功、中断还是出错都要摘掉，否则这个 Map 会一直长
+    activeGenerations.delete(assistantId);
+  }
+}
+
+/**
+ * 首轮对话后用提问生成标题（只做一次，之后由用户自己命名）。
+ *
+ * @param session 会话行
+ * @param sessionId 会话 id
+ */
+function maybeTitleSession(session: aiRepo.SessionRow, sessionId: string): void {
+  if (session.title !== '新对话') return;
+
+  const firstUser = aiRepo.listMessages(sessionId).find((row) => row.role === 'user');
+  if (firstUser) {
+    aiRepo.updateSession(sessionId, {
+      title: firstUser.content.slice(0, 30),
+      updatedAt: Date.now(),
+    });
+  }
+}
+
+/**
+ * 执行一次流式对话（用户发了一条新消息）。
  *
  * @param input 入参
- * @param signal 外部中断信号（客户端断开时触发）
+ * @param controller 中断控制器
  * @param hooks 事件钩子
  * @throws AppError(NOT_FOUND) 会话不存在
  */
@@ -322,11 +781,20 @@ export async function streamChat(
   controller: AbortController,
   hooks: ChatHooks,
 ): Promise<void> {
-  const signal = controller.signal;
   const session = aiRepo.findSessionById(input.sessionId);
   if (!session) throw errors.notFound('会话');
 
   const now = Date.now();
+
+  /*
+   * 先把「提了但从未被处理」的工具调用作废掉。
+   *
+   * 用户完全可能忽略一个确认框、直接发下一条消息。那样历史里就留下
+   * `assistant(tool_calls)` 紧跟 `user` 的形状 —— 上游直接 400，
+   * 而用户看到的是「AI 服务暂时不可用」，真实原因是他两天前没点那个确认。
+   * 详见 ai-tool.service.ts 里 resolveDanglingToolCalls 的说明。
+   */
+  resolveDanglingToolCalls(input.sessionId);
 
   // 「重新生成」：丢掉上一条 assistant，复用已有的最后一条 user
   let history = aiRepo.listMessages(input.sessionId);
@@ -377,159 +845,77 @@ export async function streamChat(
     createdAt: now + 1,
   });
 
-  const settings = getSettings();
-  const env = getEnv();
-
-  // 组装上下文：system 单独构造，历史按预算截断
-  const systemPrompt = buildSystemPrompt({ webSearch: settings['ai.webSearch'] });
-  const truncated = truncateMessages(toUpstreamMessages(history) as CoreMessage[], {
-    budget: MODEL_CONTEXT_TOKENS - REPLY_RESERVE_TOKENS,
-    systemBudget: Math.ceil(systemPrompt.length / 1.5),
+  hooks.onMeta({
+    userMessageId,
+    assistantMessageId: assistantId,
+    model: getEnv().AI_MODEL,
   });
 
-  const messages = [{ role: 'system', content: systemPrompt }, ...truncated.messages];
+  await runGeneration({
+    sessionId: input.sessionId,
+    assistantId,
+    history,
+    controller,
+    hooks,
+  });
 
-  // 注册到进行中列表：中断接口靠它找到这条生成
-  activeGenerations.set(assistantId, controller);
+  maybeTitleSession(session, input.sessionId);
+}
 
-  hooks.onMeta({ userMessageId, assistantMessageId: assistantId, model: env.AI_MODEL });
+/**
+ * 继续一次对话（**不新增用户消息**）。
+ *
+ * 用在「用户确认了一个写操作之后」：工具结果已经进库，
+ * 接下来该让模型基于这个结果继续回答。
+ *
+ * ⚠️ 为什么必须单独一条路径，而不是复用 `streamChat`：
+ * 继续时**不能再插入一条用户消息**。插了的话模型的视角就变成
+ * 「用户又说了一句」——它会去回应一句它自己编出来的话，
+ * 而且这会永久污染对话历史。
+ *
+ * @param sessionId 会话 id
+ * @param controller 中断控制器
+ * @param hooks 事件钩子
+ * @throws AppError(NOT_FOUND) 会话不存在
+ */
+export async function continueChat(
+  sessionId: string,
+  controller: AbortController,
+  hooks: ChatHooks,
+): Promise<void> {
+  const session = aiRepo.findSessionById(sessionId);
+  if (!session) throw errors.notFound('会话');
 
-  let content = '';
-  let reasoning = '';
-  let usage: { prompt: number; completion: number } | null = null;
-  let finishReason: 'stop' | 'length' | 'tool_pending' | 'aborted' = 'stop';
-  let lastPersistAt = Date.now();
-  /** 上游是否已正常收尾（决定出错时该记 error 还是 aborted） */
-  let upstreamFinished = false;
+  resolveDanglingToolCalls(sessionId);
 
-  /**
-   * 节流落库：崩溃时最多丢 1 秒内容。
-   *
-   * @param force 是否强制写入（结束时用）
-   */
-  const persist = (force = false): void => {
-    const nowMs = Date.now();
-    if (!force && nowMs - lastPersistAt < PERSIST_INTERVAL_MS) return;
+  const history = aiRepo.listMessages(sessionId);
+  const lastUser = [...history].reverse().find((row) => row.role === 'user');
+  if (!lastUser) throw new AppError(ERROR_CODES.VALIDATION_FAILED, '会话里还没有提问');
 
-    lastPersistAt = nowMs;
-    aiRepo.updateMessage(assistantId, {
-      content,
-      reasoning: reasoning || null,
-      ...(usage ? { promptTokens: usage.prompt, completionTokens: usage.completion } : {}),
-    });
-  };
+  const now = Date.now();
+  const assistantId = ulid(now + 1);
 
-  try {
-    for await (const event of chatCompletion({
-      messages,
-      temperature: settings['ai.temperature'],
-      stream: settings['ai.stream'],
-      signal,
-    })) {
-      switch (event.type) {
-        case 'text':
-          content += event.text;
-          hooks.onDelta(event.text);
-          persist();
-          break;
+  aiRepo.insertMessage({
+    id: assistantId,
+    sessionId,
+    role: 'assistant',
+    content: '',
+    reasoning: null,
+    status: 'streaming',
+    toolCalls: null,
+    toolCallId: null,
+    promptTokens: null,
+    completionTokens: null,
+    createdAt: now + 1,
+  });
 
-        case 'reasoning':
-          reasoning += event.text;
-          hooks.onReasoning(event.text);
-          break;
+  hooks.onMeta({
+    userMessageId: lastUser.id,
+    assistantMessageId: assistantId,
+    model: getEnv().AI_MODEL,
+  });
 
-        case 'usage':
-          usage = { prompt: event.prompt, completion: event.completion };
-          break;
-
-        case 'tool_call':
-          // 本轮尚未接入工具注册表（模型也不会被授予任何工具），
-          // 收到调用说明协议异常，记一条日志即可，**绝不执行**
-          console.warn('[ai] 收到未预期的工具调用，已忽略', { name: event.name });
-          break;
-
-        case 'finish':
-          upstreamFinished = true;
-          finishReason =
-            event.reason === 'length'
-              ? 'length'
-              : event.reason === 'tool_pending'
-                ? 'tool_pending'
-                : 'stop';
-          break;
-      }
-    }
-
-    /*
-     * 竞态：用户可能在**最后一个分片之后、循环退出之前**点了停止。
-     * 此时 for-await 会正常结束，但用户的意图是中断 —— 以 signal 为准，
-     * 否则界面会显示「生成完成」，而用户明明刚点了停止。
-     */
-    if (signal.aborted) {
-      persist(true);
-      aiRepo.updateMessage(assistantId, { status: 'aborted' });
-      aiRepo.updateSession(session.id, { updatedAt: Date.now() });
-      hooks.onDone({ messageId: assistantId, finishReason: 'aborted', usage });
-      return;
-    }
-
-    persist(true);
-    aiRepo.updateMessage(assistantId, {
-      status: 'ok',
-      ...(usage ? { promptTokens: usage.prompt, completionTokens: usage.completion } : {}),
-    });
-
-    // 首轮对话后用提问生成标题（只做一次，之后由用户自己命名）
-    if (session.title === '新对话') {
-      const firstUser = history.find((row) => row.role === 'user');
-      if (firstUser) {
-        aiRepo.updateSession(session.id, {
-          title: firstUser.content.slice(0, 30),
-          updatedAt: Date.now(),
-        });
-      }
-    } else {
-      aiRepo.updateSession(session.id, { updatedAt: Date.now() });
-    }
-
-    hooks.onDone({ messageId: assistantId, finishReason, usage });
-  } catch (error) {
-    // ---- 失败路径：状态必须落到一个「有结论」的值上 ----
-    //
-    // 中断（用户点了停止 / 客户端断开）与出错要区分开：
-    // 前者是预期行为，后者才需要提示。混成一类会让「我点了停止」
-    // 表现为「出错了」，用户会以为功能坏了。
-    const aborted = signal.aborted || (error instanceof Error && error.name === 'AbortError');
-
-    persist(true);
-
-    if (aborted) {
-      aiRepo.updateMessage(assistantId, { status: 'aborted' });
-      hooks.onDone({ messageId: assistantId, finishReason: 'aborted', usage });
-      return;
-    }
-
-    const normalized =
-      error instanceof UpstreamError
-        ? { kind: error.kind, message: error.message, retryable: error.retryable }
-        : {
-            kind: 'upstream' as const,
-            // 兜底文案：**绝不外泄原始错误**（可能含请求详情）
-            message: 'AI 服务暂时不可用',
-            retryable: true,
-          };
-
-    aiRepo.updateMessage(assistantId, { status: 'error' });
-    aiRepo.updateSession(session.id, { updatedAt: Date.now() });
-
-    // 服务端日志留全量（脱敏后），用户侧只给分类与文案
-    console.error('[ai] 生成失败', { kind: normalized.kind, upstreamFinished, err: error });
-
-    hooks.onError(normalized);
-  } finally {
-    // 无论成功、中断还是出错都要摘掉，否则这个 Map 会一直长
-    activeGenerations.delete(assistantId);
-  }
+  await runGeneration({ sessionId, assistantId, history, controller, hooks });
 }
 
 /** 导出的事件名常量（路由层据此写 SSE，避免手写字符串写错） */

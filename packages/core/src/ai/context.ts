@@ -136,3 +136,66 @@ export function inputBudget(
 ): number {
   return Math.max(0, modelLimit - reservedForReply - estimateMessagesTokens(messages));
 }
+
+/**
+ * 修剪历史里**残缺的工具调用块**。
+ *
+ * ## 为什么必须有这一步
+ *
+ * `truncateMessages` 是**从尾部累积**的，因此停下的位置可能落在
+ * 一个「工具块」内部，产生两种非法形状：
+ *
+ * ```
+ * ① assistant(tool_calls: call_A, call_B)   ← 保留了
+ *    tool(call_A 的结果)                     ← 被丢弃
+ *    tool(call_B 的结果)                     ← 保留了
+ *
+ * ② tool(call_A 的结果)                      ← assistant 已被丢弃
+ * ```
+ *
+ * 两种都会让上游直接拒绝（要求每个 `tool_calls` 都能找到对应结果），
+ * 报出的文案是「tool_calls must be followed by tool messages」——
+ * 与真正的原因（上下文超长被截断）毫不相干，极难排查。
+ *
+ * ## 为什么是按全表过滤，而不是只修开头
+ *
+ * 直觉上「从尾部截断」只会破坏开头，但那是调用方的实现细节。
+ * 这个函数是导出的，任何地方都可能拿任意列表来调它；
+ * 只在开头对齐会让中间的残缺块**静默留下**——
+ * 而它造成的症状与开头残缺完全一样（上游 400）。
+ * 因此这里按全表处理，不假设入参的形状。
+ *
+ * @param messages 消息列表
+ * @returns 已剔除残缺工具块的消息列表
+ */
+export function trimToolBlocks(messages: readonly ChatMessage[]): ChatMessage[] {
+  /** 已有结果的调用 id */
+  const answered = new Set(
+    messages
+      .filter((message) => message.role === 'tool' && message.toolCallId)
+      .map((message) => message.toolCallId as string),
+  );
+
+  // 第一遍：丢掉「调用了但结果不全」的 assistant
+  const withoutIncomplete = messages.filter((message) => {
+    if (message.role !== 'assistant' || !message.toolCalls || message.toolCalls.length === 0) {
+      return true;
+    }
+    return message.toolCalls.every((call) => answered.has(call.id));
+  });
+
+  /** 仍留在列表里的调用 id */
+  const keptCalls = new Set(
+    withoutIncomplete.flatMap((message) =>
+      message.role === 'assistant' && message.toolCalls
+        ? message.toolCalls.map((call) => call.id)
+        : [],
+    ),
+  );
+
+  // 第二遍：丢掉孤儿 tool 消息（它对应的 assistant 已经不在列表里）
+  return withoutIncomplete.filter(
+    (message) =>
+      message.role !== 'tool' || (message.toolCallId ? keptCalls.has(message.toolCallId) : false),
+  );
+}

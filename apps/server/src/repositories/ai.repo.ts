@@ -259,6 +259,61 @@ export function updateInvocation(id: string, patch: Partial<InvocationInsert>): 
 }
 
 /**
+ * **带状态条件**地更新工具调用记录（CAS）。
+ *
+ * ⚠️ 与 `updateInvocation` 的区别就在这里，绝不能互相替换：
+ * `updateInvocation` 的条件只有 `id`，因此「把一条已经 executed 的记录
+ * 再改成 confirmed」也会成功 —— 而 `confirmInvocation` 正是靠「改到了」
+ * 来判断「这条还是 pending、归我处理」。
+ *
+ * 拿它做状态迁移会出现：重复点击 → 两次都改到 → **工具被执行两次**。
+ * 对「创建待办」是多出一条数据，对「追加内容」是内容翻倍。
+ *
+ * @param id 记录 id
+ * @param expectedStatus 期望的当前状态
+ * @param patch 待更新字段
+ * @returns 是否确实从 `expectedStatus` 迁移过来了
+ */
+export function updateInvocationIfStatus(
+  id: string,
+  expectedStatus: string,
+  patch: Partial<InvocationInsert>,
+): boolean {
+  const result = getDb()
+    .update(toolInvocations)
+    .set(patch)
+    .where(and(eq(toolInvocations.id, id), eq(toolInvocations.status, expectedStatus)))
+    .run();
+
+  return Number(result.changes) > 0;
+}
+
+/**
+ * 取仍待用户确认的工具调用。
+ *
+ * 用 JOIN 直接在库侧筛，而不是「先取一批 messageId 再按 id 查」——
+ * 后者在会话多、消息多的时候会把大量无用 id 拼进 SQL，
+ * 而且分两次查询之间状态可能变化。
+ *
+ * @param sessionId 限定会话；不传表示全部
+ * @returns 记录列表（按创建时间正序）
+ */
+export function listPendingInvocations(sessionId?: string): InvocationRow[] {
+  return getDb()
+    .select({ invocation: toolInvocations })
+    .from(toolInvocations)
+    .innerJoin(chatMessages, eq(chatMessages.id, toolInvocations.messageId))
+    .where(
+      sessionId
+        ? and(eq(toolInvocations.status, 'pending'), eq(chatMessages.sessionId, sessionId))
+        : eq(toolInvocations.status, 'pending'),
+    )
+    .orderBy(toolInvocations.createdAt)
+    .all()
+    .map((row) => row.invocation);
+}
+
+/**
  * 取某条消息下的工具调用记录。
  *
  * @param messageIds 消息 id 列表

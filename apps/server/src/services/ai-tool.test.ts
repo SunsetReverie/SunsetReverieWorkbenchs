@@ -1,0 +1,577 @@
+import { decodeSse } from '@workbench/core';
+import type { ChatMessage, ChatSession, Paginated, Todo, ToolInvocation } from '@workbench/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestContext, dataOf, request, type TestContext } from '../test/harness';
+import type * as ProviderModule from '../lib/ai/provider';
+
+/**
+ * 工具调用链路的集成测试。
+ *
+ * ## 这一组用例是这个模块里最重要的
+ *
+ * 威胁模型把「写操作强制二次确认」列为三道防线里**唯一真正可靠**的一道
+ * （见 docs/AI模块威胁模型.md §2），因为它的有效性不依赖于「模型是否被骗」。
+ * 而它是**编排性质**的：只在「模型提议 → 落 pending → 用户决定 → 执行」
+ * 这条完整链路上才成立，任何一环都验证不了它。
+ *
+ * 因此下面第一条断言就是：**模型提议之后，数据必须还在原地没动**。
+ * 这一条若不成立，其它所有防护都失去意义。
+ */
+
+vi.mock('../lib/ai/provider', async (importOriginal) => {
+  const actual = await importOriginal<typeof ProviderModule>();
+  // 保留真实的 UpstreamError（service 用它做 instanceof），只替换网络调用
+  return { ...actual, chatCompletion: vi.fn() };
+});
+
+const { chatCompletion } = await import('../lib/ai/provider');
+const providerMock = vi.mocked(chatCompletion);
+
+/** 造一个工具调用事件 */
+function toolCall(name: string, args: unknown, id = 'call_1'): Record<string, unknown> {
+  return {
+    type: 'tool_call',
+    id,
+    name,
+    arguments: typeof args === 'string' ? args : JSON.stringify(args),
+  };
+}
+
+/**
+ * 按轮次脚本化上游。
+ *
+ * @param rounds 每次调用的完整事件序列；用完后重复最后一轮
+ */
+function scriptRounds(rounds: Array<Array<Record<string, unknown>>>): void {
+  let index = 0;
+  providerMock.mockImplementation(async function* () {
+    const events = rounds[Math.min(index, rounds.length - 1)] ?? [];
+    index += 1;
+    for (const event of events) yield event as never;
+  });
+}
+
+/** 只脚本化一轮 */
+function script(events: Array<Record<string, unknown>>): void {
+  scriptRounds([events]);
+}
+
+let ctx: TestContext;
+
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+
+afterAll(async () => {
+  await ctx.cleanup();
+});
+
+beforeEach(() => {
+  providerMock.mockReset();
+});
+
+/* ==================== 辅助 ==================== */
+
+/**
+ * 建一个会话。
+ *
+ * @returns 会话
+ */
+async function newSession(): Promise<ChatSession> {
+  return dataOf<ChatSession>(
+    await request(ctx, { method: 'POST', url: '/ai/sessions', payload: {} }),
+  );
+}
+
+/**
+ * 发消息并取回 SSE 事件。
+ *
+ * @param sessionId 会话 id
+ * @param content 内容
+ * @returns 事件列表与状态码
+ */
+async function chat(
+  sessionId: string,
+  content = '帮我记一下',
+): Promise<{
+  events: Array<{ event: string; data: string }>;
+  status: number;
+  raw: string;
+}> {
+  const response = await request(ctx, {
+    method: 'POST',
+    url: '/ai/chat',
+    payload: { sessionId, content },
+  });
+
+  return {
+    events: decodeSse(response.body).events,
+    status: response.statusCode,
+    raw: response.body,
+  };
+}
+
+/**
+ * 确认 / 拒绝一次写操作。
+ *
+ * @param id 记录 id
+ * @param approve 是否批准
+ * @returns 事件列表与状态码
+ */
+async function confirm(
+  id: string,
+  approve: boolean,
+): Promise<{
+  events: Array<{ event: string; data: string }>;
+  status: number;
+  code: number;
+}> {
+  const response = await request(ctx, {
+    method: 'POST',
+    url: `/ai/tools/invocations/${id}/confirm`,
+    payload: { approve },
+  });
+
+  /*
+   * ⚠️ 成功时这个端点返回的是 **SSE**，失败时才是 JSON。
+   * 无条件调 `response.json()` 会对着一整段 SSE 文本抛语法错误，
+   * 症状是「确认功能看起来坏了」，而真正的问题只在测试里。
+   */
+  const isSse = String(response.headers['content-type'] ?? '').includes('text/event-stream');
+  const parsed = isSse ? { code: 0 } : (response.json() as { code: number });
+
+  return {
+    events: isSse ? decodeSse(response.body).events : [],
+    status: response.statusCode,
+    code: parsed.code,
+  };
+}
+
+/**
+ * 取当前待办总数。
+ *
+ * @returns 总数
+ */
+async function todoCount(): Promise<number> {
+  const result = dataOf<Paginated<Todo>>(await request(ctx, { method: 'GET', url: '/todos' }));
+  return result.total;
+}
+
+/**
+ * 取某条消息的工具调用记录。
+ *
+ * @param sessionId 会话 id
+ * @returns 记录列表
+ */
+async function invocations(sessionId: string): Promise<ToolInvocation[]> {
+  return dataOf<ToolInvocation[]>(
+    await request(ctx, { method: 'GET', url: `/ai/tools/invocations?sessionId=${sessionId}` }),
+  );
+}
+
+/**
+ * 取会话的消息。
+ *
+ * @param sessionId 会话 id
+ * @returns 消息列表
+ */
+async function messages(sessionId: string): Promise<ChatMessage[]> {
+  return dataOf<ChatMessage[]>(
+    await request(ctx, { method: 'GET', url: `/ai/sessions/${sessionId}/messages` }),
+  );
+}
+
+/* ==================== 核心：未经确认绝不写库 ==================== */
+
+describe('★ 写操作未经确认绝不执行', () => {
+  it('模型提议 create_todo 后：只落 pending，数据一个字节都没动', async () => {
+    const before = await todoCount();
+    const session = await newSession();
+
+    script([
+      toolCall('create_todo', { title: '写周报' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+
+    const { events } = await chat(session.id);
+
+    // 1) 界面收到了确认请求
+    const toolEvent = events.find((item) => item.event === 'tool_call');
+    expect(toolEvent).toBeTruthy();
+
+    const payload = JSON.parse(toolEvent!.data) as {
+      invocationId: string;
+      requiresConfirm: boolean;
+    };
+    expect(payload.requiresConfirm).toBe(true);
+
+    // 2) ★ 待办数量**没有变化** —— 这是整条防线是否成立的那一条断言
+    expect(await todoCount()).toBe(before);
+
+    // 3) 落了一条 pending 记录，等用户决定
+    const pending = await invocations(session.id);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.toolName).toBe('create_todo');
+    expect(pending[0]?.status).toBe('pending');
+
+    // 4) 本轮以 tool_pending 结束
+    const done = events.find((item) => item.event === 'done');
+    expect(JSON.parse(done!.data).finishReason).toBe('tool_pending');
+  });
+
+  it('确认之后才真正创建', async () => {
+    const before = await todoCount();
+    const session = await newSession();
+
+    script([
+      toolCall('create_todo', { title: '确认后才创建' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const pending = await invocations(session.id);
+    const id = pending[0]?.id ?? '';
+
+    // 确认后的流会继续生成，这里让模型说一句收尾话
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '已经帮你记下了。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const result = await confirm(id, true);
+
+    // 卡片状态先推给界面
+    const toolResult = result.events.find((item) => item.event === 'tool_result');
+    expect(toolResult).toBeTruthy();
+    expect(JSON.parse(toolResult!.data).ok).toBe(true);
+
+    // ★ 这次数据才真的动了
+    expect(await todoCount()).toBe(before + 1);
+
+    // 待确认列表里不再有它
+    expect(await invocations(session.id)).toHaveLength(0);
+  });
+
+  it('拒绝之后数据仍然没有被创建', async () => {
+    const before = await todoCount();
+    const session = await newSession();
+
+    script([
+      toolCall('create_todo', { title: '不该被创建' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '好的，那就不创建了。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const result = await confirm(id, false);
+
+    expect(JSON.parse(result.events.find((e) => e.event === 'tool_result')!.data).ok).toBe(false);
+    expect(await todoCount()).toBe(before);
+
+    // 给模型的回灌内容里明确了「不要再次提议同一操作」
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('用户拒绝');
+  });
+
+  it('★ 重复确认返回 409（状态迁移是数据库 CAS，不是「读-判断-写」）', async () => {
+    const session = await newSession();
+    script([
+      toolCall('create_todo', { title: '只应创建一次' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const before = await todoCount();
+    const id = (await invocations(session.id))[0]?.id ?? '';
+
+    script([
+      { type: 'text', text: '好' },
+      { type: 'finish', reason: 'stop' },
+    ]);
+    const first = await confirm(id, true);
+    expect(first.status).toBe(200);
+
+    const second = await confirm(id, true);
+    // ★ 第二次必须被拒：否则「创建待办」会变成创建两条
+    expect(second.status).toBe(409);
+    expect(second.code).toBe(1004);
+
+    expect(await todoCount()).toBe(before + 1);
+  });
+});
+
+/* ==================== 读工具即时执行 ==================== */
+
+describe('读工具：服务端直接执行并继续生成', () => {
+  it('两轮完成：先检索，再基于结果回答', async () => {
+    const session = await newSession();
+
+    scriptRounds([
+      // 第一轮：模型要先查
+      [
+        toolCall('list_todos', { filter: 'all' }, 'call_read'),
+        { type: 'finish', reason: 'tool_pending' },
+      ],
+      // 第二轮：基于结果回答
+      [
+        { type: 'text', text: '你现在没有待办。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const { events } = await chat(session.id, '我有哪些待办？');
+
+    // ★ 同一个流里给出了最终回答（用户不需要再问一次）
+    const text = events
+      .filter((item) => item.event === 'delta')
+      .map((item) => JSON.parse(item.data).text)
+      .join('');
+    expect(text).toContain('没有待办');
+
+    // 读工具不留待确认记录
+    expect(await invocations(session.id)).toHaveLength(0);
+
+    // 但结果必须落库（否则下一轮上下文里没有它，历史也对不上）
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('待办');
+    expect(toolRow?.toolCallId).toBe('call_read');
+  });
+
+  it('★ 读工具结果被包成「数据」再回灌（防注入）', async () => {
+    const session = await newSession();
+
+    scriptRounds([
+      [toolCall('list_todos', {}, 'call_x'), { type: 'finish', reason: 'tool_pending' }],
+      [
+        { type: 'text', text: '好的' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+    await chat(session.id);
+
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('<<<数据开始');
+  });
+});
+
+/* ==================== 协议健壮性 ==================== */
+
+describe('★ 历史形状必须始终合法', () => {
+  it('忽略确认框后继续对话：悬空调用被自动作废，不会把上游打崩', async () => {
+    const session = await newSession();
+
+    // 第一轮：模型提议写操作，本轮结束等确认
+    script([
+      toolCall('create_todo', { title: '用户不会理它' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    // 用户直接忽略，发下一条消息
+    script([
+      { type: 'text', text: '换个话题' },
+      { type: 'finish', reason: 'stop' },
+    ]);
+    const { events } = await chat(session.id, '算了，聊点别的');
+
+    // ★ 没有 error 事件：上游那关不该因为「用户没点确认」而失败
+    expect(events.some((item) => item.event === 'error')).toBe(false);
+
+    // 历史里补上了作废说明，形状合法
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('作废');
+
+    // 那条 pending 也随之落地，不会永远挂在待确认列表里
+    expect(await invocations(session.id)).toHaveLength(0);
+  });
+
+  it('★ 模型编造不存在的工具名不会让整轮崩掉', async () => {
+    const session = await newSession();
+
+    scriptRounds([
+      [toolCall('drop_database', {}, 'call_fake'), { type: 'finish', reason: 'tool_pending' }],
+      [
+        { type: 'text', text: '抱歉，我用错了工具。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const { events } = await chat(session.id);
+    expect(events.some((item) => item.event === 'error')).toBe(false);
+
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('不存在');
+  });
+
+  it('★ 参数不合法的写工具不进入确认流程', async () => {
+    const session = await newSession();
+    const before = await todoCount();
+
+    // title 超长：业务契约的上限是 200
+    scriptRounds([
+      [
+        toolCall('create_todo', { title: 'x'.repeat(500) }, 'call_bad'),
+        { type: 'finish', reason: 'tool_pending' },
+      ],
+      [
+        { type: 'text', text: '抱歉，我重新问一下标题。' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+
+    const { events } = await chat(session.id);
+
+    // 不该给用户弹一个注定失败的确认卡片
+    expect(events.some((item) => item.event === 'tool_call')).toBe(false);
+    expect(await invocations(session.id)).toHaveLength(0);
+    expect(await todoCount()).toBe(before);
+
+    // 但要把失败原因回灌给模型，让它有机会改对
+    const toolRow = (await messages(session.id)).find((item) => item.role === 'tool');
+    expect(toolRow?.content).toContain('校验失败');
+  });
+
+  it('★ 未知字段不会带进 service 层（模型塞什么都不会越权）', async () => {
+    const session = await newSession();
+    const before = await todoCount();
+
+    script([
+      toolCall('create_todo', { title: '正常标题', id: 'FORGED', deletedAt: null }, 'call_extra'),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const pending = await invocations(session.id);
+    // 参数里只剩契约允许的字段
+    expect(Object.keys(pending[0]?.arguments ?? {})).toEqual(['title']);
+
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '好' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+    await confirm(pending[0]?.id ?? '', true);
+
+    // 创建的待办用的是它自己的 id，不是模型编的那个
+    const list = dataOf<Paginated<Todo>>(await request(ctx, { method: 'GET', url: '/todos' }));
+    expect(list.total).toBe(before + 1);
+    expect(list.list.some((item) => item.id === 'FORGED')).toBe(false);
+  });
+});
+
+/* ==================== 撤销 ==================== */
+
+describe('撤销', () => {
+  it('确认创建后可以撤销，撤销即软删除', async () => {
+    const before = await todoCount();
+    const session = await newSession();
+
+    script([
+      toolCall('create_todo', { title: '马上就要被撤销' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    scriptRounds([
+      [],
+      [
+        { type: 'text', text: '好' },
+        { type: 'finish', reason: 'stop' },
+      ],
+    ]);
+    await confirm(id, true);
+    expect(await todoCount()).toBe(before + 1);
+
+    const undo = await request(ctx, {
+      method: 'POST',
+      url: `/ai/tools/invocations/${id}/undo`,
+    });
+    expect(undo.statusCode).toBe(200);
+    expect(await todoCount()).toBe(before);
+  });
+
+  it('未被执行的记录不可撤销', async () => {
+    const session = await newSession();
+    script([
+      toolCall('create_todo', { title: '还没确认' }),
+      { type: 'finish', reason: 'tool_pending' },
+    ]);
+    await chat(session.id);
+
+    const id = (await invocations(session.id))[0]?.id ?? '';
+    const undo = await request(ctx, { method: 'POST', url: `/ai/tools/invocations/${id}/undo` });
+    expect(undo.statusCode).toBe(409);
+  });
+});
+
+/* ==================== 单轮上限 ==================== */
+
+describe('★ 单轮工具轮次上限', () => {
+  it('模型反复调用读工具时会停下并如实告知（而不是永远转下去）', async () => {
+    const session = await newSession();
+
+    // 每一轮都再调用一次工具：不给上限的话这个请求永远不返回
+    scriptRounds([
+      [toolCall('list_todos', {}, 'call_1'), { type: 'finish', reason: 'tool_pending' }],
+      [toolCall('list_todos', {}, 'call_2'), { type: 'finish', reason: 'tool_pending' }],
+      [toolCall('list_todos', {}, 'call_3'), { type: 'finish', reason: 'tool_pending' }],
+      [toolCall('list_todos', {}, 'call_4'), { type: 'finish', reason: 'tool_pending' }],
+      [toolCall('list_todos', {}, 'call_5'), { type: 'finish', reason: 'tool_pending' }],
+      [toolCall('list_todos', {}, 'call_6'), { type: 'finish', reason: 'tool_pending' }],
+    ]);
+
+    const { events, status } = await chat(session.id);
+
+    expect(status).toBe(200);
+    // 5 轮上限
+    expect(providerMock).toHaveBeenCalledTimes(5);
+
+    const text = events
+      .filter((item) => item.event === 'delta')
+      .map((item) => JSON.parse(item.data).text)
+      .join('');
+    expect(text).toContain('上限');
+  });
+});
+
+/* ==================== 鉴权 ==================== */
+
+describe('工具端点的鉴权', () => {
+  it('未登录不能确认操作', async () => {
+    const response = await request(ctx, {
+      method: 'POST',
+      url: '/ai/tools/invocations/ANY/confirm',
+      payload: { approve: true },
+      anonymous: true,
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('未登录不能查看待确认列表', async () => {
+    const response = await request(ctx, {
+      method: 'GET',
+      url: '/ai/tools/invocations',
+      anonymous: true,
+    });
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('确认不存在的记录返回 1003', async () => {
+    const result = await confirm('NO_SUCH_INVOCATION', true);
+    expect(result.code).toBe(1003);
+  });
+});

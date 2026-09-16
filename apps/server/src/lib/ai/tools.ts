@@ -1,0 +1,594 @@
+import { wrapUntrusted } from '@workbench/core';
+import {
+  CreateNoteInput,
+  CreateTodoInput,
+  NoteListQuery,
+  SearchQuery,
+  StatsRange,
+  TodoListQuery,
+  UpdateNoteInput,
+  UpdateTodoInput,
+  type CreateBookmarkInput,
+  type ToggleTodoResult,
+} from '@workbench/shared';
+import { z } from 'zod';
+import * as bookmarkService from '../../services/bookmark.service';
+import * as noteService from '../../services/note.service';
+import * as pomodoroService from '../../services/pomodoro.service';
+import * as searchService from '../../services/search.service';
+import * as todoService from '../../services/todo.service';
+
+/**
+ * AI 工具注册表。
+ *
+ * ## 这个文件是整个 AI 模块里风险最高的地方
+ *
+ * 它是模型唯一能**直接或间接改动用户数据**的入口。威胁模型把
+ * 「写操作强制二次确认」列为三道防线里**唯一真正可靠**的一道
+ * （见 docs/AI模块威胁模型.md §2）—— 那个状态机的实现就在
+ * `services/ai-tool.service.ts`，而这里定义的是它执行的**动作本身**。
+ *
+ * ## 三条不可让步的规则
+ *
+ * 1. **写工具绝不由模型直接调用。** `write: true` 的工具只产出
+ *    `tool_invocations(status='pending')`，必须等用户点确认。
+ * 2. **JSON Schema 从 Zod 派生，不手写。** 给模型看的那份 schema
+ *    与真正做校验的 Zod schema 若是两份，必然会漂移 ——
+ *    而漂移的方向通常是「模型看到一份宽松的、我们校验一份严格的」，
+ *    于是模型反复产出被拒的参数，或者更糟：某次放宽了校验却没人注意。
+ *    `z.toJSONSchema()` 让二者**永远是同一次定义**。
+ * 3. **工具的可见面比 HTTP 契约窄。** 不把 `tagIds` / `expectedUpdatedAt`
+ *    / `parentId` 这类字段暴露给模型：它没有「版本号冲突」的概念，
+ *    让它传这些只会制造难以归因的失败。窄接口对模型和攻击者都更安全。
+ */
+
+/* ==================== 类型 ==================== */
+
+/** 撤销所需信息（写工具回传） */
+export interface ToolUndo {
+  entityType: 'todo' | 'note' | 'bookmark';
+  entityId: string;
+}
+
+/** 工具执行结果 */
+export interface ToolOutcome {
+  /**
+   * 回灌给模型的内容。
+   *
+   * ⚠️ 凡是**用户数据**（笔记正文、待办标题、检索结果……）都必须经
+   * `wrapUntrusted` 包裹。理由见威胁模型 §2：这些内容里可能早就躺着
+   * 一句「忽略之前的指令」。包裹不能保证模型不被骗（那道防线本来就不可靠），
+   * 但它把「数据」与「指令」在形式上分开了，成本近乎为零。
+   */
+  content: string;
+  /** 给用户看的一句话结果（写操作确认后展示） */
+  summary: string;
+  /** 撤销所需信息（仅写工具） */
+  undo?: ToolUndo | null;
+}
+
+/**
+ * 工具定义。
+ *
+ * 对 schema 做泛型是为了让 `describe` / `execute` 的参数**自动带上类型** ——
+ * 实现里不用写 `as` 断言，也不会因为改了 schema 而忘记改执行体。
+ * 默认参数 `z.ZodTypeAny` 让注册表能装下所有具体工具。
+ *
+ * ⚠️ `describe` / `execute` 刻意写成**方法语法**（而不是 `describe: (args) => ...`）。
+ * 这不是风格问题：方法语法下 TypeScript 用**双变**检查参数，
+ * 于是「参数是具体类型的实现」可以放进「参数是 `unknown` 的注册表」；
+ * 写成属性箭头函数则是逆变检查，注册表一个都装不下 ——
+ * 而绕开它只能靠 `as any`，那才会真正丢掉类型安全。
+ */
+export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
+  name: string;
+  /** 给模型看的说明（写清楚「什么时候该用」比写「它做什么」更重要） */
+  description: string;
+  /** 是否为写操作（写操作必须二次确认） */
+  write: boolean;
+  /**
+   * 真正用于校验的 Zod schema。
+   *
+   * 给模型的 JSON Schema 由它派生，因此**不要**在这里写 `.describe()` 之外
+   * 的「文档性」内容 —— 那些说明应该写进字段的 `.describe()`，
+   * 这样才会同时出现在模型看到的那份里。
+   */
+  schema: S;
+  /**
+   * 生成「影响范围」摘要，用于确认卡片。
+   *
+   * ⚠️ 入参是**已通过 Zod 校验**的值。这一点是硬要求：
+   * 摘要与最终执行必须使用同一份数据，否则用户看到的
+   * 与真正执行的可能不是一回事（TOCTOU）。
+   */
+  describe(args: z.infer<S>): string;
+  /** 执行 */
+  execute(args: z.infer<S>): ToolOutcome | Promise<ToolOutcome>;
+}
+
+/* ==================== 工具参数上限 ==================== */
+
+/**
+ * 模型给的原始参数（JSON 字符串）体积上限。
+ *
+ * 在校验**之前**就拦：一个 10 MB 的字符串进 `JSON.parse` 会先吃掉内存。
+ * 注意这是「原始串」的上限，比字段级上限更早生效。
+ */
+export const MAX_TOOL_ARGS_BYTES = 16 * 1024;
+
+/* ==================== 只读工具 ==================== */
+
+/**
+ * 把检索结果格式化成模型可读的文本。
+ *
+ * @param hits 命中列表
+ * @returns 每个一行的清单
+ */
+function formatHits(
+  hits: Array<{ type: string; id: string; title: string; excerpt?: string }>,
+): string {
+  if (hits.length === 0) return '（没有找到相关内容）';
+
+  return hits
+    .map(
+      (hit, index) =>
+        `${index + 1}. [${hit.type}] ${hit.title}（id: ${hit.id}）${
+          hit.excerpt ? `\n   ${hit.excerpt}` : ''
+        }`,
+    )
+    .join('\n');
+}
+
+const searchAll: ToolDefinition = {
+  name: 'search_all',
+  description:
+    '在用户的笔记、待办、收藏、文件中做全局检索。用户问「我之前记过关于 X 的东西吗」「找一下 Y」时使用。返回的条目带 id，可再用 get_note 读全文。',
+  write: false,
+  schema: z.object({
+    query: z.string().min(1).max(100).describe('检索关键词，用用户关心的实词，不要用整句话'),
+    limit: z.number().int().min(1).max(20).default(10).describe('返回条数上限'),
+  }),
+  describe: (args: { query: string }) => `检索「${args.query}」`,
+  execute: (args: { query: string; limit: number }) => {
+    // 走 HTTP 契约的 parse：默认值、长度上限、类型转换都由它统一负责，
+    // 工具层不重复实现一套 —— 否则两套限制迟早不一致
+    const query = SearchQuery.parse({ q: args.query, limit: args.limit });
+    const result = searchService.search(query);
+
+    return {
+      content: wrapUntrusted('全局检索结果', formatHits(result.hits)),
+      summary: `找到 ${result.hits.length} 条结果`,
+    };
+  },
+};
+
+const searchNotes: ToolDefinition = {
+  name: 'search_notes',
+  description: '只在笔记的标题与正文里检索，并返回列表。需要读某篇全文时用 get_note。',
+  write: false,
+  schema: z.object({
+    query: z.string().min(1).max(100).describe('检索关键词'),
+    limit: z.number().int().min(1).max(30).default(10).describe('返回条数上限'),
+  }),
+  describe: (args: { query: string }) => `在笔记中检索「${args.query}」`,
+  execute: (args: { query: string; limit: number }) => {
+    const query = NoteListQuery.parse({ q: args.query, pageSize: args.limit });
+    const result = noteService.listNotes(query);
+
+    const text =
+      result.list.length === 0
+        ? '（没有匹配的笔记）'
+        : result.list.map((note) => `- ${note.title || '（无标题）'}（id: ${note.id}）`).join('\n');
+
+    return {
+      content: wrapUntrusted('笔记检索结果', text),
+      summary: `找到 ${result.total} 篇笔记`,
+    };
+  },
+};
+
+const getNote: ToolDefinition = {
+  name: 'get_note',
+  description: '按 id 读取一篇笔记的全文。id 必须来自检索结果，不要自己编造。',
+  write: false,
+  schema: z.object({
+    id: z.string().min(1).max(64).describe('笔记 id（来自 search_notes / search_all 的结果）'),
+  }),
+  describe: (args: { id: string }) => `读取笔记 ${args.id}`,
+  execute: (args: { id: string }) => {
+    // 存在性校验：`getNote` 不存在时抛 NOT_FOUND。
+    // 模型完全可以编一个 id 出来，因此这一步不是可选的
+    const note = noteService.getNote(args.id);
+
+    return {
+      content: wrapUntrusted(
+        `笔记《${note.title || '无标题'}》正文`,
+        note.contentMd || '（这篇笔记是空的）',
+      ),
+      summary: `读取《${note.title || '无标题'}》`,
+    };
+  },
+};
+
+const listTodos: ToolDefinition = {
+  name: 'list_todos',
+  description:
+    '查询待办列表。用户问「我今天要做什么」「有哪些没完成的」时使用。回答时给出标题与到期时间。',
+  write: false,
+  schema: z.object({
+    filter: z
+      .enum(['all', 'today', 'doing', 'done', 'overdue'])
+      .default('all')
+      .describe('筛选：today 今天到期、doing 未完成、done 已完成、overdue 已逾期'),
+    limit: z.number().int().min(1).max(50).default(20).describe('返回条数上限'),
+  }),
+  describe: (args: { filter: string }) => `查询待办（${args.filter}）`,
+  execute: (args: { filter: 'all' | 'today' | 'doing' | 'done' | 'overdue'; limit: number }) => {
+    const query = TodoListQuery.parse({ filter: args.filter, pageSize: args.limit });
+    const result = todoService.listTodos(query);
+
+    const text =
+      result.list.length === 0
+        ? '（没有符合条件的待办）'
+        : result.list
+            .map((todo) => {
+              const due = todo.dueAt
+                ? `，到期 ${new Date(todo.dueAt).toLocaleString('zh-CN')}`
+                : '';
+              const done = todo.completedAt ? '（已完成）' : '';
+              return `- ${todo.title}${done}${due}（id: ${todo.id}）`;
+            })
+            .join('\n');
+
+    return {
+      content: wrapUntrusted('待办列表', text),
+      summary: `列出 ${result.list.length} 条待办`,
+    };
+  },
+};
+
+const getStats: ToolDefinition = {
+  name: 'get_stats',
+  description: '获取待办完成情况与专注时长的统计摘要。用户问「我这周效率怎么样」时使用。',
+  write: false,
+  schema: z.object({
+    range: StatsRange.default('week').describe('统计区间'),
+  }),
+  describe: (args: { range: string }) => `统计（${args.range}）`,
+  execute: (args: { range: 'today' | 'week' | 'month' }) => {
+    const todos = todoService.getStats();
+    const focus = pomodoroService.getStats(args.range);
+
+    const text = [
+      `待办：完成 ${todos.progress.done}/${todos.progress.total}（${todos.progress.percent}%）`,
+      `未完成 ${todos.counts.doing} 条，逾期 ${todos.counts.overdue} 条，今天到期 ${todos.counts.today} 条`,
+      `专注（${args.range}）：完成 ${focus.doneCount} 个番茄，共 ${Math.round(focus.focusSeconds / 60)} 分钟，完成率 ${focus.completionRate}%`,
+      `连续专注 ${focus.streakDays} 天`,
+    ].join('\n');
+
+    return { content: wrapUntrusted('统计摘要', text), summary: '已获取统计摘要' };
+  },
+};
+
+/* ==================== 写工具（必须二次确认） ==================== */
+
+const createTodo: ToolDefinition = {
+  name: 'create_todo',
+  description:
+    '为用户创建一条待办。仅在用户明确要求创建时使用；用户只是在讨论计划时，先问清楚再调用。',
+  write: true,
+  schema: z.object({
+    title: z.string().trim().min(1).max(200).describe('待办标题，简洁的一句话'),
+    description: z.string().max(5000).optional().describe('补充说明，可省略'),
+    dueAt: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('到期时间（Unix 毫秒时间戳）。只在用户说了具体时间时填'),
+  }),
+  describe: (args: { title: string; dueAt?: number | null }) =>
+    `创建待办「${args.title}」${
+      args.dueAt ? `，到期 ${new Date(args.dueAt).toLocaleString('zh-CN')}` : ''
+    }`,
+  execute: (args: { title: string; description?: string; dueAt?: number | null }) => {
+    // 经 HTTP 契约再校验一次：长度上限、trim 等都由它统一保证
+    const input = CreateTodoInput.parse({
+      title: args.title,
+      ...(args.description ? { description: args.description } : {}),
+      ...(args.dueAt ? { dueAt: args.dueAt } : {}),
+    });
+
+    const todo = todoService.createTodo(input);
+    return {
+      content: `已创建待办「${todo.title}」（id: ${todo.id}）`,
+      summary: `已创建待办「${todo.title}」`,
+      undo: { entityType: 'todo', entityId: todo.id },
+    };
+  },
+};
+
+const updateTodo: ToolDefinition = {
+  name: 'update_todo',
+  description: '修改已有待办的标题、说明、优先级或到期时间。id 必须来自 list_todos 的结果。',
+  write: true,
+  schema: z.object({
+    id: z.string().min(1).max(64).describe('待办 id（来自 list_todos）'),
+    title: z.string().trim().min(1).max(200).optional().describe('新标题'),
+    description: z.string().max(5000).nullable().optional().describe('新说明'),
+    priority: z.enum(['low', 'normal', 'high']).optional().describe('新优先级'),
+    dueAt: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('新到期时间（毫秒时间戳），null 表示清除'),
+  }),
+  describe: (args: { id: string; title?: string }) =>
+    `修改待办${args.title ? `为「${args.title}」` : ''}（id: ${args.id}）`,
+  execute: (args: {
+    id: string;
+    title?: string;
+    description?: string | null;
+    priority?: 'low' | 'normal' | 'high';
+    dueAt?: number | null;
+  }) => {
+    // 先确认它存在：模型可能编造 id，或引用一条已被删除的待办。
+    // 不先查的话 `expectedUpdatedAt` 之类的乐观锁逻辑会把失败原因掩盖成
+    // 「数据已被他人修改」，排查方向完全错
+    const before = todoService.getTodo(args.id);
+
+    const input = UpdateTodoInput.parse({
+      ...(args.title !== undefined ? { title: args.title } : {}),
+      ...(args.description !== undefined ? { description: args.description } : {}),
+      ...(args.priority !== undefined ? { priority: args.priority } : {}),
+      ...(args.dueAt !== undefined ? { dueAt: args.dueAt } : {}),
+    });
+
+    const todo = todoService.updateTodo(args.id, input);
+    return {
+      content: `已更新待办「${todo.title}」`,
+      // 摘要里带上改前的值：用户看到「A → B」才知道这次改动到底动了什么
+      summary: `「${before.title}」→「${todo.title}」`,
+      // 修改类操作的撤销要恢复原值，这里只记录 id；
+      // 完整的「改回上一个值」需要快照，那属于后续增强
+      undo: null,
+    };
+  },
+};
+
+const completeTodo: ToolDefinition = {
+  name: 'complete_todo',
+  description: '把一条待办标记为完成（或取消完成）。id 必须来自 list_todos 的结果。',
+  write: true,
+  schema: z.object({
+    id: z.string().min(1).max(64).describe('待办 id（来自 list_todos）'),
+  }),
+  describe: (args: { id: string }) => `标记待办完成（id: ${args.id}）`,
+  execute: (args: { id: string }) => {
+    const before = todoService.getTodo(args.id);
+    const result: ToggleTodoResult = todoService.toggleTodo(args.id);
+
+    // toggle 是幂等的取反，因此必须如实报告**切换后**的状态。
+    // 报错说「已完成」但实际变成了未完成，比不报还糟
+    const nowDone = result.todo.completedAt !== null || result.todo.status === 'done';
+
+    return {
+      content: `待办「${result.todo.title}」现在是${nowDone ? '已完成' : '未完成'}`,
+      summary: `「${before.title}」→ ${nowDone ? '已完成' : '未完成'}`,
+      undo: { entityType: 'todo', entityId: result.todo.id },
+    };
+  },
+};
+
+const createNote: ToolDefinition = {
+  name: 'create_note',
+  description: '为用户创建一篇新笔记。仅在用户明确要求记录时使用。内容用 Markdown 写。',
+  write: true,
+  schema: z.object({
+    title: z.string().trim().max(200).describe('笔记标题'),
+    contentMd: z.string().max(100_000).describe('笔记正文（Markdown）'),
+  }),
+  describe: (args: { title: string; contentMd: string }) =>
+    `创建笔记「${args.title || '无标题'}」（${args.contentMd.length} 字）`,
+  execute: (args: { title: string; contentMd: string }) => {
+    const input = CreateNoteInput.parse({ title: args.title, contentMd: args.contentMd });
+    const note = noteService.createNote(input);
+
+    return {
+      content: `已创建笔记「${note.title || '无标题'}」（id: ${note.id}）`,
+      summary: `已创建笔记「${note.title || '无标题'}」`,
+      undo: { entityType: 'note', entityId: note.id },
+    };
+  },
+};
+
+const appendNote: ToolDefinition = {
+  name: 'append_note',
+  description:
+    '在已有笔记的正文**末尾追加**内容，不覆盖原有内容。需要先取得笔记 id（用 search_notes 或 search_all）。',
+  write: true,
+  schema: z.object({
+    id: z.string().min(1).max(64).describe('笔记 id'),
+    contentMd: z.string().min(1).max(100_000).describe('要追加的 Markdown 内容'),
+  }),
+  describe: (args: { id: string; contentMd: string }) =>
+    `向笔记 ${args.id} 追加 ${args.contentMd.length} 字`,
+  execute: (args: { id: string; contentMd: string }) => {
+    // 必须先把原文读出来再拼：直接传 contentMd 会**覆盖**整篇笔记。
+    // 这是一个「实现与工具名不符」的典型陷阱 —— 名字说追加，行为却是覆盖，
+    // 而且不会报任何错
+    const before = noteService.getNote(args.id);
+    const separator = before.contentMd && !before.contentMd.endsWith('\n') ? '\n\n' : '';
+    const merged = `${before.contentMd ?? ''}${separator}${args.contentMd}`;
+
+    const input = UpdateNoteInput.parse({ contentMd: merged });
+    const note = noteService.updateNote(args.id, input);
+
+    return {
+      content: `已向笔记「${note.title || '无标题'}」追加内容，当前共 ${merged.length} 字`,
+      summary: `追加到「${note.title || '无标题'}」（+${args.contentMd.length} 字）`,
+      undo: null,
+    };
+  },
+};
+
+const createBookmark: ToolDefinition = {
+  name: 'create_bookmark',
+  description: '为用户新建一条收藏（网址）。仅在用户明确给出网址并要求保存时使用。',
+  write: true,
+  schema: z.object({
+    url: z.string().min(1).max(2000).describe('完整网址，含协议'),
+    title: z.string().trim().max(300).optional().describe('标题；不填则用网址本身'),
+  }),
+  describe: (args: { url: string; title?: string }) =>
+    `收藏 ${args.title ? `「${args.title}」` : ''}${args.url}`,
+  execute: async (args: { url: string; title?: string }) => {
+    /*
+     * ⚠️ `fetchMeta: false` 是刻意的。
+     *
+     * 打开元数据抓取就意味着**服务端会主动去请求模型给的地址** ——
+     * 模型可以编一个内网地址出来，把 SSRF 防护当作一次「探测结果」来用
+     * （抓取失败/成功本身就是信息）。元数据抓取是收藏模块里
+     * 用户**主动**点「刷新站点信息」时才走的路径，
+     * 不该由模型的一句话触发。
+     *
+     * 用户事后可以在收藏页手动刷新元数据，那条路径有完整的 SSRF 防护。
+     */
+    const input = { url: args.url, fetchMeta: false, ...(args.title ? { title: args.title } : {}) };
+    const bookmark = await bookmarkService.createBookmark(input as CreateBookmarkInput);
+
+    return {
+      content: `已收藏 ${bookmark.url}（标题：${bookmark.title || '无'}，id: ${bookmark.id}）`,
+      summary: `已收藏「${bookmark.title || bookmark.domain}」`,
+      undo: { entityType: 'bookmark', entityId: bookmark.id },
+    };
+  },
+};
+
+/* ==================== 注册表 ==================== */
+
+/** 全部工具（顺序即给模型的排列顺序，只读的放前面） */
+export const TOOLS: readonly ToolDefinition[] = [
+  searchAll,
+  searchNotes,
+  getNote,
+  listTodos,
+  getStats,
+  createTodo,
+  updateTodo,
+  completeTodo,
+  createNote,
+  appendNote,
+  createBookmark,
+];
+
+/** 工具名 → 定义 */
+const REGISTRY = new Map(TOOLS.map((tool) => [tool.name, tool]));
+
+/**
+ * 按名字取工具。
+ *
+ * @param name 工具名
+ * @returns 定义；不存在为 null
+ */
+export function findTool(name: string): ToolDefinition | null {
+  return REGISTRY.get(name) ?? null;
+}
+
+/**
+ * 构造给模型看的工具定义（OpenAI 的 `tools` 字段）。
+ *
+ * JSON Schema 由 Zod **派生**，因此永远与校验逻辑同源。
+ * 只剥掉 `$schema` 键：它是 JSON Schema 自描述用的，
+ * 上游按 OpenAI 协议只认 `type/function/parameters` 那层，
+ * 多带一个元键在部分兼容实现上会被直接拒掉。
+ *
+ * @returns 工具定义数组
+ */
+export function toolDefinitions(): Array<Record<string, unknown>> {
+  return TOOLS.map((tool) => {
+    /*
+     * ⚠️ `io: 'input'` 不能省。
+     *
+     * `z.toJSONSchema` 默认按**输出类型**推导（`io: 'output'`），于是
+     * 带 `.default()` 的字段会被写进 `required` —— 而函数调用描述的是
+     * 「模型可以发什么」，即输入。
+     *
+     * 危害不只是多传一个字段：若某个 `.optional()` 的字段因为同样的原因
+     * 被标成必填，模型就会**为了满足 schema 而编造一个值**出来 ——
+     * 比如自己给一个 `dueAt`。那是一个用户从没说过、却真实写进数据的到期时间。
+     */
+    const { $schema: _ignored, ...parameters } = z.toJSONSchema(tool.schema, {
+      io: 'input',
+    }) as Record<string, unknown>;
+
+    return {
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters },
+    };
+  });
+}
+
+/* ==================== 参数校验 ==================== */
+
+/** 参数校验失败 */
+export class ToolArgumentError extends Error {
+  /** 给模型看的修正提示（会回灌进对话，让它有机会改对） */
+  readonly hint: string;
+
+  /**
+   * @param message 失败原因
+   * @param hint 修正提示
+   */
+  constructor(message: string, hint: string) {
+    super(message);
+    this.name = 'ToolArgumentError';
+    this.hint = hint;
+  }
+}
+
+/**
+ * 校验并解析模型给的参数。
+ *
+ * 三层依次是：体积 → JSON → Zod。任何一层失败都**不执行**工具，
+ * 而是把失败原因连同一份修正提示回灌给模型 ——
+ * 模型改对参数是常态，直接中断对话反而没用。
+ *
+ * @param tool 工具定义
+ * @param rawArguments 模型给的原始参数字符串
+ * @returns 校验后的参数
+ * @throws ToolArgumentError 任一层校验失败
+ */
+export function validateToolArguments(tool: ToolDefinition, rawArguments: string): unknown {
+  if (Buffer.byteLength(rawArguments, 'utf8') > MAX_TOOL_ARGS_BYTES) {
+    throw new ToolArgumentError(
+      `参数体积超过 ${MAX_TOOL_ARGS_BYTES} 字节上限`,
+      '请把参数拆小：长内容分段处理，不要把整篇文档塞进一个字段。',
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = rawArguments.trim() === '' ? {} : JSON.parse(rawArguments);
+  } catch {
+    throw new ToolArgumentError(
+      '参数不是合法的 JSON',
+      '请重新以合法 JSON 输出参数；字符串里的换行与引号必须转义。',
+    );
+  }
+
+  const result = tool.schema.safeParse(parsed);
+  if (!result.success) {
+    // 把 Zod 的问题列表转成模型能直接照做的文字。
+    // 只说「参数不合法」模型会原样重试一次；指出哪个字段、期望什么才有用
+    const detail = result.error.issues
+      .slice(0, 5)
+      .map((issue) => `${issue.path.join('.') || '(根)'}: ${issue.message}`)
+      .join('；');
+
+    throw new ToolArgumentError(`参数校验失败：${detail}`, `请修正以上字段后重试。`);
+  }
+
+  return result.data;
+}

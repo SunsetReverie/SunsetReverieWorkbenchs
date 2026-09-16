@@ -273,7 +273,10 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 
 > **实现进度**：会话管理、`/ai/chat`（SSE）、`/ai/chat/abort`、导出**已实现**；
 > `POST /ai/tools/invocations/:id/confirm` **尚未实现** ——
-> `tool_invocations` 表已建好，但工具注册表与执行链路是下一步。
+> **已实现。** 工具注册表在 `apps/server/src/lib/ai/tools.ts`，
+> 执行与状态机在 `apps/server/src/services/ai-tool.service.ts`。
+> 实现时补了一条原表里没写的端点：`POST /ai/tools/invocations/:id/undo`
+> （§5.3 第 3 条要求可撤销，但端点表漏了）。
 > 当前**不向模型授予任何工具**，因此也不会产生工具调用。
 >
 > 安全设计见 `docs/AI模块威胁模型.md`（先于实现写成）。
@@ -411,11 +414,30 @@ data: {"code":4000,"message":"上游模型服务超时","retryable":true}
    ↓
 POST /ai/tools/invocations/:id/confirm { approve }
    ↓
-approve=true  → 执行 → status='executed'，写 undo_payload → SSE done(finishReason='tool_done')
-approve=false → status='rejected' → 结果回灌模型：「用户拒绝了该操作」
+approve=true  → 执行 → status='executed'，写 undo_payload
+              → SSE tool_result(ok=true) → 同一连接继续生成
+approve=false → status='rejected' → SSE tool_result(ok=false) → 同样继续生成
+              （让模型有机会回应「好的，那就不创建了」，而不是把对话晾在那里）
 ```
 
+**实现时的两点补充：**
+
+1. **读工具在服务端直接执行，同一条连接内继续生成**（最多 5 轮）。
+   用户问「我有哪些待办」时不需要点两次。
+2. **`tool_result` 是新增的事件名**（原表只有 `meta/reasoning/delta/tool_call/done/error`）。
+   界面靠它把卡片从「待确认」改成「已执行」并给出撤销入口 ——
+   靠正文里的文字去推测状态是不可靠的。
+
 ### 5.3 硬性约束
+
+> 实现后补充的两条（都是上面几条的直接推论）：
+>
+> - **确认接口只接受一个 id，不接受前端回传的参数。** 否则前端可以在用户
+>   看过摘要之后把参数换掉 —— 经典的 TOCTOU。卡片上显示的摘要由服务端
+>   用**已校验的参数**生成，与最终执行的必然是同一份。
+> - **历史里不能出现悬空的 `tool_call`。** 用户忽略确认框、直接发下一条消息时，
+>   历史会变成 `assistant(tool_calls)` 紧跟 `user`，上游直接 400。
+>   因此每轮生成开始前先把未处理的调用如实作废（默认拒绝，而不是当作确认）。
 
 1. **写操作永不由模型直接落库**，必须经过显式的 `pending → confirmed` 状态机。
 2. **参数二次校验**：模型给的参数先过 Zod schema，再进 service 层 —— 不信任模型输出（例如 `dueAt` 必须是合法时间戳、`priority` 必须在枚举内）。

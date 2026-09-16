@@ -379,6 +379,292 @@ describe('★ 错误处理', () => {
   });
 });
 
+describe('★ 写操作确认卡片', () => {
+  /** 造一个 tool_call 事件分片 */
+  const toolCallEvent = (invocationId = 'inv1', name = 'create_todo') =>
+    encodeSseEvent('tool_call', {
+      invocationId,
+      name,
+      arguments: { title: '写周报' },
+      summary: '创建待办「写周报」',
+      requiresConfirm: true,
+    });
+
+  it('收到 tool_call 时建一张「待确认」卡片，并挂在正在生成的消息上', async () => {
+    const store = readyStore();
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a1', model: 't' }),
+      toolCallEvent('inv1'),
+      encodeSseEvent('done', { messageId: 'a1', finishReason: 'tool_pending', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a1' })]);
+
+    await store.send('帮我记一下');
+
+    const card = store.toolCards.inv1;
+    expect(card).toBeTruthy();
+    expect(card?.status).toBe('pending');
+    // 摘要来自服务端（不是前端拼的）
+    expect(card?.summary).toBe('创建待办「写周报」');
+    // 挂到了正在生成的那条消息上，界面才能内联渲染
+    expect(card?.messageId).toBe('a1');
+  });
+
+  it('确认后：卡片转为已执行并给出撤销入口，同一轮流里带回模型的后续回答', async () => {
+    const store = readyStore();
+
+    /*
+     * 卡片是**提议那一轮**建好的（上一个用例覆盖了那段）。
+     * 用户点确认时它已经存在 —— 这里先摆出这个前提，
+     * 而不是指望确认的响应流再来创建它。
+     */
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: { title: '写周报' },
+        summary: '创建待办「写周报」',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a2', model: 't' }),
+      encodeSseEvent('tool_result', {
+        invocationId: 'inv1',
+        ok: true,
+        summary: '已创建待办「写周报」',
+        undoable: true,
+      }),
+      encodeSseEvent('delta', { text: '已经记下了。' }),
+      encodeSseEvent('done', { messageId: 'a2', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([makeMessage({ id: 'a2', content: '已经记下了。' })]);
+
+    const promise = store.confirmTool('inv1', true);
+    await vi.advanceTimersByTimeAsync(0);
+    await promise;
+
+    expect(store.toolCards.inv1?.status).toBe('executed');
+    expect(store.toolCards.inv1?.undoable).toBe(true);
+    // 确认的结果与模型的后续回答都在同一个流里
+    expect(store.messages.at(-1)?.content).toBe('已经记下了。');
+  });
+
+  it('★ 确认时把卡片置为执行中，避免重复点击', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: {},
+        summary: '',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    // 让流一直不结束，观察中间态
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        body: {
+          getReader: () => ({
+            read: async () => {
+              await gate;
+              return { done: true, value: undefined };
+            },
+            cancel: async () => undefined,
+          }),
+        },
+      })),
+    );
+    serverReturns([]);
+
+    const promise = store.confirmTool('inv1', true);
+    await vi.advanceTimersByTimeAsync(1);
+
+    // ★ 中途不能还是 pending：否则用户连点两次就是两次 409
+    expect(store.toolCards.inv1?.status).toBe('running');
+
+    release();
+    await promise;
+  });
+
+  it('拒绝后卡片显示为已取消，且不可撤销', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: { title: 'x' },
+        summary: '创建待办「x」',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    respondWithChunks([
+      encodeSseEvent('meta', { userMessageId: 'u1', assistantMessageId: 'a2', model: 't' }),
+      encodeSseEvent('tool_result', {
+        invocationId: 'inv1',
+        ok: false,
+        summary: '已取消该操作',
+        undoable: false,
+      }),
+      encodeSseEvent('done', { messageId: 'a2', finishReason: 'stop', usage: null }),
+    ]);
+    serverReturns([]);
+
+    const promise = store.confirmTool('inv1', false);
+    await vi.advanceTimersByTimeAsync(0);
+    await promise;
+
+    expect(store.toolCards.inv1?.status).toBe('rejected');
+    expect(store.toolCards.inv1?.undoable).toBe(false);
+  });
+
+  it('★ 409（已被处理）时卡片标为「已由其它操作处理」，不会停在待确认让用户再点一次', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: {},
+        summary: '创建待办',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ code: 1004, message: '这个操作已经处理过了' }),
+      })),
+    );
+    serverReturns([]);
+
+    await store.confirmTool('inv1', true);
+
+    // 留在 pending 的话用户只会再拿到一次 409
+    expect(store.toolCards.inv1?.status).toBe('stale');
+    expect(store.streamError?.message).toContain('已经处理过');
+  });
+
+  it('生成中不接受确认（同时只允许一轮生成）', async () => {
+    const store = readyStore();
+    store.streaming = true;
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: {},
+        summary: 'x',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    vi.stubGlobal('fetch', vi.fn());
+    await store.confirmTool('inv1', true);
+
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(store.toolCards.inv1?.status).toBe('pending');
+  });
+
+  it('撤销成功后卡片变为已撤销', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: {},
+        summary: 'x',
+        status: 'executed',
+        result: '已创建',
+        undoable: true,
+        messageId: 'a1',
+      },
+    };
+    serverReturns([]);
+
+    await store.undoTool('inv1');
+
+    expect(store.toolCards.inv1?.status).toBe('undone');
+    expect(store.toolCards.inv1?.undoable).toBe(false);
+    expect(vi.mocked(api.post)).toHaveBeenCalledWith('/ai/tools/invocations/inv1/undo', {});
+  });
+
+  it('不可撤销的卡片不发请求', async () => {
+    const store = readyStore();
+    store.toolCards = {
+      inv1: {
+        id: 'inv1',
+        name: 'create_todo',
+        arguments: {},
+        summary: 'x',
+        status: 'executed',
+        result: '已创建',
+        undoable: false,
+        messageId: 'a1',
+      },
+    };
+
+    await store.undoTool('inv1');
+    expect(vi.mocked(api.post)).not.toHaveBeenCalled();
+  });
+
+  it('cardsOf 只返回该消息的卡片（内联渲染用）', () => {
+    const store = readyStore();
+    store.toolCards = {
+      a: {
+        id: 'a',
+        name: 'create_todo',
+        arguments: {},
+        summary: '',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'm1',
+      },
+      b: {
+        id: 'b',
+        name: 'create_note',
+        arguments: {},
+        summary: '',
+        status: 'pending',
+        result: '',
+        undoable: false,
+        messageId: 'm2',
+      },
+    };
+
+    expect(store.cardsOf('m1').map((card) => card.id)).toEqual(['a']);
+    expect(store.cardsOf('m2').map((card) => card.id)).toEqual(['b']);
+    expect(store.cardsOf('m3')).toEqual([]);
+  });
+});
+
 describe('会话管理', () => {
   it('reset 清空全部状态（登出时用，避免下个会话看到上个的数据）', () => {
     const store = readyStore();

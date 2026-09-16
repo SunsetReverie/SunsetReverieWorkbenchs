@@ -112,7 +112,15 @@ export type AbortInput = z.infer<typeof AbortInput>;
  * 「前端收什么」用同一份定义 —— 两边各自写字符串常量的话，
  * 改名时必然会漏掉一处，症状是「某类事件静默不生效」。
  */
-export const SSE_EVENTS = ['meta', 'reasoning', 'delta', 'tool_call', 'done', 'error'] as const;
+export const SSE_EVENTS = [
+  'meta',
+  'reasoning',
+  'delta',
+  'tool_call',
+  'tool_result',
+  'done',
+  'error',
+] as const;
 export type SseEventName = (typeof SSE_EVENTS)[number];
 
 /** `meta`：流开始，回传两个消息 id */
@@ -132,10 +140,37 @@ export const SseDelta = z.object({ text: z.string() });
 export const SseToolCall = z.object({
   invocationId: z.string(),
   name: z.string(),
+  /** 已通过校验（并填过默认值）的参数 —— 与最终执行的是同一份 */
   arguments: z.record(z.string(), z.unknown()),
+  /**
+   * 「影响范围」摘要，由**服务端**用已校验的参数生成。
+   *
+   * 刻意不交给前端自己拼：卡片上显示的内容与实际执行的内容必须来自
+   * 同一个来源。前端拿 `arguments` 重新描述一遍，两处就会各自演化，
+   * 最终出现「卡片上说创建待办 X、实际创建了 Y」这种最难发现的问题。
+   */
+  summary: z.string(),
   /** 是否需要用户确认（写操作一律 true） */
   requiresConfirm: z.boolean(),
 });
+
+/**
+ * `tool_result`：用户对写操作的决定已落地。
+ *
+ * 单独一个事件而不是复用 `delta`：界面需要据此把确认卡片从「待确认」
+ * 改成「已执行 / 已取消」，并（执行成功时）显示撤销入口。
+ * 靠正文里的文字去推测状态是不可靠的。
+ */
+export const SseToolResult = z.object({
+  invocationId: z.string(),
+  /** 是否执行成功（拒绝与失败都是 false） */
+  ok: z.boolean(),
+  /** 一句话结果，直接显示在卡片上 */
+  summary: z.string(),
+  /** 是否可撤销（执行成功且写入了 undoPayload） */
+  undoable: z.boolean(),
+});
+export type SseToolResult = z.infer<typeof SseToolResult>;
 
 /** `done`：流正常结束 */
 export const SseDone = z.object({
@@ -176,7 +211,15 @@ export type SseError = z.infer<typeof SseError>;
 /* ==================== 工具调用留痕 ==================== */
 
 /** 工具调用状态 */
-export const TOOL_STATUSES = ['pending', 'confirmed', 'rejected', 'executed', 'failed'] as const;
+export const TOOL_STATUSES = [
+  'pending',
+  'confirmed',
+  'rejected',
+  'executed',
+  /** 已执行但被用户撤销（软删除了它创建的实体） */
+  'undone',
+  'failed',
+] as const;
 export const ToolStatus = z.enum(TOOL_STATUSES);
 export type ToolStatus = z.infer<typeof ToolStatus>;
 
@@ -195,6 +238,13 @@ export const ToolInvocation = z.object({
   resolvedAt: z.number().int().nullable(),
 });
 export type ToolInvocation = z.infer<typeof ToolInvocation>;
+
+/** 待确认工具调用的查询参数 */
+export const ToolListQuery = z.object({
+  /** 限定会话；不传表示全部会话 */
+  sessionId: z.string().max(64).optional(),
+});
+export type ToolListQuery = z.infer<typeof ToolListQuery>;
 
 /** 确认 / 拒绝一次写操作 */
 export const ConfirmInvocationInput = z.object({

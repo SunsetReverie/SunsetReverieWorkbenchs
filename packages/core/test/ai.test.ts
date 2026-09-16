@@ -8,6 +8,7 @@ import {
   estimateTokens,
   inputBudget,
   parseSseData,
+  trimToolBlocks,
   truncateMessages,
   wrapUntrusted,
   type ChatMessage,
@@ -268,5 +269,120 @@ describe('上下文窗口', () => {
   it('消息数与 token 估算一致', () => {
     const messages = [msg('user', 'abcd')];
     expect(estimateMessagesTokens(messages)).toBe(estimateTokens('abcd') + 4);
+  });
+});
+
+describe('★ 工具块的边界修复（截断后必须做）', () => {
+  /** 造一条 assistant（带工具调用） */
+  const assistantWithCalls = (ids: string[], content = ''): ChatMessage => ({
+    role: 'assistant',
+    content,
+    toolCalls: ids.map((id) => ({ id, name: 'list_todos', arguments: '{}' })),
+  });
+
+  const toolResult = (id: string): ChatMessage => ({
+    role: 'tool',
+    content: '结果',
+    toolCallId: id,
+  });
+
+  it('完整的工具块原样保留', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: '提问' },
+      assistantWithCalls(['call_A']),
+      toolResult('call_A'),
+      { role: 'assistant', content: '回答' },
+    ];
+
+    expect(trimToolBlocks(messages)).toHaveLength(4);
+  });
+
+  it('★ 不在工具块内部切断（截断落在中间时起点往后推）', () => {
+    // 模拟「从尾部累积」恰好丢掉了 call_A 的结果：
+    // assistant 在，但它两个调用只剩一个结果
+    const truncated: ChatMessage[] = [
+      assistantWithCalls(['call_A', 'call_B']),
+      toolResult('call_B'),
+      { role: 'assistant', content: '回答' },
+    ];
+
+    const trimmed = trimToolBlocks(truncated);
+
+    // assistant（结果不全）与残留的 call_B 结果都被丢掉，
+    // 只留下干净的结尾
+    expect(trimmed).toEqual([{ role: 'assistant', content: '回答' }]);
+  });
+
+  it('★ 孤儿 tool 消息被丢掉（它的 assistant 已不在）', () => {
+    const messages: ChatMessage[] = [
+      toolResult('call_A'),
+      toolResult('call_B'),
+      { role: 'assistant', content: '回答' },
+    ];
+
+    const trimmed = trimToolBlocks(messages);
+    expect(trimmed).toEqual([{ role: 'assistant', content: '回答' }]);
+  });
+
+  it('★ assistant 的调用结果不全时，它和残留结果一起被丢掉', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: '提问' },
+      assistantWithCalls(['call_A', 'call_B']),
+      toolResult('call_B'),
+      { role: 'assistant', content: '回答' },
+    ];
+
+    const trimmed = trimToolBlocks(messages);
+    // call_A 没有结果 → assistant 非法 → 连同后面的孤儿结果一起丢
+    expect(trimmed).toEqual([
+      { role: 'user', content: '提问' },
+      { role: 'assistant', content: '回答' },
+    ]);
+  });
+
+  it('没有工具调用时什么都不做（普通对话不受影响）', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: '提问' },
+      { role: 'assistant', content: '回答' },
+    ];
+
+    expect(trimToolBlocks(messages)).toEqual(messages);
+  });
+
+  it('全是工具消息时返回空数组（无合法起点）', () => {
+    expect(trimToolBlocks([toolResult('call_A')])).toEqual([]);
+  });
+
+  it('空列表不报错', () => {
+    expect(trimToolBlocks([])).toEqual([]);
+  });
+
+  it('与 truncateMessages 串起来用：截断后依然合法', () => {
+    const history: ChatMessage[] = [
+      { role: 'user', content: 'a'.repeat(200) },
+      assistantWithCalls(['call_A', 'call_B']),
+      toolResult('call_A'),
+      toolResult('call_B'),
+      { role: 'assistant', content: '回答' },
+    ];
+
+    // 故意给一个很紧的预算，制造「切在工具块内部」
+    const truncated = truncateMessages(history, { budget: 60 });
+    const trimmed = trimToolBlocks(truncated.messages);
+
+    // 无论预算多紧，结果里都不该出现「结果不全的 assistant」或孤儿 tool
+    const answered = new Set(trimmed.filter((m) => m.role === 'tool').map((m) => m.toolCallId));
+    for (const message of trimmed) {
+      if (message.role === 'assistant' && message.toolCalls) {
+        for (const call of message.toolCalls) expect(answered.has(call.id)).toBe(true);
+      }
+      if (message.role === 'tool') {
+        expect(
+          trimmed.some(
+            (m) => m.role === 'assistant' && m.toolCalls?.some((c) => c.id === message.toolCallId),
+          ),
+        ).toBe(true);
+      }
+    }
   });
 });

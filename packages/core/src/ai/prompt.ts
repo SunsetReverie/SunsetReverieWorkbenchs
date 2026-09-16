@@ -17,8 +17,15 @@ export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 export interface ChatMessage {
   role: ChatRole;
   content: string;
-  /** 工具消息对应的调用 id */
+  /** 工具消息对应的调用 id（仅 `role='tool'`） */
   toolCallId?: string;
+  /**
+   * assistant 请求的工具调用（仅 `role='assistant'`）。
+   *
+   * 有了它，`trimToolBlocks` 才能判断「这个 assistant 的调用是否都有了结果」——
+   * 只看消息列表里有没有 tool 消息是不够的，还得对得上 id。
+   */
+  toolCalls?: Array<{ id: string; name: string; arguments: string }>;
 }
 
 /** 系统提示词的构造选项 */

@@ -14,7 +14,7 @@ import {
 } from '@workbench/ui';
 import { useRouter } from 'vue-router';
 import ChatMessageBubble from '../components/ChatMessage.vue';
-import { useAiStore } from '../stores/ai';
+import { useAiStore, type ToolCard } from '../stores/ai';
 
 const ai = useAiStore();
 const router = useRouter();
@@ -65,6 +65,53 @@ const displayMessages = computed<ChatMessage[]>(() =>
     };
   }),
 );
+
+/**
+ * 按消息分组的工具卡片。
+ *
+ * 在 computed 里分组（而不是在模板里对每条消息调 `cardsOf`）：后者每次渲染
+ * 都会新建数组，等于让所有历史消息都重渲染一遍。
+ * 这里只在 `toolCards` 真的变化时才重算，且**没有卡片的消息**拿到的是
+ * 同一个空数组常量（引用稳定 → 子组件不更新）。
+ */
+const EMPTY_CARDS: ToolCard[] = [];
+
+const cardsByMessage = computed<Record<string, ToolCard[]>>(() => {
+  const map: Record<string, ToolCard[]> = {};
+
+  for (const card of Object.values(ai.toolCards)) {
+    if (!card.messageId) continue;
+    (map[card.messageId] ??= []).push(card);
+  }
+
+  return map;
+});
+
+/**
+ * 取某条消息的卡片。
+ *
+ * @param messageId 消息 id
+ * @returns 卡片列表（无卡片时返回同一个空数组）
+ */
+function cardsFor(messageId: string): ToolCard[] {
+  return cardsByMessage.value[messageId] ?? EMPTY_CARDS;
+}
+
+/**
+ * 确认 / 拒绝 / 撤销写操作。
+ */
+async function confirmTool(id: string, approve: boolean): Promise<void> {
+  scrollToBottom(true);
+  await ai.confirmTool(id, approve);
+  scrollToBottom(true);
+  if (ai.streamError) toast.error(ai.streamError.message);
+}
+
+async function undoTool(id: string): Promise<void> {
+  await ai.undoTool(id);
+  if (ai.streamError) toast.error(ai.streamError.message);
+  else toast.success('已撤销');
+}
 
 /* ==================== 自动滚动 ==================== */
 
@@ -254,6 +301,9 @@ watch(
 
 onMounted(async () => {
   await ai.loadSessions();
+  // 刷新页面后把「待确认」的卡片补回来：它们的状态在服务端，
+  // 本地内存里已经没有了
+  await ai.loadPendingInvocations();
   scrollToBottom(true);
   // 进入页面就聚焦输入框：这是个「坐下来就问」的界面
   composerRef.value?.focus();
@@ -351,7 +401,11 @@ const SUGGESTIONS = [
             :key="message.id"
             :message="message"
             :streaming="ai.streaming && message.id === ai.streamingId"
+            :tools="cardsFor(message.id)"
             @regenerate="regenerate"
+            @confirm-tool="(id: string) => confirmTool(id, true)"
+            @reject-tool="(id: string) => confirmTool(id, false)"
+            @undo-tool="undoTool"
           />
         </div>
 
