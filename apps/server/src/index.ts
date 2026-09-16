@@ -5,6 +5,10 @@ import { describeEnv, getEnv } from './config/env';
 import { closeDatabase, openDatabase } from './db/client';
 import { migrate } from './db/migrate';
 import { startBackupScheduler, stopBackupScheduler } from './services/backup-scheduler';
+import {
+  startNotificationScheduler,
+  stopNotificationScheduler,
+} from './services/notification-scheduler';
 import { reconcileStreaming } from './repositories/ai.repo';
 
 /**
@@ -49,6 +53,7 @@ async function main(): Promise<void> {
     try {
       // 先停后台任务：让它不再发起新的打包，再关服务与数据库
       stopBackupScheduler();
+      stopNotificationScheduler();
       await app.close();
       closeDatabase();
       process.exit(0);
@@ -68,6 +73,7 @@ async function main(): Promise<void> {
     // 备份调度放在监听成功之后：端口没起来时先不管备份，
     // 免得「启动失败」的排查现场里还混着一次打包 IO
     startBackupScheduler(app.log);
+    startNotificationScheduler(app.log);
   } catch (error) {
     app.log.error({ err: error }, '服务启动失败');
     closeDatabase();

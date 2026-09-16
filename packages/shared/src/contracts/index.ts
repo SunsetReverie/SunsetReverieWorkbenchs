@@ -8,6 +8,7 @@ export * from './search';
 export * from './bookmark';
 export * from './file';
 export * from './pomodoro';
+export * from './notification';
 export * from './stats';
 export * from './system';
 export * from './ai';

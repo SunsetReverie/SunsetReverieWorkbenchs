@@ -4,6 +4,7 @@ import { authRoutes } from './auth.route';
 import { bookmarkRoutes } from './bookmark.route';
 import { fileRoutes } from './file.route';
 import { noteRoutes } from './note.route';
+import { notificationRoutes } from './notification.route';
 import { pomodoroRoutes } from './pomodoro.route';
 import { searchRoutes } from './search.route';
 import { systemRoutes } from './system.route';
@@ -30,6 +31,7 @@ export async function registerRoutes(app: AppFastify): Promise<void> {
   await app.register(bookmarkRoutes);
   await app.register(fileRoutes);
   await app.register(pomodoroRoutes);
+  await app.register(notificationRoutes);
   await app.register(statsRoutes);
   await app.register(searchRoutes);
   await app.register(systemRoutes);

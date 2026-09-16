@@ -244,11 +244,17 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
    */
   function announce(planned: number, completed: boolean): void {
     if (!notifyOnEnd.value) return;
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
 
     const minutes = Math.round(planned / 60);
+    const isFocusPhase = progress.value.phase === 'focus';
+
+    // 记入通知中心（业务记录）：服务端只记账，计时在前端
+    void recordNotification(planned, completed, isFocusPhase);
+
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+
     const body = completed
-      ? progress.value.phase === 'focus'
+      ? isFocusPhase
         ? `休息一下吧（${minutes} 分钟已完成）`
         : '休息结束，继续专注'
       : '本次计时已中断';
@@ -258,6 +264,61 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
       new Notification('番茄钟', { body });
     } catch {
       // 某些环境（权限被撤销、非安全上下文）构造会抛错，忽略即可
+    }
+  }
+
+  /**
+   * 把阶段结束记入通知中心。
+   *
+   * ## 为什么这件事和桌面弹窗分开写
+   *
+   * 上面那个 `announce` 会在**浏览器未授权通知**时直接返回，
+   * 而「记一笔历史」和「弹一个窗」是两件事：用户拒绝了弹窗权限，
+   * 不代表他不想要通知中心里的记录。
+   *
+   * ## 为什么关掉开关就连记录也不写
+   *
+   * 设置项叫「番茄钟提醒」。关掉之后如果仍在通知中心里累积未读，
+   * 顶栏会出现一个消不掉的红点 —— 而**红点本身就是一种打扰**。
+   * 只关弹窗而继续攒红点，会让人觉得这个开关根本没生效。
+   *
+   * ## 失败必须静默
+   *
+   * 这是一个「顺手记一笔」的动作。它失败（离线、服务重启中）不该
+   * 影响计时器的主流程，更不该弹错误提示打断用户。
+   *
+   * @param planned 计划秒数
+   * @param completed 是否完整走完
+   * @param isFocusPhase 刚结束的是否为专注阶段
+   */
+  async function recordNotification(
+    planned: number,
+    completed: boolean,
+    isFocusPhase: boolean,
+  ): Promise<void> {
+    const minutes = Math.round(planned / 60);
+    const title = !completed
+      ? '计时已中断'
+      : isFocusPhase
+        ? `专注 ${minutes} 分钟完成`
+        : '休息结束';
+
+    try {
+      await api.post('/notifications', {
+        type: 'pomodoro_end',
+        title,
+        body: completed
+          ? isFocusPhase
+            ? '休息一下吧'
+            : '继续下一个专注'
+          : '本次计时未走完，不计入专注时长',
+      });
+
+      // 立刻更新顶栏红点，不等下一次轮询（最多要等 30 秒）
+      const { useNotificationStore } = await import('./notification');
+      await useNotificationStore().loadUnread();
+    } catch {
+      // 记账失败不影响计时（见上方说明）
     }
   }
 

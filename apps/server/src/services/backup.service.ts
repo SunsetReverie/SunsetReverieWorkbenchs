@@ -247,10 +247,50 @@ export async function createBackup(): Promise<BackupEntry> {
 
   inFlight = true;
   try {
-    return await writeBackup();
+    const entry = await writeBackup();
+
+    /*
+     * 留痕。设计稿要求「成功 / 失败都要留痕」—— 备份是**没有反馈就不确定
+     * 有没有发生**的操作：成功了没人知道，失败了也不知道，
+     * 等到真需要恢复时才发现最近三个月一份都没成功。
+     */
+    recordBackupNotification(true, `已保存 ${Math.round(entry.bytes / 1024)} KB`);
+
+    return entry;
+  } catch (error) {
+    recordBackupNotification(
+      false,
+      error instanceof Error ? error.message : '原因未知，详见服务端日志',
+    );
+    throw error;
   } finally {
     inFlight = false;
   }
+}
+
+/**
+ * 写一条备份通知。
+ *
+ * ⚠️ 记账失败**绝不能**影响备份本身：备份的价值是磁盘上那个文件，
+ * 而不是通知中心里的一行字。因此这里吞掉所有异常。
+ *
+ * 用动态 import 而不是顶部静态导入：备份模块会被迁移脚本、
+ * 命令行工具（`pnpm backup`）直接引用，那些场景下没有通知中心，
+ * 静态依赖会把整个 service 图拖进来。
+ *
+ * @param ok 是否成功
+ * @param detail 补充说明
+ */
+function recordBackupNotification(ok: boolean, detail: string): void {
+  void import('./notification.service')
+    .then((module) => {
+      module.createNotification({
+        type: 'backup',
+        title: ok ? '自动备份已完成' : '自动备份失败',
+        body: detail,
+      });
+    })
+    .catch(() => undefined);
 }
 
 /**

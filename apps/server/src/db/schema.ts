@@ -593,6 +593,57 @@ export const webPageCache = sqliteTable(
   ],
 );
 
+/**
+ * 通知中心。
+ *
+ * ## 为什么不做「未读数」计数列
+ *
+ * 直接 `COUNT(*) WHERE is_read = 0`。个人规模下不需要优化，
+ * 而计数列与真实数据不一致（漏加一次、漏减一次）是**更难排查**的问题 ——
+ * 那时界面上会有一个永远消不掉的红点，或者一条明明没读的通知不见了。
+ *
+ * ## 为什么存 `related_type` / `related_id` 而不是链接
+ *
+ * 通知要能点击跳转。存 id 而不是拼好的路径，是为了让前端决定跳法
+ * （详情弹窗还是整页跳转），也避免日后路由一变，历史通知里的链接全部失效。
+ */
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    /** todo_due | todo_overdue | pomodoro_end | backup | system */
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    isRead: integer('is_read', { mode: 'boolean' }).notNull().default(false),
+    /** todo | note | bookmark | file；为空表示这条通知不可跳转 */
+    relatedType: text('related_type'),
+    relatedId: text('related_id'),
+    createdAt: integer('created_at').notNull(),
+    readAt: integer('read_at'),
+  },
+  (table) => [
+    /*
+     * 三个索引都声明为**升序**。
+     *
+     * 设计稿里写的是 `created_at DESC`，但这里不需要 —— SQLite 会反向
+     * 扫索引，`WHERE is_read = 0 ORDER BY created_at DESC` 照样走
+     * (is_read, created_at) 这个索引。而且当前 drizzle 版本不接受
+     * 索引列上的 `.desc()`（直接报错），写升序也省掉一个无用分歧。
+     *
+     * 未读列表是最高频的查询。
+     */
+    index('idx_notifications_unread').on(table.isRead, table.createdAt),
+    // 全量列表与「按天分组」
+    index('idx_notifications_time').on(table.createdAt),
+    /*
+     * 幂等去重会按 (type, related_id, 本地日) 查 —— 见 notifications.service.ts。
+     * 没有这个索引，定时任务每 5 分钟就会全表扫一次去重检查。
+     */
+    index('idx_notifications_rel').on(table.type, table.relatedId, table.createdAt),
+  ],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -616,4 +667,5 @@ export const schema = {
   toolInvocations,
   webApprovals,
   webPageCache,
+  notifications,
 };

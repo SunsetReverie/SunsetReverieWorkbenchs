@@ -23,6 +23,7 @@ import { useNotesStore } from '../stores/notes';
 import { useBookmarksStore } from '../stores/bookmarks';
 import { useFilesStore } from '../stores/files';
 import { useAiStore } from '../stores/ai';
+import { useNotificationStore } from '../stores/notification';
 import { usePomodoroStore } from '../stores/pomodoro';
 
 import { useAutoLock } from '../composables/useAutoLock';
@@ -39,6 +40,7 @@ const bookmarks = useBookmarksStore();
 const files = useFilesStore();
 const ai = useAiStore();
 const pomodoro = usePomodoroStore();
+const notification = useNotificationStore();
 
 /**
  * 侧栏导航配置。
@@ -58,6 +60,7 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
   { key: 'pomodoro', label: '番茄钟', icon: 'timer', to: '/pomodoro' },
   { key: 'tools', label: '工具箱', icon: 'tools', to: '/tools' },
   { key: 'stats', label: '数据看板', icon: 'chart', to: '/stats' },
+  { key: 'notifications', label: '通知中心', icon: 'bell', to: '/notifications' },
   { key: 'settings', label: '设置', icon: 'settings', to: '/settings' },
 ];
 
@@ -117,6 +120,15 @@ const drawerOpen = ref(false);
 const commandOpen = ref(false);
 
 onMounted(async () => {
+  /*
+   * 未读数轮询只在布局层启动一次。
+   *
+   * 放这里而不是放通知页：红点要在**任何页面**都能更新，
+   * 而布局是唯一一个跨页面存活的地方。
+   */
+  notification.startPolling();
+  void notification.loadUnread();
+
   window.addEventListener('keydown', onGlobalKeydown);
 
   /*
@@ -169,6 +181,7 @@ async function handleLogout(): Promise<void> {
   bookmarks.reset();
   files.reset();
   ai.reset();
+  notification.reset();
   pomodoro.reset();
   void router.push({ name: 'login' });
 }
@@ -316,7 +329,20 @@ function openPalette(): void {
             @click="theme.toggleTheme()"
           />
 
-          <WbIconButton icon="bell" label="通知" />
+          <!--
+            通知入口。
+            未读时在按钮右上角点一个红点，并把未读数写进 aria-label ——
+            红点对读屏软件是不可见的，只靠颜色传达「有几条未读」
+            等于对这部分用户完全没传达。
+          -->
+          <span class="bell">
+            <WbIconButton
+              icon="bell"
+              :label="notification.unread > 0 ? `通知，${notification.unread} 条未读` : '通知'"
+              @click="router.push({ name: 'notifications' })"
+            />
+            <i v-if="notification.unread > 0" class="bell__dot" />
+          </span>
 
           <WbAvatar :text="auth.user?.avatarText || 'X'" size="sm" />
         </div>
@@ -591,6 +617,30 @@ function openPalette(): void {
   align-items: center;
   gap: @space-2;
   margin-left: auto;
+}
+
+/* 铃铛与未读红点的包裹层：红点要相对按钮定位，
+   因此不能直接挂在按钮上（WbIconButton 内部结构不该被外部改） */
+.bell {
+  position: relative;
+  display: inline-flex;
+}
+
+.bell__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+
+  background: var(--wb-color-danger, var(--wb-color-warning));
+  /* 描一圈底色，让红点在任何图标上都看得清 */
+  box-shadow: 0 0 0 1.5px var(--wb-color-surface-solid);
+
+  /* 纯装饰元素：未读数已经写在按钮的 aria-label 里 */
+  pointer-events: none;
 }
 
 /* 注意：顶栏刻意**不放**玻璃浓度控件 ——
