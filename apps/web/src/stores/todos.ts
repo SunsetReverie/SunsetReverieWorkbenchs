@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import { buildSortPatches } from '@workbench/core';
 import {
   type CreateTodoInput,
   type Paginated,
@@ -103,6 +104,50 @@ export const useTodosStore = defineStore('todos', () => {
       if (!append) list.value = [];
     } finally {
       loading.value = false;
+    }
+  }
+
+  /**
+   * 提交一次拖拽排序。
+   *
+   * ## 两条必须在本地同步的东西
+   *
+   * 1. **列表顺序**：乐观更新，否则要等一个往返才看到结果，拖完闪一下很别扭。
+   * 2. **每条的 `sortOrder`**：★ 这条容易漏。下一次拖拽是拿**列表里的
+   *    `sortOrder`** 去算补丁的（见 `buildSortPatches`），不同步的话
+   *    第二次拖拽会基于过期值计算，于是「拖第二下的时候顺序会跳」。
+   *
+   * ## 失败时重新拉取而不是回滚到旧数组
+   *
+   * 记住旧数组再还原看起来更省一次请求，但「旧数组」在并发下未必
+   * 还是真相（另一个标签页可能改过）。重新拉取拿到的是**服务端的真实顺序**，
+   * 而这种时候正确比省一次请求重要。
+   *
+   * @param orderedIds 拖拽后的完整 id 顺序（即当前可见的那一批）
+   * @throws Error 提交失败
+   */
+  async function reorder(orderedIds: string[]): Promise<void> {
+    const visible = list.value.map((todo) => ({ id: todo.id, sortOrder: todo.sortOrder }));
+    const patches = buildSortPatches(visible, orderedIds);
+
+    const byId = new Map(list.value.map((todo) => [todo.id, todo]));
+    const sortById = new Map(patches.map((patch) => [patch.id, patch.sortOrder]));
+
+    // 乐观更新：顺序 + sortOrder 一起改
+    list.value = orderedIds
+      .map((id) => {
+        const todo = byId.get(id);
+        if (!todo) return null;
+
+        return { ...todo, sortOrder: sortById.get(id) ?? todo.sortOrder };
+      })
+      .filter((todo): todo is Todo => todo !== null);
+
+    try {
+      await api.post('/todos/reorder', { items: patches });
+    } catch (error) {
+      await fetchList();
+      throw error;
     }
   }
 
@@ -252,6 +297,7 @@ export const useTodosStore = defineStore('todos', () => {
     hasActiveFilters,
     fetchList,
     fetchStats,
+    reorder,
     refresh,
     setFilter,
     setKeyword,

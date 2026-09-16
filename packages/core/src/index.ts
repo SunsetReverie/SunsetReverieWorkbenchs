@@ -12,6 +12,7 @@
  */
 export * from './time';
 export * from './todo/due-state';
+export * from './todo/reorder';
 export * from './search/cjk';
 export * from './markdown/plain-text';
 export * from './net/url';

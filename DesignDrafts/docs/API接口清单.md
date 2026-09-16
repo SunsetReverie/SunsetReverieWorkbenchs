@@ -81,7 +81,35 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 | DELETE | `/todos/:id`        | 软删除（级联软删子任务）                                                                                                                         |
 | POST   | `/todos/:id/toggle` | 切换完成态。完成时写入 `completed_at`；若有未完成子任务，响应带 `warning` 字段                                                                   |
 | POST   | `/todos/reorder`    | 拖拽排序。`{ items: [{ id, sortOrder, parentId? }] }`                                                                                            |
-| GET    | `/todos/stats`      | 侧栏统计：`{ progress: { done, total, percent }, counts: { doing, overdue, done }, tagCloud: [...] }`                                            |
+
+### 3.1.1 `reorder` 的排序位语义（实现时定下来的）
+
+**客户端不得把可见项重编号为 `0..n-1`。**
+
+待办列表**始终是筛选 + 分页的**，把可见项重编号会让它们与看不见的任务
+落在同一 `sortOrder` 上。撞位的后果不是报错，而是排序**不确定**：
+SQLite 对相同 `sortOrder` 的行不保证顺序，表现为「清空筛选后顺序是乱的，
+刷新一下又换一种乱法」。
+
+正确做法是**只调换可见项已经占据的那些位次**：
+
+```
+库内 6 个顶层任务，sortOrder 1..6
+筛选后只显示 2 号与 5 号 → 把这两个值收集起来升序排好 [2, 5]
+按新顺序发回：3 号那条拿 2、1 号那条拿 5
+```
+
+位次集合没有变化，因此：不可能与看不见的任务撞位；
+看不见的任务之间的相对顺序不受影响；可见项之间的新顺序完全由用户决定。
+附带好处是不需要「找空隙」或引入小数（`sortOrder` 在契约里是整数）。
+
+这套计算在 `packages/core/src/todo/reorder.ts`（纯函数，有 24 项测试），
+桌面端可直接复用。
+
+**拖拽表达的是「在我能看到的这一批里，我要它排在这里」。**
+清空筛选后，被拖动的任务会停在它原来占的那个位次上，与看不见的任务交错 ——
+这是对该意图最忠实的解释，也是前端在拖拽时不给「绝对位置」承诺的原因。
+| GET | `/todos/stats` | 侧栏统计：`{ progress: { done, total, percent }, counts: { doing, overdue, done }, tagCloud: [...] }` |
 
 **筛选器与设计稿 pill 的对应**
 

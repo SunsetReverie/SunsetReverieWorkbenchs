@@ -25,6 +25,7 @@ import {
 } from '@workbench/ui';
 import type { Todo, TodoPriority } from '@workbench/shared';
 import { useTodosStore, type TodoFilter } from '../stores/todos';
+import { useDragSort } from '../composables/useDragSort';
 
 const store = useTodosStore();
 
@@ -37,6 +38,25 @@ const store = useTodosStore();
  * 页面开着不动时「今天 14:00」永远不会变成「已逾期」。
  * 每分钟更新一次即可 —— 显示精度就是分钟。
  */
+/**
+ * 拖拽排序。
+ *
+ * 落位后走 store 的 `reorder` —— 它负责算「位次补丁」（见 core 的
+ * `buildSortPatches`：只在可见项**已占据的位次**之间调换，
+ * 因此不会与筛选/分页之外的任务撞位）。
+ */
+const { setContainer, draggingId, showIndicatorBefore, showIndicatorAtEnd, startDrag, move } =
+  useDragSort<Todo>({
+    items: () => store.list,
+    onDrop: async (orderedIds) => {
+      try {
+        await store.reorder(orderedIds);
+      } catch {
+        toast.error('排序保存失败，已恢复原顺序');
+      }
+    },
+  });
+
 const now = ref(Date.now());
 let clock: number | null = null;
 
@@ -455,13 +475,43 @@ async function onTagClick(tagId: string): Promise<void> {
         </template>
 
         <!-- 列表 -->
-        <ul v-else class="task-list">
+        <!--
+              用**函数式 ref** 把容器交给组合式函数。
+              字符串 `ref="容器名"` 由编译器在运行时按名字查找，类型检查看不到，
+              于是那个 ref 会被判成「声明了没使用」；
+              而 `:ref="容器ref"` 又会被当成一个值而不是 ref，同样通不过类型检查。
+            -->
+        <ul v-else :ref="setContainer" class="task-list">
           <li
-            v-for="todo in store.list"
+            v-for="(todo, index) in store.list"
             :key="todo.id"
             class="task"
-            :class="{ 'is-done': todo.status === 'done' }"
+            :class="{
+              'is-done': todo.status === 'done',
+              'is-dragging': draggingId === todo.id,
+              'is-drop-before': showIndicatorBefore(index),
+            }"
+            data-sort-row
+            :data-sort-id="todo.id"
           >
+            <!--
+              拖拽手柄。
+              绑在**手柄**而不是整行上：整行可拖的话，点复选框、
+              点下拉菜单都会变成一次拖拽的开始。
+              同时提供 Alt + 上/下 的键盘操作 —— 只能用鼠标拖的话，
+              键盘与读屏用户完全无法重排列表。
+            -->
+            <button
+              class="task__handle"
+              type="button"
+              :aria-label="`拖动排序：${todo.title}（也可按 Alt 加上下方向键）`"
+              @pointerdown="startDrag($event, todo.id)"
+              @keydown.alt.up.prevent="move(todo.id, -1)"
+              @keydown.alt.down.prevent="move(todo.id, 1)"
+            >
+              <WbIcon name="grip" :size="14" />
+            </button>
+
             <WbCheckbox
               :model-value="todo.status === 'done'"
               :aria-label="`标记「${todo.title}」为${todo.status === 'done' ? '未完成' : '已完成'}`"
@@ -505,6 +555,13 @@ async function onTagClick(tagId: string): Promise<void> {
               @select="(key) => onRowAction(key, todo)"
             />
           </li>
+
+          <!--
+            末尾的落位指示线。
+            没有它的话「拖到最后一个之后」没有任何视觉反馈 ——
+            只能靠松手之后看结果，而那时候已经晚了。
+          -->
+          <li v-if="showIndicatorAtEnd" class="task-drop-end" aria-hidden="true" />
         </ul>
       </section>
 
@@ -706,6 +763,90 @@ async function onTagClick(tagId: string): Promise<void> {
    刻意**不用玻璃**：滚动容器里几十个元素各带一次 backdrop-filter
    会明显掉帧（见 docs/设计系统与组件库.md §5.4）。
    这里用半透明底色 + 描边达到同样的层次感，代价低得多。 */
+/* ==================== 拖拽排序 ==================== */
+
+.task {
+  /* 落位指示线是绝对定位的伪元素，父级需要有定位上下文 */
+  position: relative;
+}
+
+.task__handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex: none;
+  width: 18px;
+  /* 与复选框顶端对齐：手柄比正文矮，用上外边距对齐第一行文字 */
+  margin-top: 2px;
+
+  color: var(--wb-color-text-3);
+  cursor: grab;
+
+  /*
+   * 触屏必须显式关掉滚动接管，否则「按住往下拖」会被浏览器
+   * 当成滚动手势，拖拽完全不会开始 —— 而桌面端看不出任何问题。
+   */
+  touch-action: none;
+
+  /* 默认半透明，悬停/聚焦时才明显：手柄常驻会与内容抢注意力 */
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+
+  .focus-ring();
+
+  &:hover,
+  &:focus-visible {
+    opacity: 1;
+    color: var(--wb-color-text-1);
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.task:hover .task__handle {
+  opacity: 0.85;
+}
+
+/* 被拖起来的那一行：变淡并浮起来，表示「它正在跟着指针走」 */
+.task.is-dragging {
+  opacity: 0.55;
+  /* 用项目里现有的最大一档阴影。审计脚本会挡住「写了一个不存在的变量」——
+     我第一版写的是 `--wb-shadow-lg`（没有这个变量），
+     而浏览器对未定义的变量是**静默丢弃**，界面上完全看不出问题。 */
+  box-shadow: var(--wb-shadow-panel);
+  /* 拖拽期间不要有过渡，否则会追着指针爬 */
+  transition: none;
+}
+
+/*
+ * 落位指示线。
+ *
+ * 画在行的**上边缘**：它表示「松手后会插到这里」。
+ * 用主色的实线而不是虚线 —— 虚线在玻璃背景上很容易看不清。
+ */
+.task.is-drop-before::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+
+  height: 2px;
+  border-radius: 2px;
+  background: var(--wb-color-primary);
+}
+
+/* 列表末尾的落位指示线（拖到最下方时） */
+.task-drop-end {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--wb-color-primary);
+}
+
 .task-list {
   display: flex;
   flex-direction: column;
