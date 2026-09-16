@@ -328,6 +328,44 @@ export function counts(now: number): TodoCounts {
 }
 
 /**
+ * 取看板统计所需的任务字段。
+ *
+ * ## 为什么也只看顶层任务
+ *
+ * 与 `counts()` 保持一致（那里有 `isNull(parentId)`）。这不是随手加的：
+ * 侧栏的「已逾期」与看板上的「已逾期」是同一个指标，
+ * 两处口径不同会让用户在同一天看到两个不同的数字 ——
+ * 而那时他会怀疑整个统计模块，而不是去查是哪一处多算了一层子任务。
+ *
+ * 软删除的任务同样排除：删掉的任务不该影响完成率。
+ *
+ * @returns 精简的任务行
+ */
+export function listForStats(): Array<{
+  id: string;
+  title: string;
+  status: string;
+  dueAt: number | null;
+  completedAt: number | null;
+  createdAt: number;
+}> {
+  return getDb()
+    .select({
+      id: todos.id,
+      // 标题用于 CSV 导出：只导数字的话用户拿到手仍然没法核对，
+      // 而「这个月我到底完成了哪些事」才是导出真正想回答的问题
+      title: todos.title,
+      status: todos.status,
+      dueAt: todos.dueAt,
+      completedAt: todos.completedAt,
+      createdAt: todos.createdAt,
+    })
+    .from(todos)
+    .where(and(isNull(todos.deletedAt), isNull(todos.parentId)))
+    .all();
+}
+
+/**
  * 覆盖式设置待办的标签关联。
  *
  * @param todoId 待办 id

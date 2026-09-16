@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, gte, isNull, like, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { NoteListQuery } from '@workbench/shared';
 import { getDb } from '../db';
 import { noteFolders, noteTags, notes } from '../db/schema';
@@ -344,6 +344,29 @@ export function listAllForIndex(): Array<{
     })
     .from(notes)
     .where(isNull(notes.deletedAt))
+    .all();
+}
+
+/**
+ * 取某个时间段内创建的笔记（只取时间字段）。
+ *
+ * 返回**逐条的时间**而不是一个计数：看板既要「区间总数」（概览卡片），
+ * 也要「按天的数量」（CSV 明细与热力图旁的对照），
+ * 而两次查询之间可能有新笔记写入，两个数字就会对不上。
+ * 一次取回、本地聚合，是这里唯一能保证自洽的做法。
+ *
+ * @param from 起始时间（含）
+ * @param to 结束时间（不含）
+ * @returns 创建时间与标题
+ */
+export function listCreatedInRange(
+  from: number,
+  to: number,
+): Array<{ createdAt: number; title: string }> {
+  return getDb()
+    .select({ createdAt: notes.createdAt, title: notes.title })
+    .from(notes)
+    .where(and(isNull(notes.deletedAt), gte(notes.createdAt, from), lt(notes.createdAt, to)))
     .all();
 }
 
