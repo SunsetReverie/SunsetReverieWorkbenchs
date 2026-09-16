@@ -24,6 +24,7 @@ import { useBookmarksStore } from '../stores/bookmarks';
 import { useFilesStore } from '../stores/files';
 import { useAiStore } from '../stores/ai';
 import { useNotificationStore } from '../stores/notification';
+import { useTagsStore } from '../stores/tags';
 import { usePomodoroStore } from '../stores/pomodoro';
 
 import { useAutoLock } from '../composables/useAutoLock';
@@ -41,6 +42,7 @@ const files = useFilesStore();
 const ai = useAiStore();
 const pomodoro = usePomodoroStore();
 const notification = useNotificationStore();
+const tags = useTagsStore();
 
 /**
  * 侧栏导航配置。
@@ -182,6 +184,7 @@ async function handleLogout(): Promise<void> {
   files.reset();
   ai.reset();
   notification.reset();
+  tags.reset();
   pomodoro.reset();
   void router.push({ name: 'login' });
 }

@@ -26,6 +26,7 @@ import {
 import type { Todo, TodoPriority } from '@workbench/shared';
 import { useTodosStore, type TodoFilter } from '../stores/todos';
 import { useDragSort } from '../composables/useDragSort';
+import TagPicker from '../components/TagPicker.vue';
 
 const store = useTodosStore();
 
@@ -77,6 +78,8 @@ const editing = ref<Todo | null>(null);
 const editTitle = ref('');
 const editPriority = ref<TodoPriority>('mid');
 const editDueAt = ref<number | null>(null);
+/** 编辑弹窗里的标签（保存时随其它字段一起提交） */
+const editTagIds = ref<string[]>([]);
 
 /** 优先级选项 */
 const PRIORITY_OPTIONS = [
@@ -340,6 +343,9 @@ function openEdit(todo: Todo): void {
   editTitle.value = todo.title;
   editPriority.value = todo.priority;
   editDueAt.value = todo.dueAt;
+  // 复制一份：直接引用 todo.tagIds 会让弹窗里的改动立刻反映到列表行上，
+  // 而取消编辑时又不会回滚
+  editTagIds.value = [...todo.tagIds];
 }
 
 /** 保存编辑 */
@@ -359,6 +365,7 @@ async function submitEdit(): Promise<void> {
       title,
       priority: editPriority.value,
       dueAt: editDueAt.value,
+      tagIds: editTagIds.value,
       // 带版本号：若期间在别处改过，会得到明确的冲突提示而不是静默覆盖
       expectedUpdatedAt: target.updatedAt,
     });
@@ -783,6 +790,11 @@ async function onTagClick(tagId: string): Promise<void> {
         <div class="edit-form__row">
           <span class="edit-form__label">截止日期</span>
           <WbDateInput v-model="editDueAt" aria-label="截止日期" />
+        </div>
+        <div class="edit-form__row">
+          <span class="edit-form__label">标签</span>
+          <!-- 这里只改草稿，提交由「保存」统一完成（与标题/优先级一致） -->
+          <TagPicker v-model:tag-ids="editTagIds" />
         </div>
         <WbDivider spacing="sm" />
         <p class="hint">带版本号提交：若这条待办在此期间被别处修改过，会提示冲突而不是静默覆盖。</p>

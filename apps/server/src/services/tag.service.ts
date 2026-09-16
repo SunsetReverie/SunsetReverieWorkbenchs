@@ -27,10 +27,14 @@ function toDto(row: tagRepo.TagRow): Tag {
 /**
  * 列出全部标签（含使用次数）。
  *
+ * 用量走**跨模块合计**（`listWithGlobalUsage`）：这个接口是全局标签字典，
+ * 标签选择器与标签云都读它。只算待办的话，一个只被笔记用过的标签
+ * 会显示用量 0 —— 而它明明在用。
+ *
  * @returns 按使用次数倒序的标签列表
  */
 export function listTags(): TagWithUsage[] {
-  return tagRepo.listWithUsage().map((row) => ({
+  return tagRepo.listWithGlobalUsage().map((row) => ({
     ...toDto(row),
     usageCount: Number(row.usageCount),
   }));

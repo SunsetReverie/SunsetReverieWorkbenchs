@@ -1,12 +1,24 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import { getDb } from '../db';
-import { tags, todoTags, todos } from '../db/schema';
+import { bookmarkTags, bookmarks, noteTags, notes, tags, todoTags, todos } from '../db/schema';
 
 /**
  * 标签仓储。
  *
  * 标签是**跨模块共用**的（待办 / 笔记 / 收藏），因此这里不按模块隔离。
- * 使用次数按模块分别统计，待办模块只算 todo_tags。
+ *
+ * ## 使用次数有两份口径，这是刻意的
+ *
+ * - `listWithUsage()`：**只算待办**。待办侧栏的标签云用它，
+ *   而那里的标签是**筛选入口** —— 把「只被笔记用过」的标签列进去，
+ *   点一下什么也筛不出来，反而像坏了。
+ * - `listWithGlobalUsage()`：**跨三个模块合计**。`GET /tags` 用它，
+ *   那是给「标签选择器」这类**全局字典**场景用的：
+ *   只被笔记用过的标签在那里显示用量 0 显然不对。
+ *
+ * 两份口径各服务一个真实需求，而不是「一处对了另一处将就」。
+ * 合成一份的话，要么待办侧栏出现筛不出东西的标签，
+ * 要么选择器里的用量是错的。
  */
 
 /** 标签行 */
@@ -37,11 +49,75 @@ export function listAll(): TagRow[] {
  * @returns 按使用次数倒序
  */
 export function listWithUsage(): TagWithUsageRow[] {
+  /*
+   * ⚠️ 与 `listWithGlobalUsage` 同一个坑：必须显式限定成 `"tags"."id"`。
+   *
+   * 这里原本写的是 `${tags.id}`，drizzle 会渲染成不带表名的 `"id"`，
+   * 而这段 SQL 在子查询里 —— 那里的 `"id"` 解析成子查询自己那张表的列，
+   * 于是条件永远不成立，用量**恒为 0**。
+   *
+   * 这个 bug 一直存在却没被发现：标签云只显示名字、不显示这个数字，
+   * `ORDER BY usage_count DESC` 在全是 0 时就退化成按名称排序，
+   * 看起来完全正常。是「加一个会显示用量的选择器」才把它照出来的。
+   */
+  const tagIdColumn = sql`${sql.identifier('tags')}.${sql.identifier('id')}`;
+
   const usageCount = sql<number>`(
     SELECT COUNT(*)
     FROM ${todoTags} tt
     JOIN ${todos} t ON t.id = tt.todo_id
-    WHERE tt.tag_id = ${tags.id} AND t.deleted_at IS NULL
+    WHERE tt.tag_id = ${tagIdColumn} AND t.deleted_at IS NULL
+  )`;
+
+  return getDb()
+    .select({
+      id: tags.id,
+      name: tags.name,
+      color: tags.color,
+      createdAt: tags.createdAt,
+      usageCount,
+    })
+    .from(tags)
+    .orderBy(desc(usageCount), tags.name)
+    .all();
+}
+
+/**
+ * 列出全部标签，使用次数**跨模块合计**。
+ *
+ * 与 `listWithUsage()` 的区别见文件头：那份只算待办（供待办侧栏的筛选云），
+ * 这份是全局字典的真实用量（供标签选择器）。
+ *
+ * 三个子查询都排除软删除的实体：删掉一篇笔记之后，
+ * 它用过的标签不该继续记着那个用量。
+ *
+ * @returns 按用量倒序的标签列表
+ */
+export function listWithGlobalUsage(): TagWithUsageRow[] {
+  /*
+   * ⚠️ 必须显式限定成 `"tags"."id"`，不能写 `${tags.id}`。
+   *
+   * drizzle 在这里把 `${tags.id}` 渲染成**不带表名的** `"id"`
+   * （它按「外层查询里这个列没有歧义」来处理）。而这段 SQL 位于
+   * **子查询内部**，那里的 `"id"` 会先解析成子查询自己那张表的列 ——
+   * 于是 `tt.tag_id = "id"` 永远匹配不上，用量恒为 0，且**不报任何错**。
+   *
+   * 这个坑是靠打印生成的 SQL（`.toSQL()`）才定位到的：手写同样逻辑的
+   * SQL 结果正确，说明问题不在思路而在渲染。测试先发现的症状是
+   * 「四条用量断言全部期望 1、实得 0」。
+   */
+  const tagIdColumn = sql`${sql.identifier('tags')}.${sql.identifier('id')}`;
+
+  const usageCount = sql<number>`(
+    (SELECT COUNT(*) FROM ${todoTags} tt
+      JOIN ${todos} t ON t.id = tt.todo_id
+      WHERE tt.tag_id = ${tagIdColumn} AND t.deleted_at IS NULL)
+    + (SELECT COUNT(*) FROM ${noteTags} nt
+        JOIN ${notes} n ON n.id = nt.note_id
+        WHERE nt.tag_id = ${tagIdColumn} AND n.deleted_at IS NULL)
+    + (SELECT COUNT(*) FROM ${bookmarkTags} bt
+        JOIN ${bookmarks} b ON b.id = bt.bookmark_id
+        WHERE bt.tag_id = ${tagIdColumn} AND b.deleted_at IS NULL)
   )`;
 
   return getDb()

@@ -182,6 +182,39 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   /**
+   * 保存标签（**即改即存**，不走防抖）。
+   *
+   * ## 为什么不能复用 `patchLocal` 的自动保存
+   *
+   * 那条路径的防抖回调**只提交 `contentMd`**（见 `patchLocal` 的实现），
+   * 因此把 `tagIds` 交给它，改动会停在本地、永远不发出去 ——
+   * 界面显示得好好的，刷新一下就没了。
+   *
+   * 而且标签点击是**离散的主动操作**（点一下就是要存），不像打字那样需要合并，
+   * 直接提交比等 800ms 更符合预期。
+   *
+   * @param tagIds 新的标签 id 列表
+   */
+  async function saveTags(tagIds: string[]): Promise<void> {
+    const current = active.value;
+    if (!current) return;
+
+    // 乐观更新：标签要立刻出现在界面上，不能等一次往返
+    active.value = { ...current, tagIds };
+
+    // saveNow 不抛错（失败时置 saveState/saveError），因此靠状态判断
+    await saveNow({ tagIds });
+
+    if (saveState.value !== 'saved') {
+      /*
+       * 失败（或冲突）时把界面回滚到改动前 —— 否则会显示一个
+       * **并没有存下去**的标签，而用户以为已经加上了。
+       */
+      active.value = { ...current, tagIds: current.tagIds };
+    }
+  }
+
+  /**
    * 本地更新正文并安排自动保存。
    *
    * 先改本地状态（编辑器不能等网络），再防抖提交。
@@ -303,6 +336,7 @@ export const useNotesStore = defineStore('notes', () => {
     create,
     saveNow,
     patchLocal,
+    saveTags,
     renameActive,
     togglePin,
     remove,

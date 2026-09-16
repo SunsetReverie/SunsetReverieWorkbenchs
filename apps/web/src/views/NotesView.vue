@@ -17,6 +17,7 @@ import {
 } from '@workbench/ui';
 import { API_PREFIX, type Note, type NoteImportResult } from '@workbench/shared';
 import { api } from '../api/client';
+import TagPicker from '../components/TagPicker.vue';
 import { renderMarkdown } from '../lib/markdown';
 /**
  * 编辑器**异步加载**。
@@ -244,6 +245,24 @@ async function onImportPicked(event: Event): Promise<void> {
     toast.error(error instanceof Error ? error.message : '导入失败');
   } finally {
     importing.value = false;
+  }
+}
+
+/**
+ * 标签变化 → 立刻保存。
+ *
+ * 走 store 的 `saveTags`（**不防抖**）：点击标签是离散的主动操作，
+ * 不该像打字那样被合并延迟；而那条防抖链路只提交正文，
+ * 标签挂上去也不会被发出去。
+ *
+ * @param tagIds 新的标签 id 列表
+ */
+async function onTagsChange(tagIds: string[]): Promise<void> {
+  try {
+    await store.saveTags(tagIds);
+    if (store.saveState !== 'saved') toast.error(store.saveError ?? '标签保存失败');
+  } catch {
+    toast.error('标签保存失败');
   }
 }
 
@@ -494,6 +513,19 @@ function formatWords(count: number): string {
               </a>
               <WbIconButton icon="trash" label="删除笔记" @click="removeActive" />
             </div>
+          </div>
+
+          <!--
+            标签行。
+            位置在标题栏之下、正文之上：标签是对**整篇笔记**的分类，
+            放进正文区会让人以为它是正文的一部分。
+          -->
+          <div class="editor-tags">
+            <TagPicker
+              :tag-ids="store.active.tagIds"
+              :disabled="store.saveState === 'conflict'"
+              @update:tag-ids="onTagsChange"
+            />
           </div>
 
           <!-- 保存冲突：明确提示而不是静默覆盖 -->
@@ -755,6 +787,16 @@ function formatWords(count: number): string {
   display: flex;
   align-items: center;
   gap: @space-2;
+}
+
+/* 标签行：留白比正文紧、比标题松，视觉上属于「元信息」那一层 */
+.editor-tags {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+
+  flex: none;
+  padding: 0 2px 6px;
 }
 
 .editor-alert {
