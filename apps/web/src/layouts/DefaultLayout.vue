@@ -9,6 +9,7 @@ import {
   WbIconButton,
   WbKbd,
   WbNav,
+  toast,
   useBreakpoint,
   useClickOutside,
   useThemeStore,
@@ -124,6 +125,17 @@ async function handleLogout(): Promise<void> {
   todos.reset();
   void router.push({ name: 'login' });
 }
+
+/**
+ * 点击顶栏搜索。
+ *
+ * 命令面板（⌘K）尚未实现。做成真按钮而不是 readonly input，
+ * 是为了让「它现在做不了什么」这件事通过点击反馈明确传达，
+ * 而不是让用户对着一个看起来能输入、实际打不了字的框发呆。
+ */
+function onSearchClick(): void {
+  toast.info('搜索（⌘K 命令面板）还在规划中');
+}
 </script>
 
 <template>
@@ -180,11 +192,19 @@ async function handleLogout(): Promise<void> {
           @click="drawerOpen = true"
         />
 
-        <div class="topbar-search">
+        <!-- 搜索是「命令面板的触发器」而不是输入框：
+             命令面板（⌘K）尚未实现，做成 readonly input 会让用户以为能输入
+             —— 实测反馈「显示了激活状态但没有光标，也不能输入」。 -->
+        <button
+          class="topbar-search"
+          type="button"
+          aria-label="搜索（命令面板尚未实现）"
+          @click="onSearchClick"
+        >
           <WbIcon name="search" :size="16" />
-          <input class="topbar-search__input" placeholder="搜索笔记、待办、收藏…" readonly />
+          <span class="topbar-search__text">搜索笔记、待办、收藏…</span>
           <WbKbd :keys="['⌘', 'K']" />
-        </div>
+        </button>
 
         <div class="topbar-actions">
           <!-- 配色切换 -->
@@ -410,6 +430,9 @@ async function handleLogout(): Promise<void> {
   min-height: @topbar-h;
 }
 
+/* 搜索是**按钮**（命令面板触发器），不是输入框：
+   命令面板尚未实现，readonly input 会让人以为能输入。
+   因此键盘焦点走 .focus-ring()（button 语义），而不是 :focus-within。 */
 .topbar-search {
   display: flex;
   align-items: center;
@@ -421,19 +444,21 @@ async function handleLogout(): Promise<void> {
   padding: 0 12px;
   border-radius: 13px;
 
+  /* button 默认居中，这里是「伪输入框」，文案必须靠左 */
+  text-align: left;
   color: var(--wb-color-text-3);
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
 
   transition:
     border-color @dur-fast @ease-out,
-    box-shadow @dur-fast @ease-out;
+    background @dur-fast @ease-out;
 
-  /* 这个 input 是裸的（reset.less 里已去掉它的原生轮廓），
-     焦点指示必须由容器提供，否则 Tab 聚焦时看不到焦点在哪 */
-  &:focus-within {
-    border-color: color-mix(in srgb, var(--wb-color-primary) 62%, transparent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+  .focus-ring();
+
+  &:hover {
+    border-color: var(--wb-glass-border);
+    color: var(--wb-color-text-2);
   }
 
   /* 手机档收成图标，避免顶栏被撑爆 */
@@ -444,15 +469,12 @@ async function handleLogout(): Promise<void> {
   });
 }
 
-.topbar-search__input {
+.topbar-search__text {
   flex: 1;
   min-width: 0;
-  color: var(--wb-color-text-2);
   font-size: 13px;
 
-  &::placeholder {
-    color: var(--wb-color-text-3);
-  }
+  .truncate();
 }
 
 .topbar-actions {
