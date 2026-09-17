@@ -25,6 +25,7 @@
     "init-user": "pnpm --filter @workbench/server init-user",
     "reset-password": "pnpm --filter @workbench/server reset-password",
     "backup": "pnpm --filter @workbench/server backup",
+    "restore": "pnpm --filter @workbench/server restore",
     "gc:files": "pnpm --filter @workbench/server gc:files",
     "audit-native": "tsx scripts/audit-native.ts",
     "audit-css-vars": "tsx scripts/audit-css-vars.ts",

@@ -37,8 +37,12 @@ const BACKUPS_DIR_NAME = 'backups';
 /** 备份文件名前缀 */
 const PREFIX = 'workbench-';
 
-/** manifest 结构（同时是恢复时的校验依据） */
-interface BackupManifest {
+/**
+ * manifest 结构（同时是恢复时的校验依据）。
+ *
+ * 导出给恢复侧用：两边都靠它做校验，各写一份必然漂移。
+ */
+export interface BackupManifest {
   /** 应用版本 */
   version: string;
   /** 创建时刻（Unix 毫秒） */
@@ -108,8 +112,13 @@ function stampOf(timestamp: number): string {
   );
 }
 
-/** 写进 manifest 的业务表白名单 */
-const MANIFEST_TABLES = [
+/**
+ * 写进 manifest 的业务表白名单。
+ *
+ * 恢复时要按这份清单逐表比对行数，因此也必须导出 ——
+ * 复制一份到恢复侧，迟早会出现「备份多写了一张表、恢复不校验它」的静默缺口。
+ */
+export const MANIFEST_TABLES = [
   'notes',
   'note_folders',
   'todos',

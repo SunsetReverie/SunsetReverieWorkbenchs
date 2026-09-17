@@ -63,7 +63,8 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n耗时 ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒`);
-  console.log('恢复方式见 docs/数据库设计.md §6.3（需先停止服务）。');
+  // 直接给出命令：出事时人才会来找它，此时不该再让人去翻文档
+  console.log('恢复：pnpm restore（先停止服务；详见 docs/数据库设计.md §6.3）。');
 
   closeDatabase();
 }
