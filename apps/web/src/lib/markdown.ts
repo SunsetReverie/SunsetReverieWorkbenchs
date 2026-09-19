@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { highlightFence } from './highlight';
 
 /**
  * Markdown 渲染（**全应用唯一的一份配置**）。
@@ -24,6 +25,8 @@ import MarkdownIt from 'markdown-it';
  *   配合 `v-html` 就是一个 XSS 入口。
  * - `linkify: true`：模型给的网址常常是裸文本，自动成链体验更好。
  * - `breaks: true`：单换行即换行。聊天场景下用户与模型都按这个直觉写。
+ * - `highlight`：围栏代码块语法着色（见 lib/highlight.ts）。返回值已转义，
+ *   fence 规则会包上 `<pre><code class="language-x">`。
  *
  * 链接协议由 markdown-it 默认的 `validateLink` 拦截（`javascript:` /
  * `vbscript:` / `file:` / `data:` 等）。
@@ -36,6 +39,7 @@ const md = new MarkdownIt({
   html: false,
   linkify: true,
   breaks: true,
+  highlight: highlightFence,
 });
 
 /*
@@ -75,6 +79,31 @@ const linkOpenRule: RenderRule = (tokens, index, options, env, self) => {
 };
 
 md.renderer.rules.link_open = linkOpenRule;
+
+/*
+ * 围栏代码块包一层 `.md-code` wrapper，并放一个复制按钮。
+ *
+ * 按钮是渲染器自己输出的固定字符串（不含任何用户内容），在 `html: false`
+ * 的安全模型下是干净的；点击行为由 useCodeCopy 在容器上做事件委托 ——
+ * `v-html` 里的元素无法绑定 Vue 事件。
+ *
+ * 复用默认 fence 规则生成 `<pre>…</pre>`（语言 class、highlight 壳的
+ * 处理都在里面），外面只加壳，不重写解析逻辑。
+ */
+const defaultFence: RenderRule =
+  md.renderer.rules.fence ??
+  ((tokens, index, options, _env, self) => self.renderToken(tokens, index, options));
+
+const fenceWithCopyRule: RenderRule = (tokens, index, options, env, self) => {
+  const inner = defaultFence(tokens, index, options, env, self);
+  return (
+    `<div class="md-code">` +
+    `<button type="button" class="md-code__copy" data-code-copy>复制</button>` +
+    `${inner}</div>`
+  );
+};
+
+md.renderer.rules.fence = fenceWithCopyRule;
 
 /**
  * 把 Markdown 渲染为 HTML。

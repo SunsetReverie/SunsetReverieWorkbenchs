@@ -1,0 +1,159 @@
+/* ============================================================
+   代码块语法高亮 · hljs token 配色
+   ------------------------------------------------------------
+   由 lib/highlight.ts（highlight.js）产出的 `hljs-*` class 在这里着色。
+
+   配色按**深底代码块**调校：基色与底见 theme-var.less 的
+   `--wb-color-code-text` / `--wb-color-code-bg`
+   （设计稿 .md pre 的做法 —— 代码区用深底与正文材质分离，不分主题）。
+   色板取深蓝紫邻近色（material palenight 系），与项目主色同族：
+     紫 · 绿 · 橙 · 蓝 · 黄
+   全部色值都来自 theme-var.less 的 `--wb-color-code-*` 语义令牌 ——
+   这里不写裸色值（token 纪律），调色只改令牌层一处。
+
+   笔记预览与 AI 消息两个 Markdown 容器共用这一份，不要在组件里另写。
+   ============================================================ */
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--wb-color-code-comment);
+  font-style: italic;
+}
+
+/* 关键字 / 字面量 / 标签名（HTML 的 <div> 的 div） */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-selector-id,
+.hljs-selector-class,
+.hljs-literal,
+.hljs-doctag,
+.hljs-name,
+.hljs-section,
+.hljs-meta .hljs-keyword {
+  color: var(--wb-color-code-keyword);
+}
+
+/* 字符串 / 正则 / 追加行 */
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta .hljs-string {
+  color: var(--wb-color-code-string);
+}
+
+/* 数字 / 符号 / 链接 */
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+  color: var(--wb-color-code-number);
+}
+
+/* 函数名 / 类名 */
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_ {
+  color: var(--wb-color-code-function);
+}
+
+/* 属性 / 变量 / 参数 */
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params,
+.hljs-property {
+  color: var(--wb-color-code-attribute);
+}
+
+/* 内置量 / 类型 */
+.hljs-built_in,
+.hljs-type,
+.hljs-class {
+  color: var(--wb-color-code-builtin);
+}
+
+/* 标签尖括号对 / 删除行 */
+.hljs-tag,
+.hljs-deletion {
+  color: var(--wb-color-code-tag);
+}
+
+.hljs-meta {
+  color: var(--wb-color-code-meta);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
+}
+
+/* ============================================================
+   代码块 wrapper 与复制按钮
+   ------------------------------------------------------------
+   结构由 lib/markdown.ts 的 fence 规则输出：
+     .md-code > button.md-code__copy + pre > code
+   点击行为由 lib/useCodeCopy.ts 在容器上做事件委托
+   （v-html 里的元素无法绑定 Vue 事件）。
+   按钮配色按深底调校，与上面的 token 色板同源（同一组 code 令牌）。
+   ============================================================ */
+
+.md-code {
+  position: relative;
+}
+
+.md-code__copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--wb-color-code-copy-border);
+
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--wb-color-code-copy-text);
+  background: var(--wb-color-code-copy-bg);
+  cursor: pointer;
+
+  opacity: 0;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    color: var(--wb-color-code-copy-text-hover);
+    background: var(--wb-color-code-copy-bg-hover);
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: none;
+    border-color: color-mix(in srgb, var(--wb-color-primary) 62%, transparent);
+  }
+
+  &.is-copied {
+    color: var(--wb-color-code-copy-ok);
+    opacity: 1;
+  }
+
+  &.is-failed {
+    color: var(--wb-color-code-copy-fail);
+    opacity: 1;
+  }
+}
+
+/* 悬停代码块时浮现按钮 */
+.md-code:hover .md-code__copy {
+  opacity: 1;
+}
+
+/* 触屏没有 hover：常显 */
+@media (hover: none) {
+  .md-code__copy {
+    opacity: 1;
+  }
+}

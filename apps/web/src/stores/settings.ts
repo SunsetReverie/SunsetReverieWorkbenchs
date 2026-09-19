@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
 import type { AccentKey, GlassLevel, Settings, ThemeMode } from '@workbench/shared';
+import { SIDEBAR_WIDTH } from '@workbench/shared';
 import { api } from '../api/client';
 import { useThemeStore } from '@workbench/ui';
 
@@ -25,6 +26,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const loaded = ref(false);
   /** 服务端返回的完整设置（含默认值），供非外观模块按 key 读取 */
   const data = ref<Settings | null>(null);
+  /**
+   * 侧栏宽度（px）。
+   *
+   * 与外观三态一样「本地即时生效、防抖回写服务端」：拖动滑块时
+   * 每个中间值都要立刻反映到布局上，不能等网络。
+   */
+  const sidebarWidth = ref<number>(SIDEBAR_WIDTH.default);
   /** 是否正在保存 */
   const saving = ref(false);
   /** 最近一次保存失败的原因（用于界面提示，不阻断操作） */
@@ -50,6 +58,14 @@ export const useSettingsStore = defineStore('settings', () => {
         accent: remote['appearance.accent'] as AccentKey,
         glass: remote['appearance.glassLevel'] as GlassLevel,
       });
+      // 服务端值理论上有 zod 兜底，这里仍钳一次：老库可能存了越界的历史值
+      sidebarWidth.value = Math.min(
+        SIDEBAR_WIDTH.max,
+        Math.max(
+          SIDEBAR_WIDTH.min,
+          Number(remote['appearance.sidebarWidth']) || SIDEBAR_WIDTH.default,
+        ),
+      );
       loaded.value = true;
       return true;
     } catch (error) {
@@ -105,6 +121,7 @@ export const useSettingsStore = defineStore('settings', () => {
         'appearance.theme': theme.mode,
         'appearance.accent': theme.accent,
         'appearance.glassLevel': theme.glass,
+        'appearance.sidebarWidth': sidebarWidth.value,
       });
     } catch (error) {
       // 回写失败不打断用户操作：本地已经生效，下次变更会重试
@@ -114,8 +131,20 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  /**
+   * 设置侧栏宽度（拖动滑块的实时入口）。
+   *
+   * 钳到契约范围内后立即生效；持久化交给外观共用的防抖管道 ——
+   * 拖动会产生几十个中间值，每个都发请求既浪费也会乱序。
+   *
+   * @param next 目标宽度（px）
+   */
+  function setSidebarWidth(next: number): void {
+    sidebarWidth.value = Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, Math.round(next)));
+  }
+
   watch(
-    () => [theme.mode, theme.accent, theme.glass],
+    () => [theme.mode, theme.accent, theme.glass, sidebarWidth.value],
     () => {
       // 未加载完成前的变化（含 hydrate 自身触发的）一律不回写
       if (!loaded.value) return;
@@ -124,5 +153,5 @@ export const useSettingsStore = defineStore('settings', () => {
     },
   );
 
-  return { loaded, data, saving, lastError, load, setKeys, reset };
+  return { loaded, data, sidebarWidth, saving, lastError, load, setKeys, setSidebarWidth, reset };
 });

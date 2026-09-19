@@ -70,6 +70,14 @@ describe('★ 数据看板', () => {
     expect(typeof daily.totalSeconds).toBe('number');
   });
 
+  it('days=365（近一年按月聚合的数据源）不被上限拒绝', async () => {
+    const daily = dataOf<{ days: Array<{ dateKey: string }> }>(
+      await request(ctx, { method: 'GET', url: '/stats/focus-daily?days=365' }),
+    );
+
+    expect(daily.days).toHaveLength(365);
+  });
+
   it('days 越界被参数校验拒绝', async () => {
     const response = await request(ctx, {
       method: 'GET',

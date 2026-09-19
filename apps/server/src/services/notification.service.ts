@@ -324,9 +324,13 @@ export function scanTodoOverdue(now: number = Date.now()): number {
   // ★ 去重：当天的汇总只会有一条
   if (alreadyNotifiedToday('todo_overdue', null, now)) return 0;
 
+  // 逾期按本地日判定（截止日早于今天），与 core 的 resolveDueState、
+  // todo.repo 的 filter=overdue 同一规则 ——
+  // 按 dueAt < now 的时刻比较，会让「今天 00:00 截止」的任务白天被算进逾期汇总
+  const dayStart = startOfLocalDay(now);
   const overdue = todoRepo
     .listForStats()
-    .filter((row) => row.status !== 'done' && row.dueAt !== null && row.dueAt < now);
+    .filter((row) => row.status !== 'done' && row.dueAt !== null && row.dueAt < dayStart);
 
   if (overdue.length === 0) return 0;
 

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  blob,
   index,
   integer,
   primaryKey,
@@ -37,6 +38,8 @@ export const users = sqliteTable('users', {
   displayName: text('display_name'),
   /** 头像占位文字（设计稿为单字母） */
   avatarText: text('avatar_text'),
+  /** 图片头像的存储相对路径（相对 uploads，如 avatars/<ulid>.png）；null 表示未设置 */
+  avatarUrl: text('avatar_url'),
   lastLoginAt: integer('last_login_at'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
@@ -67,19 +70,22 @@ export const settings = sqliteTable('settings', {
   updatedAt: integer('updated_at').notNull(),
 });
 
-/** 标签（跨模块共用：待办 / 笔记 / 收藏） */
+/** 标签（按模块隔离：todo / note / bookmark 各有独立字典） */
 export const tags = sqliteTable(
   'tags',
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
+    /** 所属模块（todo | note | bookmark）；同名标签可在不同模块各存在一个 */
+    scope: text('scope').notNull(),
     /** 可选色，对应设计稿 .tag 的配色 */
     color: text('color'),
     createdAt: integer('created_at').notNull(),
   },
   (table) => [
-    // 重名由数据库唯一约束兜底：并发创建时靠约束报冲突，比「先查再插」可靠
-    uniqueIndex('uq_tags_name').on(table.name),
+    // 重名由数据库唯一约束兜底：并发创建时靠约束报冲突，比「先查再插」可靠。
+    // 唯一性是 (scope, name) —— 隔离后同名标签在不同模块互不冲突
+    uniqueIndex('uq_tags_scope_name').on(table.scope, table.name),
   ],
 );
 
@@ -644,6 +650,55 @@ export const notifications = sqliteTable(
   ],
 );
 
+/**
+ * AI 记忆条目：AI 助手长期记住的用户偏好、项目背景与常用约定。
+ *
+ * 与笔记刻意分开：记忆是**给 AI 用的小知识**（一句话一条、无排版、可随时增删），
+ * 笔记是**给人看的文档**。混进笔记会造成「该记在哪」的分裂，
+ * 也让「注入提示词」不得不先做一轮筛选。
+ *
+ * 每次对话开始时全量注入系统提示词（个人规模几十条，体积可忽略）；
+ * 模型经 save_memory / delete_memory 维护，写操作走二次确认。
+ */
+export const aiMemories = sqliteTable(
+  'ai_memories',
+  {
+    id: text('id').primaryKey(),
+    content: text('content').notNull(),
+    /** preference | project | fact | general */
+    category: text('category').notNull().default('general'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_ai_memories_updated').on(table.updatedAt)],
+);
+
+/**
+ * 实体向量：笔记/记忆的 embedding，`vector` 存 Float32Array 的原始字节。
+ *
+ * 检索在 JS 侧做暴力余弦相似度（几千条 × 几百维在毫秒级，见 docs/数据库设计.md §8.3），
+ * 不引入 sqlite-vec 等原生扩展 —— 与「无原生依赖」原则一致。
+ *
+ * 主键含 `model`：换向量模型后旧向量留存，检索按当前模型过滤；
+ * 全量重嵌完成前旧模型向量仍可用，不会出现「换模型 = 检索空白」。
+ */
+export const entityEmbeddings = sqliteTable(
+  'entity_embeddings',
+  {
+    /** note | memory（后续可扩展到 bookmark 等） */
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    /** 生成向量所用模型（如 doubao-embedding） */
+    model: text('model').notNull(),
+    /** 向量维度（反序列化时校验，防止脏数据错位） */
+    dim: integer('dim').notNull(),
+    /** Float32Array 的原始字节（mode: 'buffer' 让查询类型是 Buffer） */
+    vector: blob('vector', { mode: 'buffer' }).notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.entityType, table.entityId, table.model] })],
+);
+
 /** 所有表类型（供 `drizzle({ schema })` 使用） */
 export const schema = {
   users,
@@ -668,4 +723,6 @@ export const schema = {
   webApprovals,
   webPageCache,
   notifications,
+  aiMemories,
+  entityEmbeddings,
 };

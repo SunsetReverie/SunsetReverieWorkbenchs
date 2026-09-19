@@ -11,6 +11,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.12.4",
@@ -22,8 +23,16 @@
     "@workbench/shared": "workspace:*",
     "@workbench/ui": "workspace:*",
     "axios": "^1.20.0",
+    "cronstrue": "^3.27.0",
+    "diff": "^9.0.0",
+    "highlight.js": "^11.12.0",
+    "html-to-image": "^1.11.13",
+    "jszip": "^3.10.2",
     "markdown-it": "^15.0.2",
+    "pdfjs-dist": "^6.3.289",
     "pinia": "^4.0.3",
+    "tyme4ts": "^1.5.2",
+    "uqr": "^0.1.3",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"
   },

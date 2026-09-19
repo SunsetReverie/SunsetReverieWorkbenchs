@@ -139,7 +139,7 @@ defineExpose({ focus });
       :aria-label="passwordVisible ? '隐藏密码' : '显示密码'"
       @click="togglePasswordVisible"
     >
-      <WbIcon :name="passwordVisible ? 'moon' : 'sun'" :size="15" />
+      <WbIcon :name="passwordVisible ? 'eye-off' : 'eye'" :size="15" />
     </button>
 
     <button
@@ -151,6 +151,13 @@ defineExpose({ focus });
     >
       <WbIcon name="close" :size="14" />
     </button>
+
+    <!--
+      后缀插槽：渲染在输入框内部右缘、动作按钮之后。
+      用于「⌘K / Esc」这类快捷键提示或单位后缀 —— 它们属于输入框的一部分，
+      外挂到旁边会显得突兀（设计稿的搜索框就是把 .kbd 放在框内的）。
+    -->
+    <slot name="suffix" />
   </div>
 </template>
 
@@ -197,6 +204,13 @@ defineExpose({ focus });
   /* 去掉 Chrome 的搜索框清除按钮，避免与自研的清空按钮重复 */
   &::-webkit-search-cancel-button {
     appearance: none;
+  }
+
+  /* Edge 会在密码框右侧画一个自带的「小眼睛」显隐按钮，
+     与自研的显隐切换重复（用户会看到两个图标），必须隐藏 */
+  &::-ms-reveal,
+  &::-ms-clear {
+    display: none;
   }
 }
 

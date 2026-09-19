@@ -1,5 +1,5 @@
 import { and, count, eq, isNull, like, or, sql, type SQL } from 'drizzle-orm';
-import { DAY_MS, startOfLocalDay } from '@workbench/core';
+import { DAY_MS, DUE_SOON_WINDOW_MS, startOfLocalDay } from '@workbench/core';
 import type { TodoListQuery } from '@workbench/shared';
 import { getDb } from '../db';
 import { getDatabase } from '../db/client';
@@ -26,9 +26,9 @@ export interface TodoCounts {
   done: number;
   /** 进行中 */
   doing: number;
-  /** 已逾期且未完成 */
+  /** 已逾期且未完成（截止日早于今天，按本地日判定） */
   overdue: number;
-  /** 今日到期且未完成 */
+  /** 今日待办且未完成（今天到期 + 之前逾期，与列表 filter=today 同口径） */
   today: number;
 }
 
@@ -230,14 +230,28 @@ function buildConditions(query: TodoListQuery, now: number): SQL[] {
 
   switch (query.filter) {
     case 'today':
-      conditions.push(
-        sql`${todos.dueAt} >= ${dayStart}`,
-        sql`${todos.dueAt} < ${dayStart + DAY_MS}`,
-        notDone,
-      );
+      if (query.includeDoneToday) {
+        // 仪表盘口径：未完成的今日/逾期任务 + 今天完成的任务。
+        // 已完成项不看 dueAt（它可能是 null 或早已过期），
+        // 只看 completedAt 是否落在今天 —— 勾完刷新后仍留在面板上。
+        // OR 条件必须整体括号：外层 conditions 之间是 AND，
+        // 裸拼 OR 会把其余筛选条件（软删、顶层）也「或」进去。
+        conditions.push(
+          sql`(${todos.dueAt} < ${dayStart + DAY_MS} AND ${todos.status} <> 'done')
+            OR (${todos.status} = 'done' AND ${todos.completedAt} IS NOT NULL
+              AND ${todos.completedAt} >= ${dayStart} AND ${todos.completedAt} < ${dayStart + DAY_MS})`,
+        );
+      } else {
+        // 「今日待办」= 今天到期 + 之前逾期的未完成任务：
+        // 逾期的事今天仍要面对，若只取「今天到期」，
+        // 逾期任务会从仪表盘与「今天」页签里凭空消失。
+        conditions.push(sql`${todos.dueAt} < ${dayStart + DAY_MS}`, notDone);
+      }
       break;
     case 'overdue':
-      conditions.push(sql`${todos.dueAt} < ${now}`, notDone);
+      // 逾期按本地日判定（截止日早于今天），与 core 的 resolveDueState 同一规则 ——
+      // 按 dueAt < now 的时刻比较，会让「今天 00:00 截止」的任务白天出现在逾期列表里
+      conditions.push(sql`${todos.dueAt} < ${dayStart}`, notDone);
       break;
     case 'important':
       conditions.push(eq(todos.priority, 'high'));
@@ -340,7 +354,15 @@ export function list(query: TodoListQuery, now: number): { rows: TodoRow[]; tota
     .select()
     .from(todos)
     .where(where)
-    .orderBy(...buildOrderBy(query.sort, query.order))
+    .orderBy(
+      // 附带已完成项时让它们沉底：面板条数有限（pageSize 截断），
+      // 未完成的优先占位，剩余空间才轮到今天完成的 ——
+      // 正是「空间宽裕时也显示已完成」的实现方式
+      ...(query.filter === 'today' && query.includeDoneToday
+        ? [sql`${todos.status} = 'done' ASC`]
+        : []),
+      ...buildOrderBy(query.sort, query.order),
+    )
     .limit(query.pageSize)
     .offset((query.page - 1) * query.pageSize)
     .all();
@@ -362,8 +384,8 @@ export function counts(now: number): TodoCounts {
       total: count(),
       done: sql<number>`COALESCE(SUM(CASE WHEN ${todos.status} = 'done' THEN 1 ELSE 0 END), 0)`,
       doing: sql<number>`COALESCE(SUM(CASE WHEN ${todos.status} = 'doing' THEN 1 ELSE 0 END), 0)`,
-      overdue: sql<number>`COALESCE(SUM(CASE WHEN ${todos.dueAt} < ${now} AND ${todos.status} <> 'done' THEN 1 ELSE 0 END), 0)`,
-      today: sql<number>`COALESCE(SUM(CASE WHEN ${todos.dueAt} >= ${dayStart} AND ${todos.dueAt} < ${dayStart + DAY_MS} AND ${todos.status} <> 'done' THEN 1 ELSE 0 END), 0)`,
+      overdue: sql<number>`COALESCE(SUM(CASE WHEN ${todos.dueAt} < ${dayStart} AND ${todos.status} <> 'done' THEN 1 ELSE 0 END), 0)`,
+      today: sql<number>`COALESCE(SUM(CASE WHEN ${todos.dueAt} < ${dayStart + DAY_MS} AND ${todos.status} <> 'done' THEN 1 ELSE 0 END), 0)`,
     })
     .from(todos)
     .where(and(isNull(todos.deletedAt), isNull(todos.parentId)))
@@ -376,6 +398,35 @@ export function counts(now: number): TodoCounts {
     overdue: Number(row?.overdue ?? 0),
     today: Number(row?.today ?? 0),
   };
+}
+
+/**
+ * 拉取「临近截止」的候选行（顶层、未删、未完成、截止落在窗口内）。
+ *
+ * 只做 IO 粗筛：窗口边界取自 core 的 `DUE_SOON_WINDOW_MS`（常量单一来源），
+ * 「截止必须带时刻」这类业务精判交给 core 的 `isDueSoon` ——
+ * 把业务规则塞进 SQL 既没法单测，也会让口径出现第二份。
+ *
+ * @param now 当前时间（Unix 毫秒）
+ * @returns 候选行（截止时间 + 状态）
+ */
+export function listDueSoonCandidates(
+  now: number,
+): Array<{ dueAt: number | null; status: string }> {
+  return getDb()
+    .select({ dueAt: todos.dueAt, status: todos.status })
+    .from(todos)
+    .where(
+      and(
+        isNull(todos.deletedAt),
+        isNull(todos.parentId),
+        sql`${todos.status} <> 'done'`,
+        sql`${todos.dueAt} IS NOT NULL`,
+        sql`${todos.dueAt} >= ${now}`,
+        sql`${todos.dueAt} <= ${now + DUE_SOON_WINDOW_MS}`,
+      ),
+    )
+    .all();
 }
 
 /**

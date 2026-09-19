@@ -29,6 +29,7 @@ import { ulid } from '../lib/ulid';
 import * as noteRepo from '../repositories/note.repo';
 import * as tagRepo from '../repositories/tag.repo';
 import { indexEntity, unindexEntity } from './search.service';
+import { removeEntity, syncEntity } from './embedding.service';
 
 /**
  * 笔记服务。
@@ -81,7 +82,8 @@ function toDtoList(rows: noteRepo.NoteListRow[]): Note[] {
  */
 function normalizeTagIds(tagIds: readonly string[] | undefined): string[] {
   if (!tagIds || tagIds.length === 0) return [];
-  return tagRepo.filterExistingIds([...new Set(tagIds)]);
+  // scope 条件同时挡住跨域引用：把待办标签挂到笔记上会被静默剔除
+  return tagRepo.filterExistingIds('note', [...new Set(tagIds)]);
 }
 
 /**
@@ -156,6 +158,8 @@ export function createNote(input: CreateNoteInput): Note {
   if (!row) throw new AppError(ERROR_CODES.DATABASE_ERROR, '创建笔记失败，请重试');
 
   indexEntity('note', id, row.title, row.contentMd, row.updatedAt);
+  // 语义检索向量：fire-and-forget（内部去抖 + 静默失败），不阻塞创建
+  syncEntity('note', id, `${row.title}\n${row.contentMd}`);
   return toDto(row, tagIds);
 }
 
@@ -205,6 +209,8 @@ export function updateNote(id: string, input: UpdateNoteInput): Note {
 
   // 内容或标题变了都要重建索引：只改标题也会影响搜索命中
   indexEntity('note', id, saved.title, saved.contentMd, saved.updatedAt);
+  // 语义检索向量：内部去抖（自动保存高频触发，只有停止编辑后的内容才值得向量化）
+  syncEntity('note', id, `${saved.title}\n${saved.contentMd}`);
 
   // 统一回读标签：无论本次是否改过标签，返回的都应是库里的最新状态
   return toDto(saved, noteRepo.findTagIdsByNoteIds([id]).get(id) ?? []);
@@ -232,6 +238,8 @@ export function togglePin(id: string): Note {
 export function deleteNote(id: string): void {
   if (!noteRepo.softDelete(id, Date.now())) throw errors.notFound('笔记');
   dropIndex(id);
+  // 向量一并清掉：软删的笔记不该再被语义检索命中
+  removeEntity('note', id);
 }
 
 /* ==================== 文件夹 ==================== */

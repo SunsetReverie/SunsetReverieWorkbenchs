@@ -56,6 +56,14 @@ export const DEFAULT_APPEARANCE = {
   glass: 'standard',
 } as const;
 
+/**
+ * 侧栏宽度可调范围与默认值（px）。
+ *
+ * contracts/settings.ts 的 zod 校验引用这里的值 ——
+ * 范围改两处必错一处，单一来源是唯一安全的做法。
+ */
+export const SIDEBAR_WIDTH = { min: 180, max: 360, default: 236 } as const;
+
 /** localStorage 键名（与 index.html 的首屏防闪烁内联脚本共享，改一处要两边同步） */
 export const APPEARANCE_STORAGE_KEYS = {
   theme: 'wb-theme',

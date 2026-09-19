@@ -7,6 +7,10 @@ import { computed } from 'vue';
  * 用 `conic-gradient` 而不是 SVG 圆环：不需要算周长与 `stroke-dasharray`，
  * 也不会有「半径改了要同步改两处」的问题 —— 而这个图的全部信息
  * 就是「占比 + 一个数字」，用不着描边路径那一套。
+ *
+ * 已知取舍：设计稿的环是三色渐变描边，conic 单色是简化 ——
+ * 沿弧线的渐变需要每套主题额外暴露「渐变分量」变量（现在只有
+ * 整根 linear-gradient 的 --wb-gradient，拆不出三个色标），收益低。
  */
 
 const props = defineProps<{
@@ -35,8 +39,9 @@ const safePercent = computed(() => Math.min(100, Math.max(0, Math.round(props.pe
 .ring {
   position: relative;
 
-  width: 132px;
-  height: 132px;
+  /* 设计稿 SVG 环的渲染直径 150px（r=42 + stroke 9，viewBox 100） */
+  width: 150px;
+  height: 150px;
   margin: 0 auto;
   border-radius: 50%;
 
@@ -68,7 +73,7 @@ const safePercent = computed(() => Math.min(100, Math.max(0, Math.round(props.pe
 
 .ring__value {
   font-size: 24px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--wb-color-text-1);
   font-variant-numeric: tabular-nums;
 }

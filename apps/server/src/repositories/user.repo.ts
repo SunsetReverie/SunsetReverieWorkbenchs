@@ -21,6 +21,8 @@ export interface UserRow {
   passwordParams: string;
   displayName: string | null;
   avatarText: string | null;
+  /** 图片头像的存储相对路径（相对 uploads）；null 表示未设置 */
+  avatarUrl: string | null;
   lastLoginAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -35,6 +37,7 @@ export interface CreateUserInput {
   passwordParams: string;
   displayName?: string | null;
   avatarText?: string | null;
+  avatarUrl?: string | null;
 }
 
 /**
@@ -90,6 +93,7 @@ export function create(input: CreateUserInput): UserRow {
     passwordParams: input.passwordParams,
     displayName: input.displayName ?? null,
     avatarText: input.avatarText ?? null,
+    avatarUrl: input.avatarUrl ?? null,
     lastLoginAt: null,
     createdAt: now,
     updatedAt: now,
@@ -137,11 +141,11 @@ export function updatePassword(
  * 更新展示信息。
  *
  * @param id 用户 id
- * @param patch 要更新的字段
+ * @param patch 要更新的字段（avatarUrl 为图片头像的存储相对路径）
  */
 export function updateProfile(
   id: string,
-  patch: { displayName?: string | null; avatarText?: string | null },
+  patch: { displayName?: string | null; avatarText?: string | null; avatarUrl?: string | null },
 ): void {
   getDb()
     .update(users)

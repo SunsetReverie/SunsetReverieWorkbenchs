@@ -24,8 +24,8 @@ export type DueState =
  *
  * 规则（见 docs/数据库设计.md §2.3）：
  * - `done` 的待办不再提示到期；
- * - 截止时间早于当前 → 逾期；
- * - 落在本地当天 → 今天（附具体时刻）；
+ * - 截止日早于今天（按本地日）→ 逾期 n 天；**同一天内不算逾期**；
+ * - 落在本地当天 → 今天（截止只选到日期，不附时刻）；
  * - 落在次日 → 明天；
  * - 其余显示月日。
  *
@@ -46,17 +46,22 @@ export function resolveDueState(
   }
   if (status === 'done') return { kind: 'none' };
 
-  // 逾期：按本地日算天数，避免「刚过 5 分钟」就显示成 1 天
-  if (dueAt < now) {
-    const days = Math.max(1, Math.abs(diffLocalDays(now, dueAt)));
+  // 一律先按本地日对齐再比较：截止时间来自日期选择器、只选到「日期」，
+  // 「9-17 截止」的自然语义是 9-17 全天有效 ——
+  // 若按时刻比较（dueAt < now），上午添加「今天截止」的待办会立刻显示「已逾期 1 天」。
+  const dayDiff = diffLocalDays(now, dueAt);
+
+  if (dayDiff < 0) {
+    const days = -dayDiff;
     return { kind: 'overdue', days, label: `已逾期 ${days} 天` };
   }
 
-  const dayDiff = diffLocalDays(now, dueAt);
-
   if (dayDiff === 0) {
-    return { kind: 'today', label: `今天 ${formatClock(dueAt)}` };
+    // 时刻恰为 00:00 说明截止只选了日期（无时刻语义），「今天 00:00」没有信息量
+    const hasTime = startOfLocalDay(dueAt) !== dueAt;
+    return { kind: 'today', label: hasTime ? `今天 ${formatClock(dueAt)}` : '今天' };
   }
+
   if (dayDiff === 1) {
     return { kind: 'tomorrow', label: '明天' };
   }
@@ -66,6 +71,44 @@ export function resolveDueState(
     kind: 'later',
     label: `${date.getMonth() + 1}月${date.getDate()}日`,
   };
+}
+
+/** 临近截止的窗口：剩余时间不超过 2 小时 */
+export const DUE_SOON_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * 判断待办是否「临近截止」。
+ *
+ * ## 口径（仪表盘问候语「n 个临近截止」的唯一定义）
+ *
+ * - 只统计**未完成**的待办（done 不提示，与 `resolveDueState` 一致）；
+ * - 截止必须**带时刻**：纯日期（本地 00:00）的截止语义是「当天全天有效」，
+ *   不存在「还剩 1 小时」——「明天 00:00 截止」的任务不该在今晚 23:30
+ *   被报成临近截止；
+ * - 尚未过期：已过期的归「已逾期」口径，两个数字不重叠；
+ * - 剩余时间 ≤ `DUE_SOON_WINDOW_MS`（2 小时，含边界）。
+ *
+ * @param dueAt 截止时间（Unix 毫秒），null 表示无截止
+ * @param now 当前时间（Unix 毫秒）—— 显式传入以便测试，不要在里面读 Date.now()
+ * @param status 待办状态；已完成时不提示
+ * @returns 是否临近截止
+ * @throws 当 dueAt 或 now 为非法数值时抛出 TypeError
+ */
+export function isDueSoon(
+  dueAt: number | null,
+  now: number,
+  status: 'todo' | 'doing' | 'done' = 'todo',
+): boolean {
+  if (dueAt === null) return false;
+  if (!Number.isFinite(dueAt) || !Number.isFinite(now)) {
+    throw new TypeError('dueAt 与 now 必须是有效的时间戳');
+  }
+  if (status === 'done') return false;
+  if (dueAt < now) return false;
+  if (dueAt - now > DUE_SOON_WINDOW_MS) return false;
+
+  // 纯日期截止（本地 00:00）=「当天全天有效」，没有「临近」的时刻语义
+  return startOfLocalDay(dueAt) !== dueAt;
 }
 
 /**

@@ -181,8 +181,16 @@ onBeforeUnmount(() => {
             placeholder="搜索笔记、待办…"
             aria-label="搜索关键词"
             clearable
-          />
-          <WbKbd :keys="['Esc']" />
+          >
+            <!--
+              Esc 提示融进输入框内部（对齐设计稿搜索框 .kbd 的位置），
+              外挂成独立胶囊会像多出来的一块。有关键词时让位给清空按钮：
+              那时用户的心思在结果上，Esc 的提示价值最低。
+            -->
+            <template v-if="!keyword.trim()" #suffix>
+              <WbKbd :keys="['Esc']" />
+            </template>
+          </WbInput>
         </div>
 
         <div class="palette__body">
@@ -264,10 +272,8 @@ onBeforeUnmount(() => {
   border-radius: var(--wb-radius-xl);
 }
 
+/* 头部只剩输入框本身（Esc 提示已融进框内），这里只负责留白与分隔线 */
 .palette__head {
-  display: flex;
-  align-items: center;
-  gap: @space-2;
   flex: none;
   padding: @space-3;
   border-bottom: 1px solid var(--wb-glass-border-soft);

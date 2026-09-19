@@ -48,6 +48,7 @@ function heightOf(hours: number): number {
       <span class="bars__track">
         <i
           class="bars__fill"
+          :class="{ 'is-peak': day.hours > 0 && day.hours === maxHours }"
           :style="{ height: `${heightOf(day.hours)}%` }"
           :title="`${day.dateKey}：${day.hours} 小时`"
         />
@@ -62,10 +63,14 @@ function heightOf(hours: number): number {
 .bars {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 14px;
 
-  height: 200px;
-  padding-top: 6px;
+  /* 填满卡片 body：本卡常被同行更高的卡（完成率）拉高，
+     固定高度会让柱子悬在半空、下方留出大片空白；
+     min-height 保底 —— 父级没有确定高度时不塌 */
+  height: 100%;
+  min-height: 196px;
+  padding: 6px 4px 0;
 }
 
 .bars__col {
@@ -82,7 +87,7 @@ function heightOf(hours: number): number {
 
 .bars__value {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--wb-color-text-2);
   font-variant-numeric: tabular-nums;
   /* 固定高度：否则有数值与无数值的柱子顶部对不齐 */
@@ -93,26 +98,37 @@ function heightOf(hours: number): number {
   position: relative;
   display: flex;
   align-items: flex-end;
+  /* 柱子（max-width 44px）在列内居中，对准正下方的轴标签 */
+  justify-content: center;
 
   width: 100%;
   flex: 1;
-  border-radius: @radius-sm;
+  /* 设计稿的柱子直接立在卡面上，没有轨道底色 */
   overflow: hidden;
-
-  background: color-mix(in srgb, var(--wb-color-text-3) 8%, transparent);
 }
 
 .bars__fill {
   display: block;
   width: 100%;
+  /* 柱宽上限 44px：卡面很宽时柱子不会粗成板子 */
+  max-width: 44px;
 
-  border-radius: @radius-sm;
+  /* 上圆下方（设计稿 10/10/4/4），半透明让渐变柔和些 */
+  border-radius: 10px 10px 4px 4px;
   background: var(--wb-gradient);
+  opacity: 0.82;
+  box-shadow: 0 4px 12px var(--wb-glow-soft);
   transition: height 0.25s ease;
+
+  /* 峰值柱（区间内最大值）：不透明 + 更强的光晕（设计稿 .vbar.peak） */
+  &.is-peak {
+    opacity: 1;
+    box-shadow: 0 6px 16px var(--wb-glow);
+  }
 }
 
 .bars__label {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--wb-color-text-3);
   font-variant-numeric: tabular-nums;
 

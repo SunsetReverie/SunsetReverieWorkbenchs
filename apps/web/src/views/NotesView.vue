@@ -4,21 +4,23 @@ import { useRoute } from 'vue-router';
 import {
   WbButton,
   WbCard,
+  WbContextMenu,
   WbEmpty,
   WbIcon,
   WbIconButton,
   WbInput,
-  WbSegmented,
   WbSkeleton,
   WbTag,
   confirmDialog,
   toast,
+  type MenuItem,
   type Tone,
 } from '@workbench/ui';
 import { API_PREFIX, type Note, type NoteImportResult } from '@workbench/shared';
 import { api } from '../api/client';
 import TagPicker from '../components/TagPicker.vue';
 import { renderMarkdown } from '../lib/markdown';
+import { useCodeCopy } from '../lib/useCodeCopy';
 /**
  * 编辑器**异步加载**。
  *
@@ -48,23 +50,33 @@ const route = useRoute();
  */
 const previewHtml = computed(() => (store.active ? renderMarkdown(store.active.contentMd) : ''));
 
+/** 阅读视图容器：代码块复制按钮的事件委托挂在这（见 lib/useCodeCopy.ts） */
+const mdViewRef = ref<HTMLElement | null>(null);
+useCodeCopy(mdViewRef);
+
 /* ==================== 本地交互状态 ==================== */
 
 /** 本地搜索词（防抖后交给 store） */
 const keywordInput = ref('');
 let keywordTimer: number | null = null;
 
-/** 编辑 / 预览 */
-const mode = ref<'edit' | 'preview'>('edit');
-
-/** 编辑模式选项 */
-const MODE_OPTIONS = [
-  { value: 'edit', label: '编辑' },
-  { value: 'preview', label: '预览' },
-];
+/**
+ * 阅读 / 编辑模式。
+ *
+ * 默认**预览**（对齐设计稿：右侧是阅读视图，笔记页的主场景是「看」）；
+ * 点头部的「编辑」按钮才进编辑器。新建笔记仍直接进编辑 ——
+ * 点「新建」的人是想写，不是想看一篇空文章。
+ */
+const mode = ref<'edit' | 'preview'>('preview');
 
 /** 标题输入（本地态，失焦提交，避免每敲一个字打一次接口） */
 const titleInput = ref('');
+
+/** 进入编辑模式（顺带同步标题输入框，防止拿到上一篇的残留） */
+function enterEdit(): void {
+  titleInput.value = store.active?.title ?? '';
+  mode.value = 'edit';
+}
 
 /* ==================== 派生数据 ==================== */
 
@@ -136,12 +148,13 @@ onBeforeUnmount(() => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
 });
 
-// 切换笔记时同步标题输入框
+// 切换笔记时同步标题输入框；模式回到预览 —— 换一篇继续读，
+// 而不是落在一篇陌生笔记的编辑器里
 watch(
   () => store.active?.id,
   () => {
     titleInput.value = store.active?.title ?? '';
-    mode.value = 'edit';
+    mode.value = 'preview';
   },
 );
 
@@ -266,10 +279,20 @@ async function onTagsChange(tagIds: string[]): Promise<void> {
   }
 }
 
-/** 导出当前笔记的下载链接 */
-const exportHref = computed(() =>
-  store.active ? `${API_PREFIX}/notes/${store.active.id}/export` : '',
-);
+/**
+ * 导出一篇笔记为 .md（右键菜单用）。
+ *
+ * 仍走 <a download> 而不是 fetch + Blob（理由见模板里的历史说明）：
+ * 临时 <a> 不挂在模板上，点完即弃。
+ *
+ * @param note 笔记
+ */
+function exportNote(note: Note): void {
+  const anchor = document.createElement('a');
+  anchor.href = `${API_PREFIX}/notes/${note.id}/export`;
+  anchor.download = '';
+  anchor.click();
+}
 
 /** 新建笔记 */
 async function createNote(): Promise<void> {
@@ -317,27 +340,135 @@ async function togglePin(note: Note): Promise<void> {
   }
 }
 
-/** 删除当前笔记 */
-async function removeActive(): Promise<void> {
-  const current = store.active;
-  if (!current) return;
-
+/**
+ * 删除一篇笔记（右键菜单用；删的是当前打开的这篇时才自动补位）。
+ *
+ * @param note 笔记
+ */
+async function removeNote(note: Note): Promise<void> {
   const confirmed = await confirmDialog({
     title: '删除这篇笔记？',
-    description: `「${current.title || '未命名笔记'}」将被删除。`,
+    description: `「${note.title || '未命名笔记'}」将被删除。`,
     confirmText: '删除',
     danger: true,
   });
   if (!confirmed) return;
 
   try {
-    await store.remove(current.id);
-    // 删完自动打开下一篇，避免右侧空着
-    const next = store.list[0];
-    if (next) await store.open(next.id);
+    await store.remove(note.id);
+    // 删的是正在看的这篇才需要补位，避免右侧空着；删别的篇不动当前视图
+    if (store.active?.id === note.id) {
+      const next = store.list.find((item) => item.id !== note.id);
+      if (next) await store.open(next.id);
+    }
     toast.success('已删除');
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+/* ==================== 列表右键菜单 ==================== */
+
+/** 右键菜单实例（整个列表共用一个，与待办页同款做法） */
+const noteMenuRef = ref<InstanceType<typeof WbContextMenu> | null>(null);
+
+/** 最后一次打开菜单时针对的笔记（菜单关闭后保留，不清空） */
+const noteMenuTarget = ref<Note | null>(null);
+
+/** 菜单项随目标笔记动态变化（置顶文案随状态翻转） */
+const noteMenuItems = computed<MenuItem[]>(() => {
+  const note = noteMenuTarget.value;
+  if (!note) return [];
+  return [
+    note.isPinned
+      ? { key: 'unpin', label: '取消置顶', icon: 'star' }
+      : { key: 'pin', label: '置顶', icon: 'star' },
+    { key: 'export', label: '导出 .md', icon: 'download', dividerBefore: true },
+    { key: 'delete', label: '删除', icon: 'trash', danger: true, dividerBefore: true },
+  ];
+});
+
+/**
+ * 列表上的右键：事件委托到行（data-note-id），在鼠标位置打开菜单。
+ *
+ * 委托而不是每行包一层：一个实例省掉几十个 Teleport（与待办页一致）。
+ *
+ * @param event 右键事件
+ */
+function onListContextmenu(event: MouseEvent): void {
+  const row = (event.target as HTMLElement | null)?.closest('[data-note-id]');
+  if (!row) return;
+
+  const note = store.list.find((item) => item.id === row.getAttribute('data-note-id'));
+  if (!note) return;
+
+  // 拦掉浏览器原生菜单；空白处不拦（见待办页同款说明）
+  event.preventDefault();
+
+  // 先定目标再打开：items 按目标行计算，必须在菜单渲染前就位
+  noteMenuTarget.value = note;
+  void noteMenuRef.value?.open(event.clientX, event.clientY);
+}
+
+/**
+ * 菜单选中分发。
+ *
+ * @param key 菜单项 key
+ */
+function onNoteMenuSelect(key: string): void {
+  const note = noteMenuTarget.value;
+  if (!note) return;
+
+  if (key === 'pin' || key === 'unpin') void togglePin(note);
+  else if (key === 'export') exportNote(note);
+  else if (key === 'delete') void removeNote(note);
+}
+
+/* ==================== 编辑器工具栏 ==================== */
+
+/** 编辑器实例（命令见 MarkdownEditor.vue 的 defineExpose） */
+const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null);
+
+/**
+ * 工具栏分发：把按钮 key 翻译成编辑器命令。
+ *
+ * @param action 工具栏动作
+ */
+function onToolbar(action: string): void {
+  const editor = editorRef.value;
+  if (!editor) return;
+
+  switch (action) {
+    case 'bold':
+      editor.toggleWrap('**');
+      break;
+    case 'italic':
+      editor.toggleWrap('*');
+      break;
+    case 'strike':
+      editor.toggleWrap('~~');
+      break;
+    case 'inline-code':
+      editor.toggleWrap('`');
+      break;
+    case 'heading':
+      editor.toggleLinePrefix('## ');
+      break;
+    case 'quote':
+      editor.toggleLinePrefix('> ');
+      break;
+    case 'ul':
+      editor.toggleLinePrefix('- ');
+      break;
+    case 'ol':
+      editor.toggleLinePrefix('1. ');
+      break;
+    case 'link':
+      editor.toggleWrap('[', '](url)');
+      break;
+    case 'codeblock':
+      editor.toggleWrap('```\n', '\n```');
+      break;
   }
 }
 
@@ -359,6 +490,58 @@ function onContentChange(value: string): void {
 function formatDate(timestamp: number): string {
   const date = new Date(timestamp);
   return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+/**
+ * 阅读视图顶部的「更新于 …」：近程用相对时间（设计稿的「10 分钟前」），
+ * 超过一周退回日期 —— 「137 天前」没有「9月1日」好读。
+ *
+ * @param timestamp 时间戳
+ * @returns 相对时间文案
+ */
+function formatRelative(timestamp: number): string {
+  const diff = Date.now() - timestamp;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  return formatDate(timestamp);
+}
+
+/*
+ * 列表项的渐变色块（对齐设计稿 .ico-tile）：取标题首字 + 按笔记 id
+ * 稳定散列到五组品牌邻近渐变。同一篇每次进来颜色一致，
+ * 相邻项颜色错开，列表扫起来才有一排「彩色索引贴纸」的节奏。
+ */
+const TILE_GRADIENTS = [
+  'linear-gradient(135deg, #b473ff, #8b5cf6)',
+  'linear-gradient(135deg, #6d8bff, #5b6cff)',
+  'linear-gradient(135deg, #2dd4bf, #0d9488)',
+  'linear-gradient(135deg, #fbbf24, #f59e0b)',
+  'linear-gradient(135deg, #ff7ab8, #ec4899)',
+] as const;
+
+/**
+ * 色块背景：id 散列选一组渐变。
+ *
+ * @param note 笔记
+ * @returns background 样式
+ */
+function tileStyle(note: Note): { background: string } {
+  let hash = 0;
+  for (const ch of note.id) hash = (hash * 31 + ch.charCodeAt(0)) % 997;
+  // 取模结果必落在数组界内，`!` 安全
+  return { background: TILE_GRADIENTS[hash % TILE_GRADIENTS.length]! };
+}
+
+/**
+ * 色块字符：标题首字；空标题落「记」。
+ *
+ * @param note 笔记
+ * @returns 展示字符
+ */
+function tileChar(note: Note): string {
+  return note.title.trim().charAt(0) || '记';
 }
 
 /**
@@ -418,23 +601,8 @@ function formatWords(count: number): string {
           />
         </div>
 
-        <!-- 文件夹筛选 -->
-        <div class="folder-row">
-          <button
-            v-for="option in folderOptions"
-            :key="option.key ?? 'all'"
-            class="folder-chip"
-            :class="{ 'is-active': store.folderFilter === option.key }"
-            type="button"
-            @click="store.setFolderFilter(option.key)"
-          >
-            {{ option.name }}
-            <span class="folder-chip__count">{{ option.count }}</span>
-          </button>
-        </div>
-
-        <!-- 列表 -->
-        <div class="side-list">
+        <!-- 列表（右键菜单见 onListContextmenu：事件委托，整列表共用一个菜单实例） -->
+        <div class="side-list" @contextmenu="onListContextmenu">
           <WbSkeleton
             v-if="store.loading && store.list.length === 0"
             variant="rect"
@@ -452,18 +620,40 @@ function formatWords(count: number): string {
             class="note-item"
             :class="{ 'is-active': store.active?.id === note.id }"
             type="button"
+            :data-note-id="note.id"
             @click="openNote(note)"
           >
-            <span class="note-item__ico">
-              <WbIcon :name="note.isPinned ? 'star' : 'note'" :size="16" />
-            </span>
+            <!-- 渐变首字色块（设计稿 .ico-tile）：颜色按 id 稳定散列，见 tileStyle -->
+            <span class="note-item__tile" :style="tileStyle(note)" aria-hidden="true">{{
+              tileChar(note)
+            }}</span>
 
             <span class="note-item__body">
-              <span class="note-item__title">{{ note.title || '未命名笔记' }}</span>
+              <span class="note-item__title">
+                {{ note.title || '未命名笔记' }}
+                <!-- 置顶标记从图标位挪到标题旁：图标位让给首字色块 -->
+                <WbIcon v-if="note.isPinned" name="star" :size="11" class="note-item__pin" />
+              </span>
               <span class="note-item__meta">
                 {{ formatDate(note.updatedAt) }} · {{ formatWords(note.wordCount) }}
               </span>
             </span>
+          </button>
+        </div>
+
+        <!-- 文件夹筛选沉底（设计稿顺序）：列表是主角，分类是「目录脚注」 -->
+        <hr class="side-divider" />
+        <div class="folder-row">
+          <button
+            v-for="option in folderOptions"
+            :key="option.key ?? 'all'"
+            class="folder-chip"
+            :class="{ 'is-active': store.folderFilter === option.key }"
+            type="button"
+            @click="store.setFolderFilter(option.key)"
+          >
+            {{ option.name }}
+            <span class="folder-chip__count">{{ option.count }}</span>
           </button>
         </div>
       </WbCard>
@@ -482,73 +672,138 @@ function formatWords(count: number): string {
         </WbEmpty>
 
         <template v-else>
-          <div class="editor-head">
-            <input
-              v-model="titleInput"
-              class="editor-title"
-              placeholder="未命名笔记"
-              aria-label="笔记标题"
-              @blur="commitTitle"
-              @keyup.enter="($event.target as HTMLInputElement).blur()"
-            />
+          <!-- ==================== 阅读视图（默认，对齐设计稿 .note-view） ==================== -->
+          <template v-if="mode === 'preview'">
+            <!--
+              顶行 = 标签 + 更新时间 + 编辑（对齐设计稿：设计稿顶行只有标签与时间。
+              置顶 / 导出 / 删除收进列表右键菜单 —— 阅读视图只留一个动作入口）。
 
-            <div class="editor-head__actions">
-              <WbTag v-if="saveIndicator" size="sm" :tone="saveIndicator.tone">
-                {{ saveIndicator.label }}
-              </WbTag>
-              <WbSegmented v-model="mode" :options="MODE_OPTIONS" size="sm" aria-label="编辑模式" />
-              <WbIconButton
-                :icon="store.active.isPinned ? 'star' : 'star'"
-                :active="store.active.isPinned"
-                :label="store.active.isPinned ? '取消置顶' : '置顶'"
-                @click="togglePin(store.active)"
-              />
-              <!--
-                导出用 <a download> 而不是 fetch + Blob：
-                cookie 会跟着导航发出去，而 Blob 方案还得自己处理文件名。
-                服务端会带 Content-Disposition: attachment，浏览器直接下载。
-              -->
-              <a class="editor-head__icon" :href="exportHref" download aria-label="导出为 .md">
-                <WbIcon name="download" :size="15" />
-              </a>
-              <WbIconButton icon="trash" label="删除笔记" @click="removeActive" />
+              标签在阅读视图是**纯展示**（readonly）：增删标签是编辑行为，
+              收进编辑视图 —— 阅读时误触关闭钮不该变成一次数据变更。
+            -->
+            <div class="view-head">
+              <TagPicker :tag-ids="store.active.tagIds" scope="note" readonly />
+              <span class="view-head__time"
+                >更新于 {{ formatRelative(store.active.updatedAt) }}</span
+              >
+              <WbButton size="sm" class="view-head__edit" @click="enterEdit">
+                <template #icon><WbIcon name="edit" :size="13" /></template>
+                编辑
+              </WbButton>
             </div>
-          </div>
 
-          <!--
-            标签行。
-            位置在标题栏之下、正文之上：标签是对**整篇笔记**的分类，
-            放进正文区会让人以为它是正文的一部分。
-          -->
-          <div class="editor-tags">
-            <TagPicker
-              :tag-ids="store.active.tagIds"
-              :disabled="store.saveState === 'conflict'"
-              @update:tag-ids="onTagsChange"
-            />
-          </div>
+            <!-- 保存冲突在阅读态也要可见：内容可能是旧的，不能让人蒙在鼓里 -->
+            <p
+              v-if="store.saveState === 'conflict' || store.saveState === 'error'"
+              class="editor-alert"
+            >
+              {{ store.saveError }}
+            </p>
 
-          <!-- 保存冲突：明确提示而不是静默覆盖 -->
-          <p
-            v-if="store.saveState === 'conflict' || store.saveState === 'error'"
-            class="editor-alert"
-          >
-            {{ store.saveError }}
-          </p>
+            <div class="view-body">
+              <h1 class="view-title" :class="{ 'is-empty': !store.active.title }">
+                {{ store.active.title || '未命名笔记' }}
+              </h1>
+              <!-- eslint-disable-next-line vue/no-v-html -- 渲染配置来自 lib/markdown.ts，已关闭 html 解析 -->
+              <div ref="mdViewRef" class="md-view" v-html="previewHtml" />
+            </div>
+          </template>
 
-          <div class="editor-body">
-            <MarkdownEditor
-              v-if="mode === 'edit'"
-              :model-value="store.active.contentMd"
-              aria-label="Markdown 正文"
-              @update:model-value="onContentChange"
-            />
-            <!-- eslint-disable-next-line vue/no-v-html -- 渲染配置来自 lib/markdown.ts，已关闭 html 解析 -->
-            <div v-else class="md-view" v-html="previewHtml" />
-          </div>
+          <!-- ==================== 编辑视图 ==================== -->
+          <template v-else>
+            <div class="editor-head">
+              <input
+                v-model="titleInput"
+                class="editor-title"
+                placeholder="未命名笔记"
+                aria-label="笔记标题"
+                @blur="commitTitle"
+                @keyup.enter="($event.target as HTMLInputElement).blur()"
+              />
+
+              <div class="editor-head__actions">
+                <WbTag v-if="saveIndicator" size="sm" :tone="saveIndicator.tone">
+                  {{ saveIndicator.label }}
+                </WbTag>
+                <!-- 「完成」退回阅读视图：编辑是临时状态，读完即走。
+                     置顶 / 导出 / 删除不在这里 —— 与阅读态一致，收进列表右键菜单 -->
+                <WbButton size="sm" class="editor-done" @click="mode = 'preview'">
+                  <template #icon><WbIcon name="check" :size="13" /></template>
+                  完成
+                </WbButton>
+              </div>
+            </div>
+
+            <!--
+              标签行。
+              位置在标题栏之下、正文之上：标签是对**整篇笔记**的分类，
+              放进正文区会让人以为它是正文的一部分。
+            -->
+            <div class="editor-tags">
+              <TagPicker
+                :tag-ids="store.active.tagIds"
+                scope="note"
+                :disabled="store.saveState === 'conflict'"
+                @update:tag-ids="onTagsChange"
+              />
+            </div>
+
+            <!--
+              工具栏：常用 Markdown 标记一键插入（命令实现见 MarkdownEditor 的
+              toggleWrap / toggleLinePrefix）。放在正文区顶部 ——
+              工具属于编辑器，不属于标题。
+            -->
+            <div class="editor-toolbar" role="toolbar" aria-label="Markdown 格式">
+              <WbIconButton icon="bold" label="加粗" size="sm" @click="onToolbar('bold')" />
+              <WbIconButton icon="italic" label="斜体" size="sm" @click="onToolbar('italic')" />
+              <WbIconButton
+                icon="strikethrough"
+                label="删除线"
+                size="sm"
+                @click="onToolbar('strike')"
+              />
+              <WbIconButton
+                icon="code"
+                label="行内代码"
+                size="sm"
+                @click="onToolbar('inline-code')"
+              />
+              <WbIconButton icon="heading" label="标题" size="sm" @click="onToolbar('heading')" />
+              <WbIconButton icon="quote" label="引用" size="sm" @click="onToolbar('quote')" />
+              <WbIconButton icon="list-ul" label="无序列表" size="sm" @click="onToolbar('ul')" />
+              <WbIconButton icon="list-ol" label="有序列表" size="sm" @click="onToolbar('ol')" />
+              <WbIconButton icon="link" label="链接" size="sm" @click="onToolbar('link')" />
+              <WbIconButton
+                icon="braces"
+                label="代码块"
+                size="sm"
+                @click="onToolbar('codeblock')"
+              />
+            </div>
+
+            <!-- 保存冲突：明确提示而不是静默覆盖 -->
+            <p
+              v-if="store.saveState === 'conflict' || store.saveState === 'error'"
+              class="editor-alert"
+            >
+              {{ store.saveError }}
+            </p>
+
+            <div class="editor-body">
+              <MarkdownEditor
+                ref="editorRef"
+                :model-value="store.active.contentMd"
+                aria-label="Markdown 正文"
+                @update:model-value="onContentChange"
+              />
+            </div>
+          </template>
         </template>
       </WbCard>
     </div>
+
+    <!-- 列表右键菜单：整个列表共用一个实例（见 onListContextmenu） -->
+    <WbContextMenu ref="noteMenuRef" :items="noteMenuItems" @select="onNoteMenuSelect" />
   </div>
 </template>
 
@@ -587,21 +842,43 @@ function formatWords(count: number): string {
 }
 
 .notes__side {
-  display: flex;
-  flex-direction: column;
-  gap: @space-3;
   padding: @space-3;
   // 列表与编辑器各自内部滚动，整页不滚 —— 长列表下这样定位更稳
   height: calc(100vh - 210px);
   min-height: 420px;
+
+  /*
+   * WbCard 的默认插槽内容包在 .wb-card__body 里 —— 卡片根元素的直接子元素
+   * 只有这一个 wrapper。布局写在根元素上（gap）或列表上（flex:1）都不会生效：
+   * 前者是单子元素的 gap（无意义），后者的父级不是 flex 容器。
+   * 症状就是「搜索框贴着列表、分类贴着列表而不沉底」。
+   * flex 骨架必须落在 body 上。
+   */
+  :deep(.wb-card__body) {
+    display: flex;
+    flex-direction: column;
+    gap: @space-3;
+    height: 100%;
+    min-height: 0;
+  }
 }
 
 .notes__main {
-  display: flex;
-  flex-direction: column;
   height: calc(100vh - 210px);
   min-height: 420px;
   overflow: hidden;
+
+  /*
+   * 与左栏同一个坑：WbCard 的插槽内容包在 .wb-card__body 里，
+   * flex 骨架必须落在它身上 —— 否则 body 高度由内容撑开、超出卡片
+   * 被 overflow:hidden 裁掉，正文区（flex:1 + overflow-y:auto）永远不滚动。
+   */
+  :deep(.wb-card__body) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
 }
 
 /* ---- 左栏 ---- */
@@ -655,7 +932,7 @@ function formatWords(count: number): string {
 
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
 }
 
 .side-empty {
@@ -669,19 +946,23 @@ function formatWords(count: number): string {
 .note-item {
   display: flex;
   align-items: flex-start;
-  gap: @space-2;
+  gap: @space-3;
   width: 100%;
 
-  padding: 8px 9px;
-  border-radius: 12px;
+  padding: 11px 13px;
+  border-radius: 15px;
   text-align: left;
 
-  transition: background @dur-fast @ease-out;
+  /* hover 动画对齐设计稿 .row:hover：右移 2px + 底色过渡 */
+  transition:
+    background @dur-base @ease-out,
+    transform @dur-base @ease-out;
 
   .focus-ring();
 
   &:hover {
     background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
+    transform: translateX(2px);
   }
 }
 
@@ -690,17 +971,33 @@ function formatWords(count: number): string {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-color-primary) 34%, transparent);
 }
 
-.note-item__ico {
+/* 渐变首字色块（设计稿 .ico-tile）：白字加粗压在渐变上，顶部 1px 内高光 */
+.note-item__tile {
   display: grid;
   place-items: center;
   flex: none;
 
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
 
-  color: var(--wb-color-primary);
-  background: color-mix(in srgb, var(--wb-color-primary) 12%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.note-item__pin {
+  margin-left: 2px;
+  color: var(--wb-color-warning);
+  vertical-align: -1px;
+}
+
+.side-divider {
+  flex: none;
+  margin: @space-2 0;
+  border: none;
+  border-top: 1px solid var(--wb-glass-border-soft);
 }
 
 .note-item__body {
@@ -724,7 +1021,69 @@ function formatWords(count: number): string {
   color: var(--wb-color-text-3);
 }
 
-/* ---- 右栏 ---- */
+/* ---- 右栏 · 阅读视图（对齐设计稿 .note-view） ---- */
+
+/* 顶行：标签在左、时间与操作在右；标签多时换行不挤压操作 */
+.view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: @space-2;
+
+  flex: none;
+  padding: @space-3 @space-4;
+  border-bottom: 1px solid var(--wb-glass-border-soft);
+
+  /*
+   * 编辑按钮缩一档（sm 档 34px 是全站标准，但顶行旁边是 24px 高的标签
+   * chips，显得笨重）。覆盖类直接写在组件根元素上，scoped 可命中；
+   * 提一级特异性确保盖过 .wb-button--sm。
+   */
+  .view-head__edit {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+/* 时间用 margin-left:auto 推到右侧（设计稿同款位置） */
+.view-head__time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--wb-color-text-3);
+}
+
+/* 正文区：设计稿 .note-view 的 26/30 留白，整区滚动。
+   滚动条隐藏但滚动保留 —— 文章是沉浸阅读场景，一根灰条常驻右侧
+   破坏玻璃面板的完整性；滚轮 / 触控板 / 键盘照常工作 */
+.view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 30px;
+
+  scrollbar-width: none; /* Firefox */
+
+  &::-webkit-scrollbar {
+    display: none; /* Chromium / WebKit（Electron 同源） */
+  }
+}
+
+/* 文章标题（设计稿 .md h1）：标题在正文流里，而不是顶栏的输入框 */
+.view-title {
+  margin-bottom: 12px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: var(--wb-color-text-1);
+
+  &.is-empty {
+    color: var(--wb-color-text-3);
+    font-weight: 600;
+  }
+}
+
+/* ---- 右栏 · 编辑视图 ---- */
 .editor-head {
   display: flex;
   align-items: center;
@@ -755,27 +1114,24 @@ function formatWords(count: number): string {
   align-items: center;
   gap: @space-2;
   flex: none;
+
+  /* 「完成」缩一档，与阅读态的编辑按钮同款（28px，见 .view-head） */
+  .editor-done {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
 }
 
-/* 导出按钮是个 <a>（见模板里的说明），外观要与旁边的图标按钮一致 */
-.editor-head__icon {
-  display: inline-flex;
+/* 工具栏：一排小号图标按钮，贴在正文区顶部；左右与标题栏对齐（@space-4） */
+.editor-toolbar {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
 
-  width: 30px;
-  height: 30px;
-  border-radius: @radius-sm;
-
-  color: var(--wb-color-text-2);
-  cursor: pointer;
-
-  .focus-ring();
-
-  &:hover {
-    color: var(--wb-color-text-1);
-    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
-  }
+  flex: none;
+  padding: 0 @space-4 10px;
 }
 
 /* 文件选择器只作为「触发器」存在，不显示 */
@@ -789,14 +1145,14 @@ function formatWords(count: number): string {
   gap: @space-2;
 }
 
-/* 标签行：留白比正文紧、比标题松，视觉上属于「元信息」那一层 */
+/* 标签行：左右与标题栏对齐（@space-4）；上下留白加大，不再贴着头部边框 */
 .editor-tags {
   display: flex;
   align-items: center;
   gap: @space-2;
 
   flex: none;
-  padding: 0 2px 6px;
+  padding: @space-2 @space-4 8px;
 }
 
 .editor-alert {
@@ -814,102 +1170,18 @@ function formatWords(count: number): string {
   padding: @space-3 @space-4;
 }
 
-/* ---- 预览排版（Markdown 渲染结果） ---- */
+/* ---- 预览排版（Markdown 渲染结果，对齐设计稿 .md） ---- */
+/*
+ * 元素排版来自 ui 的 `.markdown-body()`（注入，见 vite.config）——
+ * 与工具箱的「Markdown 导出图片」共用同一份，两处的标题字号、
+ * 引用条颜色才不会各走各的。这里只保留容器自己的字号与行高。
+ */
 .md-view {
-  height: 100%;
-  overflow-y: auto;
-
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--wb-color-text-2);
 
-  :deep(h1),
-  :deep(h2),
-  :deep(h3) {
-    margin: 1.2em 0 0.5em;
-    font-weight: 700;
-    color: var(--wb-color-text-1);
-  }
-
-  :deep(h1) {
-    font-size: 1.5em;
-  }
-  :deep(h2) {
-    font-size: 1.28em;
-  }
-  :deep(h3) {
-    font-size: 1.12em;
-  }
-
-  :deep(p) {
-    margin: 0.6em 0;
-  }
-
-  :deep(a) {
-    color: var(--wb-color-primary);
-  }
-
-  :deep(ul),
-  :deep(ol) {
-    margin: 0.6em 0;
-    padding-left: 1.4em;
-  }
-
-  :deep(li) {
-    list-style: disc;
-  }
-
-  :deep(ol li) {
-    list-style: decimal;
-  }
-
-  :deep(blockquote) {
-    margin: 0.8em 0;
-    padding: 4px 0 4px 12px;
-    color: var(--wb-color-text-3);
-    border-left: 3px solid color-mix(in srgb, var(--wb-color-primary) 40%, transparent);
-  }
-
-  :deep(code) {
-    padding: 1px 5px;
-    border-radius: 6px;
-    font-size: 0.92em;
-    color: var(--wb-color-primary-2);
-    background: color-mix(in srgb, var(--wb-color-text-3) 14%, transparent);
-  }
-
-  :deep(pre) {
-    margin: 0.8em 0;
-    padding: @space-3;
-    border-radius: 12px;
-    overflow-x: auto;
-    background: color-mix(in srgb, var(--wb-color-text-1) 8%, transparent);
-  }
-
-  :deep(pre code) {
-    padding: 0;
-    background: none;
-    color: var(--wb-color-text-1);
-  }
-
-  :deep(table) {
-    width: 100%;
-    margin: 0.8em 0;
-    border-collapse: collapse;
-  }
-
-  :deep(th),
-  :deep(td) {
-    padding: 6px 10px;
-    text-align: left;
-    border: 1px solid var(--wb-glass-border-soft);
-  }
-
-  :deep(hr) {
-    margin: 1.2em 0;
-    border: none;
-    border-top: 1px solid var(--wb-glass-border-soft);
-  }
+  .markdown-body();
 }
 
 /* ---- 窄屏：上下堆叠 ---- */

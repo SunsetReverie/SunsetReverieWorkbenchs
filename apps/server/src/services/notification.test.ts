@@ -191,12 +191,18 @@ describe('★ 通知中心 · 幂等去重', () => {
     expect(list.list).toHaveLength(1);
   });
 
+  /*
+   * 逾期按「本地日」判定（截止日早于今天才算逾期，与 core 的 resolveDueState 同口径），
+   * 因此逾期用例的造数必须**跨过本地日界** —— 用 26 小时前而不是 1 小时前。
+   * 「昨天 13:00 截止、今天 14:00 扫描」这种 -1h 数据在新口径下根本不算逾期。
+   */
+
   it('★ 逾期汇总合并为一条，而不是每个任务一条', async () => {
     const now = new Date(2026, 8, 16, 14, 0, 0).getTime();
 
-    // 三个已逾期的任务
+    // 三个已逾期的任务（26 小时前 = 前一天 12:00）
     for (const title of ['逾期 A', '逾期 B', '逾期 C']) {
-      await createTodo(title, now - 60 * 60 * 1000);
+      await createTodo(title, now - 26 * 60 * 60 * 1000);
     }
 
     const created = scanTodoOverdue(now);
@@ -217,7 +223,7 @@ describe('★ 通知中心 · 幂等去重', () => {
 
   it('★ 逾期汇总同一天也只产生一条（related_id 为空的去重分支）', async () => {
     const now = new Date(2026, 8, 16, 14, 0, 0).getTime();
-    await createTodo('逾期去重用例', now - 60 * 60 * 1000);
+    await createTodo('逾期去重用例', now - 26 * 60 * 60 * 1000);
 
     expect(scanTodoOverdue(now)).toBe(1);
     // ★ 这一条尤其关键：SQL 里 `related_id = NULL` 永远不成立，
@@ -227,7 +233,7 @@ describe('★ 通知中心 · 幂等去重', () => {
 
   it('已完成的待办不产生任何提醒', async () => {
     const now = new Date(2026, 8, 16, 14, 0, 0).getTime();
-    const todo = await createTodo('已完成的任务', now - 60 * 60 * 1000);
+    const todo = await createTodo('已完成的任务', now - 26 * 60 * 60 * 1000);
     await request(ctx, { method: 'POST', url: `/todos/${todo.id}/toggle` });
 
     expect(scanTodoOverdue(now)).toBe(0);
@@ -241,7 +247,8 @@ describe('★ 通知中心 · 幂等去重', () => {
 
   it('早于汇总时刻不产生逾期汇总（半夜不弹通知）', async () => {
     const earlyMorning = new Date(2026, 8, 16, 3, 0, 0).getTime();
-    await createTodo('凌晨用例', earlyMorning - 60 * 60 * 1000);
+    // 前一天 01:00 —— 确实逾期，返回 0 的原因只能是 DIGEST_HOUR 拦截
+    await createTodo('凌晨用例', earlyMorning - 26 * 60 * 60 * 1000);
 
     expect(scanTodoOverdue(earlyMorning)).toBe(0);
   });
@@ -249,7 +256,7 @@ describe('★ 通知中心 · 幂等去重', () => {
   it('★ 汇总去重按「本地日」切分：跨一天后可以再产生一条', async () => {
     const day1 = new Date(2026, 8, 16, 14, 0, 0).getTime();
     const day2 = new Date(2026, 8, 17, 14, 0, 0).getTime();
-    await createTodo('跨天用例', day1 - 60 * 60 * 1000);
+    await createTodo('跨天用例', day1 - 26 * 60 * 60 * 1000);
 
     expect(scanTodoOverdue(day1)).toBe(1);
     // 第二天应当可以再汇总一条 —— 否则「每日一次」会变成「只此一次」
@@ -285,7 +292,7 @@ describe('★ 通知中心 · 清空', () => {
 
   it('清空全部后未读数为 0，且不影响再次产生', async () => {
     const now = new Date(2026, 8, 16, 14, 0, 0).getTime();
-    await createTodo('清空用例', now - 60 * 60 * 1000);
+    await createTodo('清空用例', now - 26 * 60 * 60 * 1000);
     scanTodoOverdue(now);
 
     const cleared = dataOf<{ affected: number }>(

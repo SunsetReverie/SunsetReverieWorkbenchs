@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProviderConfig } from './provider';
 
 /**
  * 真实 provider 的安全性质测试。
@@ -168,6 +169,93 @@ describe('★ 提供商与模型（界面设置只在这两条安全边界内生
   it('模型名为空或只有空格时回落 env（不发出一个空的 model）', async () => {
     expect(((await callOnce({ model: '' })).body as { model: string }).model).toBe('test-model');
     expect(((await callOnce({ model: '   ' })).body as { model: string }).model).toBe('test-model');
+  });
+});
+
+describe('★ 档案地址可覆盖默认地址（接口地址可手动调整）', () => {
+  /** 发一次带档案配置的请求并取回实际请求的 URL */
+  async function callWithConfig(config: Record<string, unknown>): Promise<string> {
+    const provider = await loadProvider({ key: 'sk-x', baseUrl: 'https://env.test/v1' });
+
+    fetchMock.mockResolvedValue(
+      new Response('data: [DONE]\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+
+    await drain(
+      provider.chatCompletion({
+        messages: [{ role: 'user', content: 'x' }],
+        temperature: 0,
+        stream: true,
+        config,
+      } as never),
+    );
+
+    return (fetchMock.mock.calls[0] as [string])[0];
+  }
+
+  it('档案里手动填写的地址优先于写死的默认地址表', async () => {
+    const url = await callWithConfig({
+      provider: 'deepseek',
+      baseUrl: 'https://my-proxy.test/v1',
+      apiKey: 'sk-x',
+      model: 'm',
+    });
+    expect(url).toBe('https://my-proxy.test/v1/chat/completions');
+  });
+
+  it('档案地址为空时用已知供应商的写死默认地址', async () => {
+    const url = await callWithConfig({
+      provider: 'moonshot',
+      baseUrl: '',
+      apiKey: 'sk-x',
+      model: 'm',
+    });
+    expect(url).toBe('https://api.moonshot.cn/v1/chat/completions');
+  });
+});
+
+describe('fetchModels（设置页「获取模型」）', () => {
+  /** 组装一份最小可用的供应商配置 */
+  function config(extra: Partial<ProviderConfig> = {}): ProviderConfig {
+    return { provider: 'deepseek', baseUrl: '', apiKey: 'sk-x', model: '', ...extra };
+  }
+
+  it('GET /models 并解析、去重、排序；空地址走写死的默认地址', async () => {
+    const provider = await loadProvider({ key: 'sk-x' });
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: [{ id: 'b-model' }, { id: 'a-model' }, { id: 'a-model' }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const models = await provider.fetchModels(config());
+
+    expect(models).toEqual(['a-model', 'b-model']);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.deepseek.com/models');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-x');
+  });
+
+  it('Key 为空（或纯空白）时不发请求', async () => {
+    const provider = await loadProvider({ key: 'sk-x' });
+
+    await expect(provider.fetchModels(config({ apiKey: ' ' }))).rejects.toMatchObject({
+      kind: 'not_configured',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('401 的响应体不会被带进错误信息（里面可能回显 Key）', async () => {
+    const provider = await loadProvider({ key: 'sk-x' });
+    fetchMock.mockResolvedValue(
+      new Response('{"error":{"message":"bad key sk-secret"}}', { status: 401 }),
+    );
+
+    await expect(provider.fetchModels(config())).rejects.toThrow('API Key 无效或已过期');
   });
 });
 

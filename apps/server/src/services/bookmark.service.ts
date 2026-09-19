@@ -84,7 +84,8 @@ function readBookmark(id: string): Bookmark {
  */
 function normalizeTagIds(tagIds: readonly string[] | undefined): string[] {
   if (!tagIds || tagIds.length === 0) return [];
-  return tagRepo.filterExistingIds([...new Set(tagIds)]);
+  // scope 条件同时挡住跨域引用：把待办/笔记标签挂到收藏上会被静默剔除
+  return tagRepo.filterExistingIds('bookmark', [...new Set(tagIds)]);
 }
 
 /**

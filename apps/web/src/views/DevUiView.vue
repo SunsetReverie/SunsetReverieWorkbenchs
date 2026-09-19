@@ -13,6 +13,7 @@ import {
   WbButton,
   WbCard,
   WbCheckbox,
+  WbContextMenu,
   WbDivider,
   WbDrawer,
   WbDropdown,
@@ -21,6 +22,7 @@ import {
   WbIconButton,
   WbInput,
   WbDateInput,
+  WbDatePicker,
   WbKbd,
   WbLoading,
   WbModal,
@@ -32,6 +34,7 @@ import {
   WbSkeleton,
   WbSwitch,
   WbTag,
+  WbTextarea,
   WbTooltip,
   confirmDialog,
   message,
@@ -84,6 +87,8 @@ const TONES: Tone[] = ['default', 'blue', 'purple', 'pink', 'green', 'orange', '
 
 /** 输入框演示值 */
 const inputValue = ref('可清空的输入框');
+/** 多行输入框演示值 */
+const textareaValue = ref('多行文本：根节点是 div，聚焦要用组件暴露的 focus()。');
 /** 开关演示值 */
 const switchValue = ref(true);
 /** 分段控件演示值 */
@@ -120,6 +125,17 @@ const demoMenuItems: MenuItem[] = [
   { key: 'edit', label: '编辑', icon: 'edit' },
   { key: 'copy', label: '创建副本', icon: 'plus' },
   { key: 'export', label: '导出', icon: 'download', dividerBefore: true },
+  // 子菜单演示：hover（或点击 / →）在右侧展开
+  {
+    key: 'priority',
+    label: '优先级',
+    icon: 'star',
+    children: [
+      { key: 'priority:high', label: '高优先级', icon: 'check' },
+      { key: 'priority:mid', label: '中优先级' },
+      { key: 'priority:low', label: '低优先级' },
+    ],
+  },
   { key: 'delete', label: '删除', icon: 'trash', danger: true, dividerBefore: true },
   { key: 'locked', label: '不可用项', icon: 'close', disabled: true },
 ];
@@ -140,6 +156,8 @@ const PILL_OPTIONS = [
 /** 日期演示值：默认给今天，便于观察本地时区的解析是否正确 */
 const dateValue = ref<number | null>(new Date(new Date().toDateString()).getTime());
 const dateTimeValue = ref<number | null>(Date.now());
+/** 自绘选择器演示值（含时刻） */
+const pickerValue = ref<number | null>(Date.now());
 
 /**
  * 下拉选中。
@@ -148,6 +166,17 @@ const dateTimeValue = ref<number | null>(Date.now());
 function onMenuSelect(key: string): void {
   lastPicked.value = key;
   message.success(`选中了：${key}`, 'devui-menu');
+}
+
+/** 演示用右键菜单实例 */
+const demoContextMenuRef = ref<InstanceType<typeof WbContextMenu> | null>(null);
+
+/**
+ * 在演示区右键打开菜单（原生菜单由模板的 `.prevent` 拦掉）。
+ * @param event 右键事件
+ */
+function onDemoContextMenu(event: MouseEvent): void {
+  void demoContextMenuRef.value?.open(event.clientX, event.clientY);
 }
 
 /** 依次触达四件套，用于人工核对层级与停留时长 */
@@ -364,6 +393,15 @@ function pickAccent(key: AccentKey): void {
         </WbCard>
 
         <WbCard>
+          <template #header><div class="sec-title">WbTextarea</div></template>
+          <div class="stack">
+            <WbTextarea v-model="textareaValue" placeholder="多行文本，可纵向拖拽调整高度" />
+            <WbTextarea model-value="固定高度：resizable=false" :resizable="false" />
+            <span class="hint">外观与 WbInput 同一套玻璃语言，表单里单双行并排不会像两个体系</span>
+          </div>
+        </WbCard>
+
+        <WbCard>
           <template #header><div class="sec-title">控件</div></template>
           <div class="stack">
             <div class="row">
@@ -481,7 +519,9 @@ function pickAccent(key: AccentKey): void {
         </WbCard>
 
         <WbCard>
-          <template #header><div class="sec-title">WbPill / WbDateInput / WbRing</div></template>
+          <template #header>
+            <div class="sec-title">WbPill / WbDateInput / WbDatePicker / WbRing</div>
+          </template>
           <div class="stack">
             <span class="hint">WbPill：单选筛选胶囊，第二个默认选中</span>
             <WbPill v-model="pillValue" :options="PILL_OPTIONS" aria-label="演示筛选" />
@@ -495,6 +535,17 @@ function pickAccent(key: AccentKey): void {
               <WbDateInput v-model="dateValue" aria-label="日期演示" />
               <WbDateInput v-model="dateTimeValue" include-time aria-label="日期时间演示" />
               <WbDateInput :model-value="null" disabled aria-label="禁用演示" />
+            </div>
+
+            <WbDivider spacing="sm" />
+            <span class="hint">
+              WbDatePicker：自绘面板（视觉取自设计稿 .cal），可勾选「指定时刻」；
+              键盘支持方向键选日、PageUp/PageDown 换月、Esc 关闭并归还焦点
+            </span>
+            <div class="row row--wrap">
+              <WbDatePicker v-model="pickerValue" include-time aria-label="日期时间演示" />
+              <WbDatePicker :model-value="null" aria-label="空态演示" />
+              <WbDatePicker :model-value="null" disabled aria-label="禁用演示" />
             </div>
 
             <WbDivider spacing="sm" />
@@ -622,9 +673,13 @@ function pickAccent(key: AccentKey): void {
                   插槽只给 `active`（用于显示展开状态）。
                 -->
                 <template #trigger="{ active }">
+                  <!-- 图标走 `#icon` 插槽：放进默认插槽会被包进 `.wb-button__label`，
+                       而全局 `svg { display: block }` 会让它独占一行（清单 §8.9） -->
                   <WbButton variant="glass" size="sm">
+                    <template #icon>
+                      <WbIcon :name="active ? 'chevron-down' : 'chevron-right'" :size="15" />
+                    </template>
                     自定义触发器
-                    <WbIcon :name="active ? 'chevron-down' : 'chevron-right'" :size="15" />
                   </WbButton>
                 </template>
               </WbDropdown>
@@ -632,6 +687,19 @@ function pickAccent(key: AccentKey): void {
             <WbDivider spacing="sm" />
             <span class="hint">最近选中：{{ lastPicked }}</span>
             <span class="hint">危险项用警示色，禁用项不触发事件</span>
+          </div>
+        </WbCard>
+
+        <WbCard>
+          <template #header><div class="sec-title">WbContextMenu</div></template>
+          <div class="stack">
+            <div class="row">
+              <div class="context-demo" @contextmenu.prevent="onDemoContextMenu">
+                在这块区域上右键
+              </div>
+            </div>
+            <WbContextMenu ref="demoContextMenuRef" :items="demoMenuItems" @select="onMenuSelect" />
+            <span class="hint">坐标自动夹取到视口内；Esc 只关自己不关底层浮层；滚动即关</span>
           </div>
         </WbCard>
 
@@ -990,6 +1058,19 @@ function pickAccent(key: AccentKey): void {
   p + p {
     margin-top: 6px;
   }
+}
+
+/* 右键菜单演示的靶区：撑满一行，虚线框提示「可交互区域」 */
+.context-demo {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 88px;
+  border: 1px dashed var(--wb-glass-border-soft);
+  border-radius: var(--wb-radius-md);
+  font-size: 12.5px;
+  color: var(--wb-color-text-2);
+  user-select: none;
 }
 
 .glass-demo {

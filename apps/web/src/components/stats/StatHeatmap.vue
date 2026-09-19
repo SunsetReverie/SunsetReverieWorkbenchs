@@ -25,8 +25,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="heat">
-    <div class="heat__grid" :style="{ '--heat-weeks': weeks }">
+  <div class="heat" :style="{ '--heat-weeks': weeks }">
+    <div class="heat__grid">
       <span
         v-for="cell in cells"
         :key="cell.date"
@@ -67,16 +67,18 @@ defineProps<{
   grid-template-rows: repeat(7, 1fr);
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  gap: 3px;
+  gap: 4px;
 
+  /* 铺满卡片宽度：固定上限（14 周 × 18px = 252px）会让 span-6 的卡
+     右侧空出一大块，看起来像图没加载完 */
   width: 100%;
-  max-width: calc(var(--heat-weeks) * 18px);
 }
 
 .heat__cell {
   display: block;
   aspect-ratio: 1;
-  border-radius: 3px;
+  /* 圆角随格子尺寸缩放：固定 3.5px 在铺满后的大格子上会显得太方 */
+  border-radius: 20%;
 
   /*
    * 等级用主色的不同浓度表达，而不是写死五个颜色 ——
@@ -84,7 +86,7 @@ defineProps<{
    * 而写死的调色板在新主题下往往有一两格看不清。
    */
   &.is-level-0 {
-    background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
+    background: color-mix(in srgb, var(--wb-color-text-3) 14%, transparent);
   }
   &.is-level-1 {
     background: color-mix(in srgb, var(--wb-color-primary) 25%, transparent);
@@ -97,6 +99,8 @@ defineProps<{
   }
   &.is-level-4 {
     background: var(--wb-color-primary);
+    /* 满格格子的辉光（设计稿 .h4） */
+    box-shadow: 0 0 6px var(--wb-glow-soft);
   }
 
   /* 还没到的日子：与「0 分钟」明确区分（见组件说明） */
@@ -111,12 +115,18 @@ defineProps<{
   align-items: center;
   gap: 4px;
 
-  font-size: 10.5px;
-  color: var(--wb-color-text-3);
+  /* 与格子区域同宽、内部靠右：图例贴着热力图右缘（设计稿画法） */
+  width: 100%;
+  justify-content: flex-end;
+
+  font-size: 11.5px;
+  color: var(--wb-color-text-2);
 
   .heat__cell {
-    width: 11px;
+    /* 图例格子固定小尺寸，圆角也用回固定值 */
+    width: 9px;
     aspect-ratio: 1;
+    border-radius: 3.5px;
   }
 }
 </style>

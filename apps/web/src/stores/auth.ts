@@ -74,5 +74,46 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, ready, pending, error, isAuthenticated, fetchMe, login, logout };
+  /**
+   * 更新个人信息（昵称与头像字符）。
+   *
+   * 成功后直接用后端返回值覆盖 user —— 单一数据源，避免本地拼装漂移。
+   *
+   * @param input 昵称与头像字符
+   */
+  async function updateProfile(input: { displayName: string; avatarText: string }): Promise<void> {
+    user.value = await api.patch<CurrentUser>('/auth/profile', input);
+  }
+
+  /**
+   * 上传图片头像（multipart，字段名 avatar）。
+   *
+   * 上传即生效：后端直接落库并返回最新用户信息，无需再点保存。
+   *
+   * @param file 用户选择的图片文件（类型与大小由后端强制校验）
+   */
+  async function uploadAvatar(file: File): Promise<void> {
+    const form = new FormData();
+    form.append('avatar', file);
+    user.value = await api.postForm<CurrentUser>('/auth/avatar', form);
+  }
+
+  /** 移除图片头像（回退到字符头像），同样即时生效 */
+  async function removeAvatar(): Promise<void> {
+    user.value = await api.delete<CurrentUser>('/auth/avatar');
+  }
+
+  return {
+    user,
+    ready,
+    pending,
+    error,
+    isAuthenticated,
+    fetchMe,
+    login,
+    logout,
+    updateProfile,
+    uploadAvatar,
+    removeAvatar,
+  };
 });

@@ -168,6 +168,31 @@ export const useNotificationStore = defineStore('notification', () => {
   }
 
   /**
+   * 标记单条已读 —— **不要求**该项在当前列表里（顶栏预览菜单用）。
+   *
+   * markRead 依赖 items 做乐观更新，而预览菜单只拉最新几条、不进 items；
+   * 直接复用 markRead 会在 find 不到时静默返回，红点永远不消。
+   * 这里只做「发请求 + 未读数减一」，不拉概览 —— 预览菜单的场景里
+   * 概览卡不在视野内，下次进通知中心 refresh 自然会刷新。
+   *
+   * ⚠️ 约定：调用方只在「这条确实未读」时调用（预览数据里有 isRead 可判）。
+   *
+   * @param id 通知 id
+   */
+  async function markReadRemote(id: string): Promise<void> {
+    unread.value = Math.max(0, unread.value - 1);
+
+    // 当前列表恰好有这条（比如通知中心页开着）时顺带同步，避免两处状态不一致
+    const target = items.value.find((item) => item.id === id);
+    if (target && !target.isRead) {
+      target.isRead = true;
+      target.readAt = Date.now();
+    }
+
+    await api.patch(`/notifications/${id}/read`);
+  }
+
+  /**
    * 全部标记已读。
    */
   async function markAllRead(): Promise<void> {
@@ -269,6 +294,7 @@ export const useNotificationStore = defineStore('notification', () => {
     loadMore,
     refresh,
     markRead,
+    markReadRemote,
     markAllRead,
     remove,
     clearAll,

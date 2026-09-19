@@ -1,17 +1,23 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { reactive } from 'vue';
 import { normalizeTagName } from '@workbench/core';
-import { ERROR_CODES, type Tag, type TagWithUsage } from '@workbench/shared';
+import { ERROR_CODES, type Tag, type TagScope, type TagWithUsage } from '@workbench/shared';
 import { ApiError, api } from '../api/client';
 
 /**
- * 标签字典。
+ * 标签字典（按作用域隔离）。
  *
  * ## 为什么单独一个 store
  *
- * 标签是**跨模块**的（待办 / 笔记 / 收藏共用一张表），而标签选择器
- * 会出现在多个界面里。每个界面各自拉一份 `/tags` 会导致：
- * 在笔记里新建了一个标签，切到待办时它不在候选里 —— 直到那一页刷新。
+ * 标签选择器（TagPicker）会出现在多个界面里。每个界面各自拉一份
+ * `/tags` 会导致：在笔记里新建了一个标签，切到待办时它不在候选里 ——
+ * 直到那一页刷新。集中到 store 后，同一作用域内全局只有一份字典。
+ *
+ * ## 按作用域隔离
+ *
+ * `todo` / `note` / `bookmark` 各有**独立字典**（后端按 scope 过滤，
+ * 同名标签在不同模块互不冲突）。每个作用域的加载态也独立 ——
+ * 打开笔记页只拉 note 字典，不必等 todo 的那份。
  *
  * ## 只拉一次
  *
@@ -20,41 +26,80 @@ import { ApiError, api } from '../api/client';
  * 不必等下一次请求。
  */
 export const useTagsStore = defineStore('tags', () => {
-  const list = ref<TagWithUsage[]>([]);
-  const loading = ref(false);
+  /** 按作用域分开的字典 */
+  const lists = reactive<Record<TagScope, TagWithUsage[]>>({
+    todo: [],
+    note: [],
+    bookmark: [],
+  });
+
+  /** 每个作用域独立的加载态 */
+  const loading = reactive<Record<TagScope, boolean>>({
+    todo: false,
+    note: false,
+    bookmark: false,
+  });
 
   /** 是否已经成功拉过一次（「没有标签」也是有效结果，不能用 list 长度判断） */
-  const loaded = ref(false);
-
-  /** id → 标签，供渲染名称与颜色 */
-  const byId = computed(() => new Map(list.value.map((tag) => [tag.id, tag])));
+  const loaded = reactive<Record<TagScope, boolean>>({
+    todo: false,
+    note: false,
+    bookmark: false,
+  });
 
   /**
-   * 拉取标签字典。
+   * 取某作用域的字典（响应式引用，可直接用于 computed/computed 链）。
    *
+   * @param scope 标签作用域
+   * @returns 该作用域的标签列表
+   */
+  function listFor(scope: TagScope): TagWithUsage[] {
+    return lists[scope];
+  }
+
+  /**
+   * @param scope 标签作用域
+   * @returns 该作用域是否正在加载
+   */
+  function isLoading(scope: TagScope): boolean {
+    return loading[scope];
+  }
+
+  /**
+   * @param scope 标签作用域
+   * @returns 该作用域是否已成功拉取过
+   */
+  function isLoaded(scope: TagScope): boolean {
+    return loaded[scope];
+  }
+
+  /**
+   * 拉取某作用域的标签字典。
+   *
+   * @param scope 标签作用域
    * @param force 是否强制刷新（默认只拉一次）
    */
-  async function load(force = false): Promise<void> {
-    if (loading.value) return;
-    if (loaded.value && !force) return;
+  async function load(scope: TagScope, force = false): Promise<void> {
+    if (loading[scope]) return;
+    if (loaded[scope] && !force) return;
 
-    loading.value = true;
+    loading[scope] = true;
 
     try {
-      list.value = await api.get<TagWithUsage[]>('/tags');
-      loaded.value = true;
+      lists[scope] = await api.get<TagWithUsage[]>(`/tags?scope=${scope}`);
+      loaded[scope] = true;
     } catch {
       /*
        * 静默失败：标签拉不到不该挡住建笔记或待办。
        * 选择器里会显示成「没有可选标签」，而用户仍然可以新建一个。
        */
     } finally {
-      loading.value = false;
+      loading[scope] = false;
     }
   }
 
   /**
-   * 新建标签。
+   * 新建标签（落在指定作用域）。
    *
    * ## 重名冲突时返回已有标签，而不是报错
    *
@@ -65,26 +110,27 @@ export const useTagsStore = defineStore('tags', () => {
    * 会让人以为操作失败了。
    *
    * @param name 标签名（服务端会 trim）
+   * @param scope 标签作用域
    * @returns 新建或已存在的标签
    * @throws Error 名称为空
    * @throws ApiError 其他失败（网络、名称过长等）
    */
-  async function create(name: string): Promise<Tag> {
+  async function create(name: string, scope: TagScope): Promise<Tag> {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('标签名不能为空');
 
     try {
-      const created = await api.post<Tag>('/tags', { name: trimmed });
+      const created = await api.post<Tag>('/tags', { name: trimmed, scope });
 
       // 新标签的用量必然是 0；直接并入字典，选择器无需再拉一次
-      list.value = [...list.value, { ...created, usageCount: 0 }];
+      lists[scope] = [...lists[scope], { ...created, usageCount: 0 }];
       return created;
     } catch (error) {
       if (error instanceof ApiError && error.code === ERROR_CODES.CONFLICT) {
         // 本地字典过期了 —— 刷新后按归一化名字找回那一个
-        await load(true);
+        await load(scope, true);
 
-        const existing = list.value.find(
+        const existing = lists[scope].find(
           (tag) => normalizeTagName(tag.name) === normalizeTagName(trimmed),
         );
         if (existing) return existing;
@@ -94,20 +140,38 @@ export const useTagsStore = defineStore('tags', () => {
     }
   }
 
+  /**
+   * 删除标签（从字典移除，所有关联由服务端级联解除）。
+   *
+   * 调用方负责先弹确认框 —— 删除会波及所有挂着它的内容，
+   * 不是可随手点的操作。
+   *
+   * @param id 标签 id
+   * @param scope 标签作用域
+   */
+  async function remove(id: string, scope: TagScope): Promise<void> {
+    await api.delete(`/tags/${id}`);
+
+    // 本地字典同步移除，选择器立刻反映（不必等下次强刷）
+    lists[scope] = lists[scope].filter((tag) => tag.id !== id);
+  }
+
   /** 清空（登出时调用） */
   function reset(): void {
-    list.value = [];
-    loaded.value = false;
-    loading.value = false;
+    for (const scope of ['todo', 'note', 'bookmark'] as const) {
+      lists[scope] = [];
+      loaded[scope] = false;
+      loading[scope] = false;
+    }
   }
 
   return {
-    list,
-    loading,
-    loaded,
-    byId,
+    listFor,
+    isLoading,
+    isLoaded,
     load,
     create,
+    remove,
     reset,
   };
 });

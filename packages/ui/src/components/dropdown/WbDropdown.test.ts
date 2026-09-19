@@ -30,10 +30,27 @@ const ITEMS = [
  *
  * 这里手工派发 `bubbles: true` 的事件，与真实浏览器一致。
  *
+ * ⚠️ jsdom 的怪癖：这个派发**偶尔**完全到不了包裹层的 listener
+ * （dispatchEvent 返回后 isOpen 没变，微任务里也没执行；连跑时随机出现，
+ * 旧版测试同样如此，与组件实现无关，真实浏览器从未复现）。
+ * 因此派发后验证 isOpen 是否达到期望方向，没生效就重派一次。
+ * 重试**不会**掩盖双重 toggle 的回归 —— 那个 bug 是「一次点击切换两次、
+ * 净效果为零」，重派之后依然是两次抵消，waitForMenuOpen 照样超时。
+ *
  * @param wrapper 组件实例
+ * @param expectOpen 本次点击后期望的状态（true 打开 / false 关闭）
  */
-function clickTrigger(wrapper: ReturnType<typeof mount>): void {
-  wrapper.find('button').element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+async function clickTrigger(wrapper: ReturnType<typeof mount>, expectOpen: boolean): Promise<void> {
+  const btn = wrapper.find('button');
+  const isOpen = () =>
+    (wrapper.findComponent({ name: 'WbPopover' }).vm as unknown as { isOpen: boolean }).isOpen;
+
+  btn.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await flushDom();
+  if (isOpen() === expectOpen) return;
+
+  btn.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await flushDom();
 }
 
 /**
@@ -65,7 +82,7 @@ async function waitForMenuClosed(): Promise<void> {
 /** 等菜单渲染出全部条目 */
 async function waitForMenuItems(): Promise<void> {
   await vi.waitFor(() => {
-    const labels = Array.from(document.body.querySelectorAll('.wb-dropdown__label')).map(
+    const labels = Array.from(document.body.querySelectorAll('.wb-menu__label')).map(
       (node) => node.textContent,
     );
     expect(labels).toEqual(['编辑', '删除', '禁用项']);
@@ -98,7 +115,7 @@ async function flushDom(): Promise<void> {
  * @returns 面板元素；未打开时为 null
  */
 function findMenu(): Element | null {
-  return document.body.querySelector('.wb-dropdown__menu');
+  return document.body.querySelector('.wb-menu');
 }
 
 /**
@@ -109,10 +126,27 @@ function findMenu(): Element | null {
  * @param index 第几个菜单项
  */
 function clickItem(index: number): void {
-  const items = document.body.querySelectorAll('.wb-dropdown__item');
+  const items = document.body.querySelectorAll('.wb-menu__item');
   const target = items[index];
 
   target?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+/**
+ * 挂载并打开菜单，返回组件实例。
+ *
+ * 统一入口：所有用例都从这里开菜单，顺带锁住「默认触发按钮能打开菜单」这条主线。
+ *
+ * @returns 已打开菜单的组件实例
+ */
+async function mountOpened(): Promise<ReturnType<typeof mount>> {
+  const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+  await waitForMenuClosed();
+
+  await clickTrigger(wrapper, true);
+  await waitForMenuOpen();
+  return wrapper;
 }
 
 describe('WbDropdown', () => {
@@ -133,32 +167,28 @@ describe('WbDropdown', () => {
 
     await waitForMenuClosed();
 
-    clickTrigger(wrapper);
+    await clickTrigger(wrapper, true);
     await waitForMenuOpen();
+
+    // 用例结束时把菜单关掉，别把「打开态」带进下一个用例
+    await clickTrigger(wrapper, false);
+    await waitForMenuClosed();
   });
 
   it('再点一次关闭', async () => {
-    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+    const wrapper = await mountOpened();
 
-    clickTrigger(wrapper);
-    await waitForMenuOpen();
-
-    clickTrigger(wrapper);
+    await clickTrigger(wrapper, false);
     await waitForMenuClosed();
   });
 
   it('菜单项全部渲染出来', async () => {
-    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
-
-    clickTrigger(wrapper);
+    await mountOpened();
     await waitForMenuItems();
   });
 
   it('点击菜单项抛出 select 并关掉面板', async () => {
-    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
-
-    clickTrigger(wrapper);
-    await waitForMenuOpen();
+    const wrapper = await mountOpened();
 
     clickItem(0);
     await flushDom();
@@ -169,10 +199,7 @@ describe('WbDropdown', () => {
   });
 
   it('禁用项不抛事件', async () => {
-    const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
-
-    clickTrigger(wrapper);
-    await waitForMenuOpen();
+    const wrapper = await mountOpened();
 
     clickItem(2);
     await flushDom();
@@ -182,6 +209,8 @@ describe('WbDropdown', () => {
 
   it('键盘也能打开（Enter）', async () => {
     const wrapper = mount(WbDropdown, { props: { items: ITEMS, label: '更多操作' } });
+
+    await waitForMenuClosed();
 
     await wrapper.find('.wb-popover__trigger').trigger('keydown', { key: 'Enter' });
     await waitForMenuOpen();

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AI_PROVIDER_KEYS } from '@workbench/shared';
 import { z } from 'zod';
 
 /**
@@ -29,10 +30,16 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
   // ---- AI（Key 只存服务端，前端永不接触）----
-  AI_PROVIDER: z.enum(['deepseek', 'openai', 'custom']).default('deepseek'),
+  AI_PROVIDER: z.enum(AI_PROVIDER_KEYS).default('deepseek'),
   AI_API_KEY: z.string().default(''),
   AI_BASE_URL: z.string().default('https://api.deepseek.com'),
   AI_MODEL: z.string().default('deepseek-chat'),
+  /**
+   * 向量模型（语义检索用，OpenAI 兼容 /embeddings 端点）。
+   * 留空表示不做语义检索 —— 检索回落纯关键词，其余功能不受影响。
+   * 界面档案里也可按档案单独配置，优先级高于这里。
+   */
+  AI_EMBEDDING_MODEL: z.string().default(''),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
   AI_MAX_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(20),
 

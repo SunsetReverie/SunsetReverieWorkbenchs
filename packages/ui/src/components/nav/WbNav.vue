@@ -92,7 +92,7 @@ function onSelect(item: NavItem, event: MouseEvent): void {
       :title="isCollapsed ? item.label : undefined"
       @click="onSelect(item, $event)"
     >
-      <WbIcon v-if="item.icon" :name="item.icon" :size="18" />
+      <WbIcon v-if="item.icon" class="wb-nav__icon" :name="item.icon" :size="19" />
 
       <span v-if="!isCollapsed" class="wb-nav__label">{{ item.label }}</span>
 
@@ -118,21 +118,22 @@ function onSelect(item: NavItem, event: MouseEvent): void {
 .wb-nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
-/* 尺寸取自设计稿 .nav-item：高 42、圆角 16 */
+/* 尺寸取自设计稿 .nav-item：高 44、圆角 14、字号 14 / 字重 500 */
 .wb-nav__item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
 
-  height: 42px;
-  padding: 0 12px;
-  border-radius: @radius-md;
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 14px;
 
-  font-size: 13.5px;
+  font-size: 14px;
+  font-weight: 500;
   color: var(--wb-color-text-2);
   text-align: left;
   text-decoration: none;
@@ -144,9 +145,18 @@ function onSelect(item: NavItem, event: MouseEvent): void {
 
   .focus-ring();
 
-  &:hover:not(.is-disabled) {
+  /* 图标默认降透明度（设计稿 .nav-item svg），激活时回到 1 */
+  :deep(.wb-nav__icon) {
+    flex: none;
+    opacity: 0.8;
+  }
+
+  /* hover 用玻璃白高光（--wb-nav-hover-bg 亮暗各有一份）；
+     激活项排除在外 —— 设计稿里 active 项 hover 保持渐变不变，
+     否则会出现「选中的项一悬停渐变就消失」的怪态。 */
+  &:hover:not(.is-disabled):not(.is-active) {
     color: var(--wb-color-text-1);
-    background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
+    background: var(--wb-nav-hover-bg);
   }
 }
 
@@ -157,6 +167,10 @@ function onSelect(item: NavItem, event: MouseEvent): void {
   box-shadow:
     0 6px 18px var(--wb-glow),
     inset 0 1px 0 rgb(255 255 255 / 35%);
+
+  :deep(.wb-nav__icon) {
+    opacity: 1;
+  }
 }
 
 .wb-nav__item.is-disabled {
@@ -170,24 +184,33 @@ function onSelect(item: NavItem, event: MouseEvent): void {
   .truncate();
 }
 
+/* 文字角标（primary，如「New」）：设计稿 .badge —— 强调色淡底 + 强调色字。
+   淡底用 color-mix 而不是 --wb-gradient-soft：后者只在 :root 定义、不随配色联动。 */
 .wb-nav__badge {
   flex: none;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: @radius-pill;
 
   display: grid;
   place-items: center;
 
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--wb-color-on-primary);
-  background: var(--wb-color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wb-color-primary);
+  background: color-mix(in srgb, var(--wb-color-primary) 14%, transparent);
 }
 
+/* 数字角标（danger，如待办数）：设计稿 .nav-badge —— 淡红底红字，更紧凑 */
 .wb-nav__badge--danger {
-  background: var(--wb-color-danger);
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--wb-color-danger);
+  background: color-mix(in srgb, var(--wb-color-danger) 16%, transparent);
 }
 
 /* 激活态下角标要与渐变底色区分开，改用半透明底 */

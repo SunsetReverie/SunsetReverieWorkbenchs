@@ -6,6 +6,7 @@ import {
   diffLocalDays,
   formatDuration,
   formatRelativeTime,
+  isDueSoon,
   progressFromCounts,
   resolveDueState,
   segmentForFts,
@@ -31,9 +32,22 @@ describe('resolveDueState · 到期判定', () => {
     expect(resolveDueState(now - 3 * 86400000, now, 'done').kind).toBe('none');
   });
 
-  it('已过截止时间判定为逾期，且至少显示 1 天', () => {
-    // 刚过 5 分钟也应算逾期，但不能显示成「逾期 0 天」
+  it('同一天内时刻已过不算逾期（截止只选到日期，当天全天有效）', () => {
+    // 上午添加「今天截止」的待办，不能立刻显示「已逾期 1 天」；
+    // 带时刻的截止仍显示时刻
     const state = resolveDueState(now - 5 * 60 * 1000, now);
+    expect(state.kind).toBe('today');
+    if (state.kind === 'today') expect(state.label).toBe('今天 09:55');
+  });
+
+  it('纯日期截止（00:00）的今天不显示时刻', () => {
+    const state = resolveDueState(localTime(2026, 9, 15, 0, 0), now);
+    expect(state.kind).toBe('today');
+    if (state.kind === 'today') expect(state.label).toBe('今天');
+  });
+
+  it('昨天截止算逾期 1 天', () => {
+    const state = resolveDueState(localTime(2026, 9, 14, 10, 0), now);
     expect(state.kind).toBe('overdue');
     if (state.kind === 'overdue') expect(state.days).toBe(1);
   });
@@ -61,6 +75,43 @@ describe('resolveDueState · 到期判定', () => {
 
   it('非法时间戳抛 TypeError', () => {
     expect(() => resolveDueState(Number.NaN, now)).toThrow(TypeError);
+  });
+});
+
+describe('isDueSoon · 临近截止判定', () => {
+  const now = localTime(2026, 9, 15, 10, 0);
+
+  it('带时刻、剩余不足 2 小时 → true', () => {
+    expect(isDueSoon(now + 60 * 60 * 1000, now)).toBe(true);
+  });
+
+  it('剩余恰好 2 小时 → true（窗口含边界）', () => {
+    expect(isDueSoon(now + 2 * 60 * 60 * 1000, now)).toBe(true);
+  });
+
+  it('剩余超过 2 小时 → false', () => {
+    expect(isDueSoon(now + 2 * 60 * 60 * 1000 + 1, now)).toBe(false);
+  });
+
+  it('纯日期截止（本地 00:00）不算临近：当天全天有效，没有时刻语义', () => {
+    // 明天 00:00 距今晚 23:30 只有 30 分钟、落在窗口内，但它是纯日期截止
+    expect(isDueSoon(localTime(2026, 9, 16, 0, 0), localTime(2026, 9, 15, 23, 30))).toBe(false);
+  });
+
+  it('已过期的截止不算临近（归逾期口径）', () => {
+    expect(isDueSoon(now - 60 * 1000, now)).toBe(false);
+  });
+
+  it('已完成的待办不算临近', () => {
+    expect(isDueSoon(now + 60 * 60 * 1000, now, 'done')).toBe(false);
+  });
+
+  it('无截止时间返回 false', () => {
+    expect(isDueSoon(null, now)).toBe(false);
+  });
+
+  it('非法时间戳抛 TypeError', () => {
+    expect(() => isDueSoon(Number.NaN, now)).toThrow(TypeError);
   });
 });
 

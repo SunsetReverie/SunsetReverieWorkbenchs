@@ -111,10 +111,12 @@ img {
    :focus-visible（规范如此：可键盘输入的元素聚焦即匹配），
    于是出现「自绘光晕 + 原生蓝框」叠在一起。
 
-   ⚠️ 这条规则成立的**前提**是每个裸 input 都有容器级指示。当前仅两处：
-      WbInput / WbDateInput（:focus-within）、顶栏搜索（:focus-within）。
-      新增裸 input 时必须二选一：给它套一个 :focus-within 的容器，
-      或把它从这条规则里排除 —— 否则键盘用户将完全看不到焦点在哪。
+   ⚠️ 这条规则成立的**前提**是每个裸 input 都有焦点指示。当前四处：
+      WbInput / WbDateInput / 顶栏搜索（:focus-within 描边 + 光晕）、
+      WbDatePicker 的时刻输入（自绘 :focus-visible 光晕）。
+      新增裸 input 时必须二选一：套一个 :focus-within 的容器，
+      或自绘 :focus-visible（并把它补进上面这份清单）——
+      否则键盘用户将完全看不到焦点在哪。
    ------------------------------------------------------------ */
 input:focus-visible,
 textarea:focus-visible {

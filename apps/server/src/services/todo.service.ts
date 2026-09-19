@@ -1,4 +1,4 @@
-import { progressFromCounts } from '@workbench/core';
+import { isDueSoon, progressFromCounts } from '@workbench/core';
 import {
   ERROR_CODES,
   type CreateTodoInput,
@@ -106,7 +106,8 @@ function assertValidParent(parentId: string): todoRepo.TodoRow {
  */
 function normalizeTagIds(tagIds: readonly string[] | undefined): string[] {
   if (!tagIds || tagIds.length === 0) return [];
-  return tagRepo.filterExistingIds([...new Set(tagIds)]);
+  // scope 条件同时挡住跨域引用：把笔记标签挂到待办上会被静默剔除
+  return tagRepo.filterExistingIds('todo', [...new Set(tagIds)]);
 }
 
 /**
@@ -314,6 +315,12 @@ export function getStats(): TodoStats {
   const now = Date.now();
   const counts = todoRepo.counts(now);
 
+  // 临近截止：repo 已按窗口粗筛，「带时刻才算」的精判在 core（单一口径）。
+  // 粗筛已排除 done，这里收窄字面量只是为了让 isDueSoon 的参数类型准确
+  const dueSoon = todoRepo
+    .listDueSoonCandidates(now)
+    .filter((row) => isDueSoon(row.dueAt, now, row.status === 'doing' ? 'doing' : 'todo')).length;
+
   return {
     // 这里拿到的是 SQL 聚合结果（两个计数），因此用计数版本的纯函数，
     // 而不是把结果「还原」成一个数组再传给 summarizeProgress
@@ -323,6 +330,7 @@ export function getStats(): TodoStats {
       overdue: counts.overdue,
       done: counts.done,
       today: counts.today,
+      dueSoon,
     },
     tagCloud: tagRepo.listWithUsage().map((row) => ({
       id: row.id,

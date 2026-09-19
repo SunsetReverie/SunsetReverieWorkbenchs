@@ -3,6 +3,8 @@ import {
   AbortInput,
   ConfirmInvocationInput,
   CreateChatSessionInput,
+  CreateMemoryInput,
+  FetchModelsInput,
   IdParam,
   SendMessageInput,
   ChatSessionListQuery,
@@ -14,6 +16,7 @@ import type { ServerResponse } from 'node:http';
 import type { AppFastify } from '../app';
 import { ok, okEmpty } from '../lib/response';
 import { requireAuth } from '../plugins/auth';
+import * as aiMemoryService from '../services/ai-memory.service';
 import * as aiService from '../services/ai.service';
 import * as aiToolService from '../services/ai-tool.service';
 
@@ -83,6 +86,41 @@ export async function aiRoutes(app: AppFastify): Promise<void> {
 
   app.post('/ai/chat/abort', { preHandler: requireAuth, schema: { body: AbortInput } }, (request) =>
     ok({ aborted: aiService.abortGeneration(request.body.messageId) }),
+  );
+
+  /* ---------- 模型列表（设置页「获取模型」） ---------- */
+
+  /**
+   * 拉取供应商的模型列表。
+   *
+   * 走服务端代理而不是浏览器直连：Key 不能暴露给前端，且已知供应商的
+   * 默认地址写死在服务端（请求体只能覆盖为设置库里保存的手动地址）。
+   * 入参是**档案草稿** —— 用户在新增弹窗里填完 Key 就能拉取，
+   * 不必先保存档案。
+   */
+  app.post(
+    '/ai/models',
+    { preHandler: requireAuth, schema: { body: FetchModelsInput } },
+    async (request) => ok({ models: await aiService.listModels(request.body) }),
+  );
+
+  /* ---------- 记忆管理（设置页 + AI 工具共用同一份服务） ---------- */
+
+  app.get('/ai/memories', { preHandler: requireAuth }, () => ok(aiMemoryService.listMemories()));
+
+  app.post(
+    '/ai/memories',
+    { preHandler: requireAuth, schema: { body: CreateMemoryInput } },
+    (request, reply) => reply.status(201).send(ok(aiMemoryService.createMemory(request.body))),
+  );
+
+  app.delete(
+    '/ai/memories/:id',
+    { preHandler: requireAuth, schema: { params: IdParam } },
+    (request) => {
+      aiMemoryService.deleteMemory(request.params.id);
+      return okEmpty();
+    },
   );
 
   /* ---------- 流式端点共用的 SSE 外壳 ---------- */

@@ -170,6 +170,80 @@ function destroyEditor(): void {
   view = null;
 }
 
+/**
+ * 在选区两侧包裹 Markdown 标记（工具栏用），已包裹时反向剥掉。
+ *
+ * - 有选区：`**选中文本**`，并保持选中（连点可叠加/剥除）
+ * - 无选区：插入一对空标记，光标落在中间直接输入
+ *
+ * @param before 前标记（如 `**`）
+ * @param after 后标记（如 `**`；代码块传 `'\n'` 结尾的多行标记）
+ */
+function toggleWrap(before: string, after: string = before): void {
+  if (!view) return;
+  const { state } = view;
+  const range = state.selection.main;
+  const doc = state.doc.toString();
+
+  // 两侧已有一模一样的标记 → 剥掉（toggle 的「取消」半边）
+  const hasBefore = doc.slice(Math.max(0, range.from - before.length), range.from) === before;
+  const hasAfter = doc.slice(range.to, Math.min(doc.length, range.to + after.length)) === after;
+  if (hasBefore && hasAfter) {
+    view.dispatch({
+      changes: [
+        { from: range.from - before.length, to: range.from },
+        { from: range.to, to: range.to + after.length },
+      ],
+      selection: { anchor: range.from - before.length, head: range.to - before.length },
+    });
+    view.focus();
+    return;
+  }
+
+  const selected = doc.slice(range.from, range.to);
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: before + selected + after },
+    // 有选区保持选中（方便继续输入或再剥）；无选区光标落中间
+    selection: {
+      anchor: range.from + before.length,
+      head: range.from + before.length + selected.length,
+    },
+  });
+  view.focus();
+}
+
+/**
+ * 切换选区所在行的行首前缀（标题 `## `、引用 `> `、列表 `- ` 等）。
+ *
+ * 多行选区逐行生效；行首已有该前缀则去掉（toggle）。
+ *
+ * @param prefix 行首标记（含尾随空格）
+ */
+function toggleLinePrefix(prefix: string): void {
+  if (!view) return;
+  const { state } = view;
+  const range = state.selection.main;
+  const doc = state.doc;
+
+  // 选区覆盖到的行：从起点所在行到终点所在行（终点在行首时不算那一行）
+  const firstLine = doc.lineAt(range.from).number;
+  const lastLine = doc.lineAt(Math.max(range.from, range.to - (range.empty ? 0 : 1))).number;
+
+  const changes: { from: number; to?: number; insert?: string }[] = [];
+  for (let no = firstLine; no <= lastLine; no += 1) {
+    const line = doc.line(no);
+    if (line.text.startsWith(prefix)) {
+      changes.push({ from: line.from, to: line.from + prefix.length, insert: '' });
+    } else {
+      changes.push({ from: line.from, insert: prefix });
+    }
+  }
+
+  if (changes.length === 0) return;
+  view.dispatch({ changes });
+  view.focus();
+}
+
 onMounted(mountEditor);
 onBeforeUnmount(destroyEditor);
 
@@ -198,6 +272,10 @@ watch(
 defineExpose({
   /** 聚焦编辑器 */
   focus: () => view?.focus(),
+  /** 选区两侧包裹 Markdown 标记（工具栏） */
+  toggleWrap,
+  /** 切换选区所在行的行首前缀（工具栏） */
+  toggleLinePrefix,
 });
 </script>
 
@@ -217,6 +295,14 @@ defineExpose({
 
   :deep(.cm-scroller) {
     overflow: auto;
+
+    /* 滚动条隐藏但滚动保留：与阅读视图一致，写作区保持面板干净，
+       滚轮 / 触控板 / 键盘照常工作 */
+    scrollbar-width: none; /* Firefox */
+
+    &::-webkit-scrollbar {
+      display: none; /* Chromium / WebKit */
+    }
   }
 }
 </style>

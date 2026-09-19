@@ -1,0 +1,147 @@
+/**
+ * Markdown 正文排版（对齐设计稿 `.md`）。
+ *
+ * ## 只此一份
+ *
+ * 笔记预览与工具箱的「Markdown 导出图片」都要渲染同一份 HTML。
+ * 排版若各写一套，导出图里的标题字号、引用条颜色迟早和页面上
+ * 看到的不一致 —— 而「所见即所得」正是导出功能唯一的卖点。
+ *
+ * ⚠️ **只能在 SFC 的 `\3c style scoped>` 里调用。**
+ * 内部用了 `:deep()` —— 渲染结果是 `v-html` 注入的，不在组件的
+ * 作用域内，必须穿透；而 `:deep()` 是 Vue 编译期语法，
+ * 在纯 less 文件里裸用不会报错，但样式不会生效。
+ *
+ * 容器自己的字号 / 行高 / 颜色不在这里：笔记预览是 14px、
+ * 导出预览可能不同，那属于调用方的场景差异。
+ */
+.markdown-body() {
+  :deep(h1),
+  :deep(h2),
+  :deep(h3) {
+    margin: 1.2em 0 0.5em;
+    font-weight: 700;
+    color: var(--wb-color-text-1);
+  }
+
+  /* 正文内 h1 与文章标题同级（设计稿 .md h1 = 22px/800） */
+  :deep(h1) {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+  :deep(h2) {
+    font-size: 16.5px;
+    margin: 20px 0 8px;
+  }
+  :deep(h3) {
+    font-size: 1.12em;
+  }
+
+  :deep(p) {
+    margin: 0 0 10px;
+  }
+
+  :deep(a) {
+    color: var(--wb-color-primary);
+  }
+
+  /* 列表：项目符号用渐变圆点（设计稿 .md li::before），不是系统 disc */
+  :deep(ul) {
+    margin: 0 0 10px;
+    padding-left: 6px;
+    list-style: none;
+  }
+
+  :deep(ol) {
+    margin: 0 0 10px;
+    padding-left: 1.4em;
+  }
+
+  :deep(li) {
+    position: relative;
+    margin-bottom: 4px;
+    padding-left: 16px;
+
+    font-size: 13.5px;
+    color: var(--wb-color-text-2);
+  }
+
+  :deep(ul li)::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 9px;
+
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+
+    background: var(--wb-gradient);
+  }
+
+  :deep(ol li) {
+    list-style: decimal;
+  }
+
+  /* 引用块：accent 左边条 + 渐变浅底 + 右侧圆角（设计稿同款） */
+  :deep(blockquote) {
+    margin: 12px 0;
+    padding: 6px 14px;
+
+    font-size: 13.5px;
+    color: var(--wb-color-text-2);
+    background: var(--wb-gradient-soft);
+    border-left: 3px solid var(--wb-color-primary);
+    border-radius: 0 12px 12px 0;
+  }
+
+  :deep(code) {
+    padding: 2px 6px;
+    border-radius: 6px;
+
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--wb-color-primary);
+    background: color-mix(in srgb, var(--wb-color-primary) 12%, transparent);
+  }
+
+  /* 代码块：亮暗主题都用深底（设计稿做法），代码区与正文材质分离 */
+  :deep(pre) {
+    margin: 12px 0;
+    padding: 14px 16px;
+    border-radius: 14px;
+    overflow-x: auto;
+
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--wb-color-code-text);
+    background: var(--wb-color-code-bg);
+  }
+
+  :deep(pre code) {
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+  }
+
+  :deep(table) {
+    width: 100%;
+    margin: 0.8em 0;
+    border-collapse: collapse;
+  }
+
+  :deep(th),
+  :deep(td) {
+    padding: 6px 10px;
+    text-align: left;
+    border: 1px solid var(--wb-glass-border-soft);
+  }
+
+  :deep(hr) {
+    margin: 1.2em 0;
+    border: none;
+    border-top: 1px solid var(--wb-glass-border-soft);
+  }
+}

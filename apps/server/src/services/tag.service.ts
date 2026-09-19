@@ -1,4 +1,11 @@
-import type { CreateTagInput, Tag, TagWithUsage, UpdateTagInput } from '@workbench/shared';
+import { pickTagColor } from '@workbench/core';
+import type {
+  CreateTagInput,
+  Tag,
+  TagScope,
+  TagWithUsage,
+  UpdateTagInput,
+} from '@workbench/shared';
 import { ulid } from '../lib/ulid';
 import { errors } from '../lib/errors';
 import * as tagRepo from '../repositories/tag.repo';
@@ -6,7 +13,8 @@ import * as tagRepo from '../repositories/tag.repo';
 /**
  * 标签服务。
  *
- * 标签是纯组织手段：删标签只解除关联，**不影响**待办/笔记本身。
+ * 标签按模块隔离（scope）：同名标签在不同模块互不冲突。
+ * 标签是纯组织手段：删标签只解除关联，**不影响**实体本身。
  */
 
 /**
@@ -19,22 +27,23 @@ function toDto(row: tagRepo.TagRow): Tag {
   return {
     id: row.id,
     name: row.name,
+    scope: row.scope as TagScope,
     color: row.color as Tag['color'],
     createdAt: row.createdAt,
   };
 }
 
 /**
- * 列出全部标签（含使用次数）。
+ * 列出某作用域的全部标签（含使用次数）。
  *
- * 用量走**跨模块合计**（`listWithGlobalUsage`）：这个接口是全局标签字典，
- * 标签选择器与标签云都读它。只算待办的话，一个只被笔记用过的标签
- * 会显示用量 0 —— 而它明明在用。
+ * 用量只统计**本作用域**的关联（`listWithGlobalUsage(scope)`）：
+ * 这个接口是标签选择器的字典，隔离后每个模块只看到自己的标签。
  *
+ * @param scope 标签作用域
  * @returns 按使用次数倒序的标签列表
  */
-export function listTags(): TagWithUsage[] {
-  return tagRepo.listWithGlobalUsage().map((row) => ({
+export function listTags(scope: TagScope): TagWithUsage[] {
+  return tagRepo.listWithGlobalUsage(scope).map((row) => ({
     ...toDto(row),
     usageCount: Number(row.usageCount),
   }));
@@ -43,12 +52,12 @@ export function listTags(): TagWithUsage[] {
 /**
  * 创建标签。
  *
- * @param input 创建入参
+ * @param input 创建入参（含 scope）
  * @returns 新建的标签
- * @throws AppError(CONFLICT) 标签名已存在
+ * @throws AppError(CONFLICT) 该作用域内同名标签已存在
  */
 export function createTag(input: CreateTagInput): Tag {
-  if (tagRepo.findByName(input.name)) {
+  if (tagRepo.findByName(input.name, input.scope)) {
     throw errors.conflict(`标签「${input.name}」已存在`);
   }
 
@@ -56,7 +65,10 @@ export function createTag(input: CreateTagInput): Tag {
   const row: tagRepo.TagRow = {
     id: ulid(now),
     name: input.name,
-    color: input.color ?? null,
+    scope: input.scope,
+    // 未指定颜色时按名称哈希分配一个稳定预置色（见 core/tag/color）：
+    // 落库而不是存 null，标签从诞生起就有确定的颜色
+    color: input.color ?? pickTagColor(input.name),
     createdAt: now,
   };
 
@@ -71,14 +83,15 @@ export function createTag(input: CreateTagInput): Tag {
  * @param input 更新入参
  * @returns 更新后的标签
  * @throws AppError(NOT_FOUND) 标签不存在
- * @throws AppError(CONFLICT) 改名后与已有标签重名
+ * @throws AppError(CONFLICT) 改名后与**同作用域**已有标签重名
  */
 export function updateTag(id: string, input: UpdateTagInput): Tag {
   const existing = tagRepo.findById(id);
   if (!existing) throw errors.notFound('标签');
 
   if (input.name !== undefined && input.name !== existing.name) {
-    const duplicate = tagRepo.findByName(input.name);
+    // 行里的 scope 是宽泛的 string，收窄成 TagScope 再查重
+    const duplicate = tagRepo.findByName(input.name, existing.scope as TagScope);
     if (duplicate && duplicate.id !== id) {
       throw errors.conflict(`标签「${input.name}」已存在`);
     }

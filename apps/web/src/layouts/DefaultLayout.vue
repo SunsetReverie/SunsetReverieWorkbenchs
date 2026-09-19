@@ -1,21 +1,30 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { formatCountdown } from '@workbench/core';
+import { formatCountdown, notificationTimeLabel } from '@workbench/core';
 import { RouterView, useRoute, useRouter } from 'vue-router';
-import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
+import {
+  ACCENT_DESCRIPTORS,
+  type AccentKey,
+  type Notification,
+  type Paginated,
+} from '@workbench/shared';
 import {
   WbAvatar,
-  WbButton,
+  WbDropdown,
   WbIcon,
   WbIconButton,
   WbKbd,
   WbNav,
+  WbPopover,
   useBreakpoint,
   useClickOutside,
   useThemeStore,
-  type IconName,
+  type MenuItem,
   type NavItem,
 } from '@workbench/ui';
+import { api } from '../api/client';
+import { NAV_SOURCE } from '../constants/nav';
+import { NOTIFICATION_ROUTE_OF, NOTIFICATION_TYPE_VISUAL } from '../constants/notification';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useTodosStore } from '../stores/todos';
@@ -34,6 +43,8 @@ import CommandPalette from '../components/CommandPalette.vue';
 /** 无操作自动锁定（阈值来自设置项 security.autoLockMinutes，0 = 从不） */
 const autoLock = useAutoLock();
 
+const settings = useSettingsStore();
+
 /** 业务 store：登出时需要清空，避免下一个会话看到上一个的数据 */
 const todos = useTodosStore();
 const notes = useNotesStore();
@@ -45,26 +56,14 @@ const notification = useNotificationStore();
 const tags = useTagsStore();
 
 /**
- * 侧栏导航配置。
- *
- * `to` 为空的模块尚未实现 —— 界面上表现为禁用 + 「规划中」角标，
- * 而不是可点但跳进白屏。这类「先占位但诚实标注」的处理，
- * 比让用户自己发现「点了没反应」体验好得多。
+ * 待办角标：今天的待办数（设计稿 nav-badge「3」）。
+ * 数据来自统计接口的 `counts.today`（契约注释即「侧栏与仪表盘共用」）；
+ * 为 0 或尚未加载时不显示 —— 空角标比「0」更有信息量。
  */
-const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: string }> = [
-  { key: 'dashboard', label: '仪表盘', icon: 'dashboard', to: '/dashboard' },
-  { key: 'dev-ui', label: '组件预览', icon: 'palette', to: '/dev/ui' },
-  { key: 'todos', label: '待办事项', icon: 'todo', to: '/todos' },
-  { key: 'notes', label: '笔记文档', icon: 'note', to: '/notes' },
-  { key: 'bookmarks', label: '收藏夹', icon: 'star', to: '/bookmarks' },
-  { key: 'files', label: '文件管理', icon: 'folder', to: '/files' },
-  { key: 'ai', label: 'AI 助手', icon: 'ai', to: '/ai' },
-  { key: 'pomodoro', label: '番茄钟', icon: 'timer', to: '/pomodoro' },
-  { key: 'tools', label: '工具箱', icon: 'tools', to: '/tools' },
-  { key: 'stats', label: '数据看板', icon: 'chart', to: '/stats' },
-  { key: 'notifications', label: '通知中心', icon: 'bell', to: '/notifications' },
-  { key: 'settings', label: '设置', icon: 'settings', to: '/settings' },
-];
+const todoBadge = computed(() => {
+  const n = todos.stats?.counts.today ?? 0;
+  return n > 0 ? String(n) : undefined;
+});
 
 /**
  * 转换成 WbNav 的通用导航项。
@@ -72,14 +71,27 @@ const NAV_SOURCE: Array<{ key: string; label: string; icon: IconName; to?: strin
  * 组件只认 `key / href / disabled / badge`，不认识路由 ——
  * 路由职责由应用层通过 `navigate` 事件承担，组件库因此不依赖 vue-router。
  */
+/**
+ * 侧栏实际显示的导航项：按用户偏好（设置 › 外观 › 侧边栏菜单）过滤。
+ *
+ * 偏好尚未从服务端加载时按全量展示 —— 先空一块再补齐会明显闪一下。
+ * 「设置」**强制保留**：它是设置页的唯一入口（命令面板只做搜索），
+ * 被藏掉后用户将没有任何途径再打开这些开关 —— 这条防线放在渲染端而不是
+ * 只靠设置页禁用按钮，手改的库数据同样锁不死。
+ */
 const NAV_ITEMS = computed<NavItem[]>(() =>
-  NAV_SOURCE.map((item) => ({
+  NAV_SOURCE.filter((item) => {
+    if (item.key === 'settings') return true;
+    const visible = settings.data?.['sidebar.navs'];
+    return !visible || visible.includes(item.key);
+  }).map((item) => ({
     key: item.key,
     label: item.label,
     icon: item.icon,
     href: item.to,
     disabled: !item.to,
-    badge: item.to ? undefined : '规划中',
+    badge: item.key === 'todos' ? todoBadge.value : item.to ? item.badge : '规划中',
+    badgeTone: item.badgeTone,
   })),
 );
 
@@ -102,13 +114,82 @@ const route = useRoute();
 const router = useRouter();
 const theme = useThemeStore();
 const auth = useAuthStore();
-const settings = useSettingsStore();
 const { bp } = useBreakpoint();
 
 /** 配色弹层是否展开 */
 const paletteOpen = ref(false);
 const paletteRef = ref<HTMLElement | null>(null);
 useClickOutside(paletteRef, { enabled: paletteOpen, onClose: () => (paletteOpen.value = false) });
+
+/**
+ * 用户菜单（侧栏底部三个点）是否展开。
+ *
+ * 打开途径有两个：鼠标移入用户区（设计稿交互）、点击/键盘聚焦三个点。
+ * 菜单 DOM 挂在 user-chip 内部，指针进入菜单后不算移出用户区；
+ * 但菜单与用户区之间有 8px 视觉间隙，穿过间隙期间 mouseleave 仍会触发，
+ * 因此关闭走 120ms 延迟（scheduleUserMenuClose），进入菜单即取消。
+ */
+const userMenuOpen = ref(false);
+const userChipRef = ref<HTMLElement | null>(null);
+useClickOutside(userChipRef, {
+  enabled: userMenuOpen,
+  onClose: () => (userMenuOpen.value = false),
+});
+
+/** 用户菜单延迟关闭计时器 id（null = 当前没有待执行的关闭） */
+let userMenuCloseTimer: number | null = null;
+
+/**
+ * 延迟关闭用户菜单。
+ *
+ * 鼠标从用户区移向菜单必须穿过 8px 间隙，此期间指针不在任何相关元素上，
+ * 直接关闭会导致「菜单还没碰到就消失」。延迟 120ms 留出穿过间隙的时间，
+ * 若期间鼠标进入菜单/用户区，由 cancelUserMenuClose 取消本次关闭。
+ *
+ * @returns 无
+ * @throws 不会抛出异常
+ */
+function scheduleUserMenuClose(): void {
+  cancelUserMenuClose();
+  userMenuCloseTimer = window.setTimeout(() => {
+    userMenuCloseTimer = null;
+    userMenuOpen.value = false;
+  }, 120);
+}
+
+/**
+ * 取消延迟关闭（鼠标已进入用户区或菜单，说明用户仍在交互）。
+ *
+ * @returns 无
+ * @throws 不会抛出异常
+ */
+function cancelUserMenuClose(): void {
+  if (userMenuCloseTimer !== null) {
+    window.clearTimeout(userMenuCloseTimer);
+    userMenuCloseTimer = null;
+  }
+}
+
+/**
+ * 鼠标移入用户区：取消待执行的关闭并立即展开菜单。
+ *
+ * @returns 无
+ * @throws 不会抛出异常
+ */
+function onUserChipEnter(): void {
+  cancelUserMenuClose();
+  userMenuOpen.value = true;
+}
+
+/**
+ * 鼠标移出用户区：不立即关闭，延迟 120ms 等鼠标穿过间隙或进入菜单。
+ *
+ * @returns 无
+ * @throws 不会抛出异常
+ */
+function onUserChipLeave(): void {
+  scheduleUserMenuClose();
+}
 
 /** 侧栏抽屉是否展开（手机档） */
 const drawerOpen = ref(false);
@@ -131,6 +212,13 @@ onMounted(async () => {
   notification.startPolling();
   void notification.loadUnread();
 
+  /*
+   * 待办角标的数据源：拉一次今日计数。
+   * 之后在待办页的增删改都会让 store 重取统计，这里的 computed 自动跟着变 ——
+   * 布局层只负责「首次有数」，不重复订阅。
+   */
+  void todos.fetchStats();
+
   window.addEventListener('keydown', onGlobalKeydown);
 
   /*
@@ -146,7 +234,10 @@ onMounted(async () => {
   if (!settings.loaded) await settings.load();
   await pomodoro.restore();
 });
-onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown);
+  cancelUserMenuClose();
+});
 
 /**
  * 切换配色。
@@ -172,8 +263,9 @@ function navigate(key: string): void {
   drawerOpen.value = false;
 }
 
-/** 退出登录 */
+/** 退出登录（用户菜单项触发） */
 async function handleLogout(): Promise<void> {
+  userMenuOpen.value = false;
   await auth.logout();
   // 复位设置标记：否则下一个会话会以为设置已加载，从而跳过拉取
   settings.reset();
@@ -187,6 +279,78 @@ async function handleLogout(): Promise<void> {
   tags.reset();
   pomodoro.reset();
   void router.push({ name: 'login' });
+}
+
+/* ==================== 顶栏通知预览 ==================== */
+
+/** 预览条数：面板里放得下，又足以覆盖「最近发生的事」 */
+const PREVIEW_SIZE = 5;
+
+/** 最新几条通知（悬停铃铛的预览菜单） */
+const previewItems = ref<Notification[]>([]);
+/** 预览是否在加载（首次打开无缓存时给反馈；有缓存时静默刷新不闪） */
+const previewLoading = ref(false);
+
+/**
+ * 拉取预览数据。面板**每次打开都刷新**：预览的价值在于「最新」，
+ * 而 30 秒一轮的未读轮询不含列表数据，不能复用。
+ *
+ * 失败静默：预览是锦上添花，失败时保留上次的数据/空态即可，
+ * 「前往通知中心」仍能看到真相 —— 弹 toast 反而打断悬停的轻量语境。
+ */
+async function loadPreview(): Promise<void> {
+  previewLoading.value = previewItems.value.length === 0;
+  try {
+    const data = await api.get<Paginated<Notification>>('/notifications', {
+      page: 1,
+      pageSize: PREVIEW_SIZE,
+    });
+    previewItems.value = data.list;
+  } catch {
+    /* 保留旧数据，下次打开再试 */
+  } finally {
+    previewLoading.value = false;
+  }
+}
+
+/**
+ * 点击预览里的一条：标已读 + 跳到关联实体 —— 与通知中心的 openItem 同一行为。
+ * 没有关联实体的通知（如系统消息）没有详情页，去通知中心看完整列表。
+ */
+function openPreviewItem(item: Notification): void {
+  if (!item.isRead) void notification.markReadRemote(item.id).catch(() => undefined);
+  const route = item.relatedType ? NOTIFICATION_ROUTE_OF[item.relatedType] : undefined;
+  void router.push(route ?? { name: 'notifications' });
+}
+
+/** 前往通知中心（面板底部入口 / 铃铛点击） */
+function gotoNotifications(): void {
+  void router.push({ name: 'notifications' });
+}
+
+/** 顶栏头像的下拉菜单项（hover 展开） */
+const USER_MENU_ITEMS: MenuItem[] = [
+  { key: 'profile', label: '修改个人信息', icon: 'edit' },
+  { key: 'logout', label: '退出登录', icon: 'logout', danger: true },
+];
+
+/**
+ * 顶栏头像菜单的分发。
+ *
+ * @param key 被点击的菜单项 key
+ */
+function onUserMenuSelect(key: string): void {
+  if (key === 'profile') {
+    void router.push({ name: 'settings', query: { panel: 'profile' } });
+  } else if (key === 'logout') {
+    void handleLogout();
+  }
+}
+
+/** 侧栏用户菜单：跳转个人信息面板 */
+function goProfile(): void {
+  userMenuOpen.value = false;
+  void router.push({ name: 'settings', query: { panel: 'profile' } });
 }
 
 /**
@@ -213,10 +377,19 @@ function openPalette(): void {
 <template>
   <div class="shell">
     <!-- ================= 侧栏 ================= -->
-    <aside class="sidebar wb-glass" :class="{ 'sidebar--open': drawerOpen }">
+    <!--
+      宽度由 --wb-sidebar-width 驱动（设置页外观 → 侧栏宽度）。
+      变量挂在侧栏自身而非 shell：窄屏抽屉态也复用同一宽度，视觉一致。
+    -->
+    <aside
+      class="sidebar wb-glass"
+      :class="{ 'sidebar--open': drawerOpen }"
+      :style="{ '--wb-sidebar-width': `${settings.sidebarWidth}px` }"
+    >
       <div class="brand">
         <div class="brand-logo">
-          <WbIcon name="note" :size="18" />
+          <!-- note-text：圆角卡片 + 文字行 + 句点，取自设计稿 brand-logo 的图标 -->
+          <WbIcon name="note-text" :size="20" />
         </div>
         <div>
           <div class="brand-name">我的工作台</div>
@@ -240,14 +413,56 @@ function openPalette(): void {
       />
 
       <div class="sidebar-foot">
-        <div class="user-chip">
-          <WbAvatar :text="auth.user?.avatarText || 'X'" size="sm" />
+        <!--
+          用户区：设计稿没有独立的退出按钮，登出收进右侧三个点的菜单里。
+          菜单打开途径：鼠标移入用户区（设计稿交互）/ 点击或聚焦三个点（键盘与触屏兜底）。
+        -->
+        <div
+          ref="userChipRef"
+          class="user-chip"
+          @mouseenter="onUserChipEnter"
+          @mouseleave="onUserChipLeave"
+        >
+          <!-- 设计稿 .avatar 统一 36px（md）：sm 的 28px 在顶栏会比 38px 的图标按钮矮一截 -->
+          <WbAvatar
+            :text="auth.user?.avatarText || 'X'"
+            :src="auth.user?.avatarUrl ?? undefined"
+            size="md"
+          />
           <div class="user-chip__meta">
             <div class="user-chip__name">{{ auth.user?.displayName || '本地用户' }}</div>
             <div class="user-chip__sub">本地模式</div>
           </div>
+          <button
+            class="user-chip__more"
+            type="button"
+            aria-haspopup="menu"
+            :aria-expanded="userMenuOpen"
+            aria-label="用户菜单"
+            @click="userMenuOpen = !userMenuOpen"
+            @focus="userMenuOpen = true"
+          >
+            <WbIcon name="more" :size="16" />
+          </button>
+
+          <!-- 菜单挂在 user-chip 内部：移入菜单不算移出，mouseleave 不会误关 -->
+          <div
+            v-if="userMenuOpen"
+            class="user-menu wb-glass"
+            role="menu"
+            @mouseenter="cancelUserMenuClose"
+            @mouseleave="scheduleUserMenuClose"
+          >
+            <button class="user-menu__item" type="button" role="menuitem" @click="goProfile">
+              <WbIcon name="edit" :size="15" />
+              <span>修改个人信息</span>
+            </button>
+            <button class="user-menu__item" type="button" role="menuitem" @click="handleLogout">
+              <WbIcon name="logout" :size="15" />
+              <span>退出登录</span>
+            </button>
+          </div>
         </div>
-        <WbButton variant="ghost" size="sm" block @click="handleLogout">退出登录</WbButton>
       </div>
     </aside>
 
@@ -333,21 +548,85 @@ function openPalette(): void {
           />
 
           <!--
-            通知入口。
-            未读时在按钮右上角点一个红点，并把未读数写进 aria-label ——
-            红点对读屏软件是不可见的，只靠颜色传达「有几条未读」
-            等于对这部分用户完全没传达。
+            通知入口：悬停出预览菜单（最新几条），点击进通知中心。
+            两种触发并存：WbPopover 的 hover 触发层不拦截内部按钮的 click ——
+            「移入看看」与「点进去管」是两类意图，不该互相取代。
+            未读时红点照旧，未读数写进 aria-label（红点对读屏软件不可见）。
           -->
-          <span class="bell">
-            <WbIconButton
-              icon="bell"
-              :label="notification.unread > 0 ? `通知，${notification.unread} 条未读` : '通知'"
-              @click="router.push({ name: 'notifications' })"
-            />
-            <i v-if="notification.unread > 0" class="bell__dot" />
-          </span>
+          <WbPopover trigger="hover" placement="bottom-end" :width="320" @open="loadPreview">
+            <template #trigger>
+              <span class="bell">
+                <WbIconButton
+                  icon="bell"
+                  :label="notification.unread > 0 ? `通知，${notification.unread} 条未读` : '通知'"
+                  @click="gotoNotifications"
+                />
+                <i v-if="notification.unread > 0" class="bell__dot" />
+              </span>
+            </template>
 
-          <WbAvatar :text="auth.user?.avatarText || 'X'" size="sm" />
+            <div class="bell-panel">
+              <div class="bell-panel__head">
+                <span>通知</span>
+                <span v-if="notification.unread > 0" class="bell-panel__count">
+                  {{ notification.unread }} 条未读
+                </span>
+              </div>
+
+              <!-- 首次打开无缓存时才显示加载态；有缓存时静默刷新，列表不闪 -->
+              <div v-if="previewLoading" class="bell-panel__state">加载中…</div>
+              <div v-else-if="previewItems.length === 0" class="bell-panel__state">暂无通知</div>
+              <ul v-else class="bell-panel__list">
+                <li v-for="item in previewItems" :key="item.id">
+                  <button
+                    class="bell-item"
+                    :class="{ 'is-unread': !item.isRead }"
+                    type="button"
+                    @click="openPreviewItem(item)"
+                  >
+                    <span
+                      class="bell-item__tile"
+                      :style="{ background: NOTIFICATION_TYPE_VISUAL[item.type].gradient }"
+                      aria-hidden="true"
+                    >
+                      <WbIcon :name="NOTIFICATION_TYPE_VISUAL[item.type].icon" :size="14" />
+                    </span>
+                    <span class="bell-item__text">
+                      <span class="bell-item__title">{{ item.title }}</span>
+                      <span class="bell-item__time">{{
+                        notificationTimeLabel(item.createdAt)
+                      }}</span>
+                    </span>
+                    <i v-if="!item.isRead" class="bell-item__dot" aria-hidden="true" />
+                  </button>
+                </li>
+              </ul>
+
+              <button class="bell-panel__all" type="button" @click="gotoNotifications">
+                前往通知中心 →
+              </button>
+            </div>
+          </WbPopover>
+
+          <!--
+            顶栏头像：移入即展开菜单（修改个人信息 / 退出登录）。
+            WbDropdown 的触发包裹层承载 hover 事件，头像本身无需交互。
+          -->
+          <WbDropdown
+            trigger="hover"
+            placement="bottom-end"
+            :items="USER_MENU_ITEMS"
+            @select="onUserMenuSelect"
+          >
+            <template #trigger>
+              <!-- 与左侧图标按钮（38px）视觉对齐：设计稿 .avatar 为 36px -->
+              <WbAvatar
+                :text="auth.user?.avatarText || 'X'"
+                :src="auth.user?.avatarUrl ?? undefined"
+                size="md"
+              />
+            </template>
+          </WbDropdown>
         </div>
       </header>
 
@@ -405,11 +684,13 @@ function openPalette(): void {
 
   display: flex;
   flex-direction: column;
-  width: @sidebar-w;
-  padding: @space-4 @space-3;
+  /* 默认值兜底给 Less 常量：变量缺失（如 SSR/测试挂载）时布局不塌 */
+  width: var(--wb-sidebar-width, @sidebar-w);
+  /* 设计稿 .sidebar：20px 14px —— 比卡片更宽松的呼吸感 */
+  padding: 20px 14px;
 
   /* 抽屉态只需要圆右侧两角（左侧被窗口裁掉） */
-  border-radius: 0 var(--wb-radius-xl) var(--wb-radius-xl) 0;
+  border-radius: 0 var(--wb-radius-lg) var(--wb-radius-lg) 0;
 
   transform: translateX(-100%);
   transition: transform @dur-base @ease-out;
@@ -423,7 +704,8 @@ function openPalette(): void {
 
     /* 高度锁定在一屏之内，内部导航区自己滚动 */
     height: calc(100vh - @space-4 * 2);
-    border-radius: var(--wb-radius-xl);
+    /* 设计稿 .glass 的圆角是 r-lg（22px），不是 r-xl */
+    border-radius: var(--wb-radius-lg);
     transform: none;
   });
 }
@@ -447,8 +729,8 @@ function openPalette(): void {
 .brand {
   display: flex;
   align-items: center;
-  gap: @space-3;
-  padding: 0 @space-2 @space-5;
+  gap: 11px;
+  padding: 2px 8px 18px;
 }
 
 .brand-logo {
@@ -457,19 +739,24 @@ function openPalette(): void {
   width: 38px;
   height: 38px;
   flex: none;
-  border-radius: 14px;
+  border-radius: 13px;
   background: var(--wb-gradient);
   color: var(--wb-color-on-primary);
-  box-shadow: 0 6px 16px var(--wb-glow);
+  box-shadow:
+    0 6px 16px var(--wb-glow),
+    inset 0 1px 0 rgb(255 255 255 / 45%);
 }
 
 .brand-name {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: 0.3px;
 }
 .brand-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--wb-color-text-3);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
 }
 
 /* 关闭按钮只在抽屉态出现 */
@@ -481,24 +768,116 @@ function openPalette(): void {
   });
 }
 
-/* 导航本身的外观全在 WbNav 里；这里只负责它在侧栏中的占位与滚动 */
+/* 导航本身的外观全在 WbNav 里；这里只负责它在侧栏中的占位与滚动。
+   margin-top 6px 来自设计稿 .nav —— 品牌区与第一项之间的呼吸感。 */
 .sidebar-nav {
   flex: 1;
+  margin-top: 6px;
   overflow-y: auto;
 }
 
 .sidebar-foot {
-  padding-top: @space-4;
+  padding-top: 12px;
   display: flex;
   flex-direction: column;
   gap: @space-2;
 }
 
+/* 用户区是一块独立的玻璃小卡片（设计稿 .user-chip），
+   不是裸的 flex 行 —— 有底、有边框、有内边距。
+   relative 是为了承载三个点弹出的用户菜单。 */
 .user-chip {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: @space-2;
+  gap: 11px;
+
+  padding: 10px 11px;
+  border-radius: 16px;
+
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+  border: 1px solid var(--wb-glass-border-soft);
+
   min-width: 0;
+}
+
+/* 三个点：设计稿里常显（margin-left: auto + text-3 色） */
+.user-chip__more {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  margin-left: auto;
+  border-radius: 8px;
+
+  color: var(--wb-color-text-3);
+  cursor: pointer;
+
+  transition:
+    color @dur-fast @ease-out,
+    background @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-text-3) 14%, transparent);
+  }
+}
+
+/* 用户菜单：贴着侧栏底部，向上弹出 */
+.user-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: @z-dropdown;
+
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  border-radius: var(--wb-radius-md);
+  animation: wb-fade-up @dur-fast @ease-out both;
+
+  /* 悬停桥：透明地盖住菜单与用户区之间的 8px 间隙，
+     鼠标直穿时指针仍落在 user-chip 后代上，mouseleave 不触发 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 8px;
+  }
+}
+
+.user-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  height: 34px;
+  padding: 0 10px;
+  border-radius: @radius-sm;
+
+  font-size: 13px;
+  color: var(--wb-color-text-2);
+  text-align: left;
+  cursor: pointer;
+
+  transition:
+    color @dur-fast @ease-out,
+    background @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-danger);
+    background: color-mix(in srgb, var(--wb-color-danger) 10%, transparent);
+  }
 }
 
 .user-chip__meta {
@@ -507,6 +886,7 @@ function openPalette(): void {
 .user-chip__name {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.3;
   .truncate();
 }
 .user-chip__sub {
@@ -644,6 +1024,130 @@ function openPalette(): void {
 
   /* 纯装饰元素：未读数已经写在按钮的 aria-label 里 */
   pointer-events: none;
+}
+
+/* ---------- 通知预览面板（悬停铃铛） ---------- */
+.bell-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.bell-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+
+  padding: 6px 8px 9px;
+  border-bottom: 1px solid var(--wb-glass-border-soft);
+
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wb-color-text-1);
+}
+
+.bell-panel__count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--wb-color-text-3);
+}
+
+.bell-panel__state {
+  padding: 22px 8px;
+
+  font-size: 12px;
+  color: var(--wb-color-text-3);
+  text-align: center;
+}
+
+.bell-panel__list {
+  max-height: 330px;
+  padding: 5px 0;
+  overflow-y: auto;
+}
+
+.bell-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  width: 100%;
+  padding: 8px;
+  border-radius: @radius-sm;
+
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
+  }
+}
+
+.bell-item__tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+
+  width: 28px;
+  height: 28px;
+  border-radius: @radius-sm;
+
+  color: #fff;
+}
+
+.bell-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  flex: 1;
+  min-width: 0;
+}
+
+.bell-item__title {
+  overflow: hidden;
+
+  white-space: nowrap;
+  text-overflow: ellipsis;
+
+  color: var(--wb-color-text-1);
+}
+
+/* 未读条目的标题加重：扫一眼就能分出新旧 */
+.bell-item.is-unread .bell-item__title {
+  font-weight: 600;
+}
+
+.bell-item__time {
+  font-size: 11px;
+  color: var(--wb-color-text-3);
+}
+
+.bell-item__dot {
+  flex: none;
+
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+
+  background: var(--wb-color-danger, var(--wb-color-warning));
+}
+
+.bell-panel__all {
+  padding: 9px 8px 5px;
+  border-top: 1px solid var(--wb-glass-border-soft);
+
+  font-size: 12px;
+  color: var(--wb-color-text-2);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+  }
 }
 
 /* 注意：顶栏刻意**不放**玻璃浓度控件 ——

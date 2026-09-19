@@ -74,6 +74,31 @@
   --wb-tone-orange: #f59e0b;
   --wb-tone-red: #f4567a;
 
+  /* 代码块（hljs 语法高亮 + 复制按钮）。
+     **刻意不分主题**：设计稿的 .md pre 让代码区用同一块深底与正文材质分离，
+     亮暗主题共用一套配色（material palenight 系，与项目主色同族）。
+     因此只在 :root 定义一次，暗色主题不覆盖 —— 在 [data-theme='dark'] 里
+     再写一套反而会让两个主题下的代码块看起来是两种东西。
+     色值集中在令牌层的原因与其它 token 相同：组件与页面样式禁止裸色值。 */
+  --wb-color-code-text: #dbe4ff; /* 代码基色（未着色的标识符） */
+  --wb-color-code-bg: rgba(23, 28, 46, 0.88); /* 代码块底色 */
+  --wb-color-code-comment: #6b7699; /* 注释 / 引用 */
+  --wb-color-code-keyword: #c792ea; /* 关键字 / 标签名 */
+  --wb-color-code-string: #9ece6a; /* 字符串 / 正则 / 追加行 */
+  --wb-color-code-number: #f78c6c; /* 数字 / 符号 / 链接 */
+  --wb-color-code-function: #82aaff; /* 函数名 / 类名 */
+  --wb-color-code-attribute: #ffcb6b; /* 属性 / 变量 / 参数 */
+  --wb-color-code-builtin: #4ec9b0; /* 内置量 / 类型 */
+  --wb-color-code-tag: #ff5874; /* 标签尖括号对 / 删除行 */
+  --wb-color-code-meta: #89a4ff; /* 元信息（如预处理指令） */
+  --wb-color-code-copy-text: #aeb8d8; /* 复制按钮文字 */
+  --wb-color-code-copy-text-hover: #dbe4ff;
+  --wb-color-code-copy-border: rgba(255, 255, 255, 0.14);
+  --wb-color-code-copy-bg: rgba(255, 255, 255, 0.08);
+  --wb-color-code-copy-bg-hover: rgba(255, 255, 255, 0.14);
+  --wb-color-code-copy-ok: #9ece6a; /* 复制成功 */
+  --wb-color-code-copy-fail: #ff7a8a; /* 复制失败 */
+
   /* 页面底色（由 .wb-bg 承载，**不要铺到 body 上**，见 docs/落地陷阱与验收清单.md §1） */
   --wb-bg-gradient: linear-gradient(160deg, #eef1ff 0%, #fdf3f9 46%, #e8fbff 100%);
 
@@ -107,6 +132,11 @@
   --wb-mat-blur-strong: calc(30px * var(--wb-glass-scale));
   --wb-mat-blur-standard: calc(26px * var(--wb-glass-scale));
   --wb-mat-blur-light: calc(15px * var(--wb-glass-scale));
+
+  /* 导航项 hover 的玻璃白高光（设计稿 .nav-item:hover）。
+     亮色下白 28% 叠在玻璃侧栏上形成「提亮」；暗色下降到 6% 防止发灰。
+     放这里而不是组件里：色值只存在于 theme-var.less 的 token 纪律。 */
+  --wb-nav-hover-bg: rgba(255, 255, 255, 0.28);
 }
 
 /* ============================================================
@@ -116,6 +146,9 @@
   --wb-color-text-1: #f0f3ff;
   --wb-color-text-2: #c6cde6;
   --wb-color-text-3: #848da9;
+
+  /* 暗色下白高光降到 6%：28% 会在深底上发灰发脏（设计稿 [data-theme='dark'] .nav-item:hover） */
+  --wb-nav-hover-bg: rgba(255, 255, 255, 0.06);
 
   --wb-glass-hi: rgba(48, 53, 88, 0.82);
   --wb-glass-lo: rgba(31, 35, 60, 0.58);
@@ -334,6 +367,17 @@
    这样 TS 侧不必写死任何色值，只引用 var(--wb-accent-dot)。
    ------------------------------------------------------------ */
 :root {
+  --wb-accent-dot: var(--wb-gradient);
+}
+/*
+ * 渐变三套必须显式声明：色点元素自带 data-accent，规则直接命中它，
+ * 让 var(--wb-gradient) 在色点上就地求值（取各自方案的渐变）。
+ * 若省略，色点会继承 :root 上已按「全局当前配色」求值的 --wb-accent-dot，
+ * 导致三个渐变色点全部跟随选中项变色（CSS 自定义属性按计算值继承）。
+ */
+[data-accent='aurora'],
+[data-accent='sunset'],
+[data-accent='mint'] {
   --wb-accent-dot: var(--wb-gradient);
 }
 [data-accent='ocean'],

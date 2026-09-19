@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
-import { filterTagCandidates, findTagByName, shouldOfferCreateTag } from '@workbench/core';
-import { WbIcon, WbInput, WbPopover, WbTag, toast, type Tone } from '@workbench/ui';
+import {
+  filterTagCandidates,
+  findTagByName,
+  resolveTagColor,
+  shouldOfferCreateTag,
+} from '@workbench/core';
+import type { TagScope, TagWithUsage } from '@workbench/shared';
+import { WbIcon, WbInput, WbPopover, WbTag, confirmDialog, toast, type Tone } from '@workbench/ui';
 import { useTagsStore } from '../stores/tags';
 
 /**
@@ -16,6 +22,19 @@ import { useTagsStore } from '../stores/tags';
  * 唯一的例外是**新建标签**：那本身就是标签字典的操作，
  * 因此直接落到 `tags` store 上。
  *
+ * ## 只读模式（`readonly`）
+ *
+ * 「看」与「改」分离：阅读视图等纯展示场景传 `readonly`，
+ * 组件退化为一块静态 chip 列表 —— 没有关闭钮、没有添加入口。
+ * 这样「摘掉一个标签」只可能发生在编辑上下文里，
+ * 阅读时的误触不会变成一次数据变更。
+ *
+ * ## 作用域
+ *
+ * 标签按模块隔离（`scope` prop）：待办和笔记各有独立字典，
+ * 同名标签互不冲突，候选列表也只来自本模块 ——
+ * 「设计」在待办里是任务分类、在笔记里是文章主题，混在一起只会互相污染。
+ *
  * ## 匹配规则全在 core
  *
  * 「输入的名字是否已经存在」这类判断有真实的坑（大小写、首尾空白），
@@ -29,8 +48,16 @@ defineOptions({ name: 'TagPicker' });
 const props = defineProps<{
   /** 已挂的标签 id */
   tagIds: string[];
+  /** 标签作用域：决定读写哪个模块的字典 */
+  scope: TagScope;
   /** 只读（例如笔记正在保存冲突态） */
   disabled?: boolean;
+  /**
+   * 纯展示模式：只渲染标签 chip，不提供任何增删入口。
+   * 用于「看」的场景（如笔记的阅读视图）—— 改标签是编辑行为，
+   * 阅读时误触关闭钮就把标签摘掉了，属于意料之外的数据变更。
+   */
+  readonly?: boolean;
 }>();
 
 /*
@@ -52,6 +79,12 @@ const query = ref('');
 const creating = ref(false);
 const inputRef = ref<InstanceType<typeof WbInput> | null>(null);
 
+/* 本作用域的字典视图（store 按模块隔离，见 tags store 的说明） */
+const scopeList = computed(() => tags.listFor(props.scope));
+const scopeById = computed(() => new Map(scopeList.value.map((tag) => [tag.id, tag])));
+const scopeLoaded = computed(() => tags.isLoaded(props.scope));
+const scopeLoading = computed(() => tags.isLoading(props.scope));
+
 /**
  * 候选（排除已挂上的）。
  *
@@ -61,14 +94,14 @@ const inputRef = ref<InstanceType<typeof WbInput> | null>(null);
  */
 const candidates = computed(() =>
   filterTagCandidates({
-    tags: tags.list,
+    tags: scopeList.value,
     query: query.value,
     excludeIds: props.tagIds,
   }),
 );
 
 /** 是否提供「新建」（归一化后没有命中已有标签时才给） */
-const offerCreate = computed(() => shouldOfferCreateTag(tags.list, query.value));
+const offerCreate = computed(() => shouldOfferCreateTag(scopeList.value, query.value));
 
 /**
  * 取标签名。
@@ -87,21 +120,21 @@ const offerCreate = computed(() => shouldOfferCreateTag(tags.list, query.value))
  * @returns 展示用的名称
  */
 function nameOf(id: string): string {
-  return tags.byId.get(id)?.name ?? '已删除的标签';
+  return scopeById.value.get(id)?.name ?? '已删除的标签';
 }
 
 /**
  * 取标签色。
  *
- * 与待办页保持一致：没有显式色就用中性色。
- * （契约里提到「按名称哈希取稳定色」，但全应用都还没实现，
- * 不在这里单独引入第二套配色规则。）
+ * 显式色优先，无色按名称哈希兜底（core/tag/color）——
+ * 与待办列表、标签云走同一个规则，同一标签在任何界面颜色一致。
  *
  * @param id 标签 id
  * @returns 语义色
  */
 function toneOf(id: string): Tone {
-  return (tags.byId.get(id)?.color as Tone | undefined) ?? 'default';
+  const tag = scopeById.value.get(id);
+  return tag ? resolveTagColor(tag) : 'default';
 }
 
 /** 提交新的 id 列表 */
@@ -131,6 +164,39 @@ function removeTag(id: string): void {
 }
 
 /**
+ * 从字典里**删除**标签（区别于摘掉：摘掉只影响当前这条内容）。
+ *
+ * 删除会解除所有关联，是波及面最大的标签操作，因此：
+ * 先确认（danger 档），成功后同步两处本地状态 ——
+ * 字典（store）和当前实体已挂的列表（若还挂着）。
+ */
+async function onDeleteTag(tag: TagWithUsage): Promise<void> {
+  const usage =
+    tag.usageCount > 0
+      ? `它正被 ${tag.usageCount} 条内容使用，删除后这些内容上的该标签会被移除`
+      : '当前没有被任何内容使用';
+
+  const confirmed = await confirmDialog({
+    title: '删除标签',
+    description: `「${tag.name}」${usage}。此操作不可撤销。`,
+    confirmText: '删除',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    await tags.remove(tag.id, props.scope);
+
+    // 当前实体还挂着它：从已挂列表里同步摘掉（否则 chip 会退化成「已删除的标签」）
+    if (props.tagIds.includes(tag.id)) removeTag(tag.id);
+
+    toast.success(`标签「${tag.name}」已删除`);
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '删除标签失败');
+  }
+}
+
+/**
  * 新建并挂上。
  *
  * 名字已存在时**复用**而不是新建 —— 判定来自 core（比服务端更宽），
@@ -143,7 +209,7 @@ async function createAndAdd(): Promise<void> {
   creating.value = true;
 
   try {
-    const tag = await tags.create(name);
+    const tag = await tags.create(name, props.scope);
     addTag(tag.id);
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '新建标签失败');
@@ -162,7 +228,7 @@ async function commitInput(): Promise<void> {
   const name = query.value.trim();
   if (!name) return;
 
-  const existing = findTagByName(tags.list, name);
+  const existing = findTagByName(scopeList.value, name);
   if (existing) {
     addTag(existing.id);
     return;
@@ -177,7 +243,7 @@ async function commitInput(): Promise<void> {
  * 不能只等面板打开才拉：已挂的标签 chip **在不打开面板时也要显示名字**，
  * 而字典为空时它们会全部退化成一个占位文案（见 `nameOf` 的说明）。
  */
-onMounted(() => void tags.load());
+onMounted(() => void tags.load(props.scope));
 
 /**
  * 面板打开时：**强制刷新**字典并聚焦输入框。
@@ -194,7 +260,7 @@ onMounted(() => void tags.load());
  * 一次 GET 换掉这类假选项是划算的。
  */
 async function onOpen(): Promise<void> {
-  void tags.load(true);
+  void tags.load(props.scope, true);
   await nextTick();
   inputRef.value?.focus();
 }
@@ -206,12 +272,12 @@ async function onOpen(): Promise<void> {
       字典到位后才渲染 chip：它决定每个 id 显示成什么名字，
       提前渲染只会得到一片「已删除的标签」（见 nameOf 的说明）。
     -->
-    <template v-if="tags.loaded">
+    <template v-if="scopeLoaded">
       <WbTag
         v-for="id in tagIds"
         :key="id"
         size="sm"
-        closable
+        :closable="!readonly"
         :tone="toneOf(id)"
         @close="removeTag(id)"
       >
@@ -219,7 +285,8 @@ async function onOpen(): Promise<void> {
       </WbTag>
     </template>
 
-    <WbPopover trigger="click" placement="bottom-start" @open="onOpen">
+    <!-- 只读模式没有「添加」入口：整个弹出面板不渲染 -->
+    <WbPopover v-if="!readonly" trigger="click" placement="bottom-start" @open="onOpen">
       <template #trigger="{ active }">
         <!--
           触发按钮**不要**自己处理 click：WbPopover 的触发包裹层已经绑了
@@ -248,13 +315,22 @@ async function onOpen(): Promise<void> {
           @keyup.enter="commitInput"
         />
 
-        <p v-if="tags.loading && !tags.loaded" class="tag-picker__hint">加载中…</p>
+        <p v-if="scopeLoading && !scopeLoaded" class="tag-picker__hint">加载中…</p>
 
         <ul v-else-if="candidates.length > 0" class="tag-picker__list">
-          <li v-for="tag in candidates" :key="tag.id">
+          <li v-for="tag in candidates" :key="tag.id" class="tag-picker__row">
             <button class="tag-picker__item" type="button" @click="addTag(tag.id)">
               <span class="tag-picker__name">{{ tag.name }}</span>
               <span v-if="tag.usageCount > 0" class="tag-picker__usage">{{ tag.usageCount }}</span>
+            </button>
+            <!-- 删除是字典级操作（区别于点击行 = 挂上）：hover 浮现 + 确认框兜底 -->
+            <button
+              class="tag-picker__remove"
+              type="button"
+              :aria-label="`删除标签 ${tag.name}`"
+              @click.stop="onDeleteTag(tag)"
+            >
+              <WbIcon name="trash" :size="11" />
             </button>
           </li>
         </ul>
@@ -270,8 +346,8 @@ async function onOpen(): Promise<void> {
           <span>新建「{{ query.trim() }}」</span>
         </button>
 
-        <p v-if="!tags.loading && candidates.length === 0 && !offerCreate" class="tag-picker__hint">
-          {{ tags.list.length === 0 ? '还没有标签，输入一个名字新建' : '没有匹配的标签' }}
+        <p v-if="!scopeLoading && candidates.length === 0 && !offerCreate" class="tag-picker__hint">
+          {{ scopeList.length === 0 ? '还没有标签，输入一个名字新建' : '没有匹配的标签' }}
         </p>
       </div>
     </WbPopover>
@@ -337,13 +413,21 @@ async function onOpen(): Promise<void> {
   overflow-y: auto;
 }
 
+/* 行容器：候选按钮占满，删除钮收在行尾 */
+.tag-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .tag-picker__item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: @space-2;
 
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 6px 8px;
   border-radius: @radius-sm;
 
@@ -358,6 +442,45 @@ async function onOpen(): Promise<void> {
   &:focus-visible {
     color: var(--wb-color-text-1);
     background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+  }
+}
+
+/*
+ * 删除钮：低频且危险，常驻会诱导误点 —— hover 行时才浮现。
+ * 触屏没有 hover，常显。
+ */
+.tag-picker__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: @radius-sm;
+
+  color: var(--wb-color-text-3);
+  cursor: pointer;
+
+  opacity: 0;
+  transition: opacity @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-danger);
+    background: color-mix(in srgb, var(--wb-color-danger) 12%, transparent);
+  }
+}
+
+.tag-picker__row:hover .tag-picker__remove,
+.tag-picker__remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tag-picker__remove {
+    opacity: 1;
   }
 }
 

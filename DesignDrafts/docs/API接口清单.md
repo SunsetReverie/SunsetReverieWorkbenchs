@@ -159,7 +159,7 @@ SQLite 对相同 `sortOrder` 的行不保证顺序，表现为「清空筛选后
 **拖拽表达的是「在我能看到的这一批里，我要它排在这里」。**
 清空筛选后，被拖动的任务会停在它原来占的那个位次上，与看不见的任务交错 ——
 这是对该意图最忠实的解释，也是前端在拖拽时不给「绝对位置」承诺的原因。
-| GET | `/todos/stats` | 侧栏统计：`{ progress: { done, total, percent }, counts: { doing, overdue, done }, tagCloud: [...] }` |
+| GET | `/todos/stats` | 侧栏统计：`{ progress: { done, total, percent }, counts: { doing, overdue, done, today, dueSoon }, tagCloud: [...] }` |
 
 **筛选器与设计稿 pill 的对应**
 
@@ -394,7 +394,7 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 | 准时完成       | 完成时间 ≤ 到期时间；**没有到期时间算准时**（不能因为没设期限就记逾期）                                             |
 | 逾期 / 进行中  | **当前存量**，不受区间限制 —— 卡片上必须标注这一点，否则两个数字看着对不上                                          |
 | 连续专注的变化 | **天数差**（`▲ 2 天`），不是百分比 —— 从 3 天到 5 天是 +67%，但人不这么理解习惯                                     |
-| 上期为 0       | 返回 `null`（不显示变化角标）：从 0 增长的变化率是无穷大，编一个数是在误导                                          |
+| 上期为 0       | 不编百分比（变化率是无穷大）：本期有值显示「▲ 新增」，两者都为 0 才返回 `null`（不显示角标）                        |
 | 热力图分级     | **固定绝对阈值**（0 / 30min / 1h / 2h），不是分位数 —— 分位数会让同一份数据在不同时间显示成不同颜色，图例也无法标注 |
 | 多标签任务     | 只归入它的**第一个**标签（按标签创建顺序）：重复计入会让占比之和超过 100%                                           |
 
@@ -440,7 +440,7 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 - 查询词经 CJK 逐字切分后以 FTS5 短语匹配（见 `数据库设计.md` §3.2）。
 - `snippet` 用 FTS5 的 `snippet()` 函数直接产出，前端高亮 `<b>` 标签。
 
-> **实现进度**：会话管理、`/ai/chat`（SSE）、`/ai/chat/abort`、导出**已实现**；
+> **实现进度**：会话管理、`/ai/chat`（SSE）、`/ai/chat/abort`、`/ai/models`、导出**已实现**；
 > `POST /ai/tools/invocations/:id/confirm` **尚未实现** ——
 > **已实现。** 工具注册表在 `apps/server/src/lib/ai/tools.ts`，
 > 执行与状态机在 `apps/server/src/services/ai-tool.service.ts`。
@@ -452,21 +452,22 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 
 ### 3.13 AI 助手 `/ai`
 
-| 方法   | 路径                                | 说明                                                                              |
-| ------ | ----------------------------------- | --------------------------------------------------------------------------------- |
-| GET    | `/ai/sessions`                      | 会话列表，按 `updated_at` 倒序；`?q=` 搜索；`?cursor=` 游标分页（会话数可能较多） |
-| POST   | `/ai/sessions`                      | 新建会话                                                                          |
-| PATCH  | `/ai/sessions/:id`                  | 重命名                                                                            |
-| DELETE | `/ai/sessions/:id`                  | 软删除                                                                            |
-| GET    | `/ai/sessions/:id/messages`         | 历史消息（含 `tool_calls` 与 `status`）                                           |
-| POST   | `/ai/chat`                          | **SSE** 发送消息并流式接收（见 §4）                                               |
-| POST   | `/ai/chat/abort`                    | 中断生成。`{ messageId }`                                                         |
-| POST   | `/ai/sessions/:id/export`           | 导出对话为 Markdown                                                               |
-| POST   | `/ai/tools/invocations/:id/confirm` | 确认 / 拒绝写操作。`{ approve: boolean }`                                         |
-| GET    | `/ai/tools/invocations`             | `?status=pending` 待确认列表                                                      |
-| GET    | `/ai/web-approvals`                 | `?sessionId=` 已允许读取的地址（设置页展示 + 撤销）                               |
-| DELETE | `/ai/web-approvals/:id`             | 撤销一条授权；撤销后同一个地址重新询问                                            |
-| POST   | `/ai/test-connection`               | 测试 API Key 连通性（服务端发起一次最小请求）                                     |
+| 方法   | 路径                                | 说明                                                                                                                                                        |
+| ------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/ai/sessions`                      | 会话列表，按 `updated_at` 倒序；`?q=` 搜索；`?cursor=` 游标分页（会话数可能较多）                                                                           |
+| POST   | `/ai/sessions`                      | 新建会话                                                                                                                                                    |
+| PATCH  | `/ai/sessions/:id`                  | 重命名                                                                                                                                                      |
+| DELETE | `/ai/sessions/:id`                  | 软删除                                                                                                                                                      |
+| GET    | `/ai/sessions/:id/messages`         | 历史消息（含 `tool_calls` 与 `status`）                                                                                                                     |
+| POST   | `/ai/chat`                          | **SSE** 发送消息并流式接收（见 §4）                                                                                                                         |
+| POST   | `/ai/chat/abort`                    | 中断生成。`{ messageId }`                                                                                                                                   |
+| POST   | `/ai/models`                        | 拉取供应商模型列表（设置页「获取模型」）。`{ provider, baseUrl?, apiKey }` → `{ models: string[] }`；走服务端代理，Key 不回传前端，上游错误只映射成自有文案 |
+| POST   | `/ai/sessions/:id/export`           | 导出对话为 Markdown                                                                                                                                         |
+| POST   | `/ai/tools/invocations/:id/confirm` | 确认 / 拒绝写操作。`{ approve: boolean }`                                                                                                                   |
+| GET    | `/ai/tools/invocations`             | `?status=pending` 待确认列表                                                                                                                                |
+| GET    | `/ai/web-approvals`                 | `?sessionId=` 已允许读取的地址（设置页展示 + 撤销）                                                                                                         |
+| DELETE | `/ai/web-approvals/:id`             | 撤销一条授权；撤销后同一个地址重新询问                                                                                                                      |
+| POST   | `/ai/test-connection`               | 测试 API Key 连通性（服务端发起一次最小请求）                                                                                                               |
 
 ### 3.14 通知 `/notifications`
 

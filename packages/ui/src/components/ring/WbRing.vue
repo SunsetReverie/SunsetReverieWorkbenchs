@@ -95,12 +95,19 @@ const rootStyle = computed(() => ({
 /**
  * 进度环：conic-gradient 沿环铺色，再用同样的 mask 挖成圆环。
  * `from -90deg` 让起点落在 12 点方向（默认在 3 点，不符合进度环的直觉）。
+ *
+ * 三色取品牌渐变 token（primary → primary-2 → primary-3，与 --wb-gradient
+ * 同源同序）：设计稿的 .ring .val 就是这条渐变。三个色标压缩在 0 ~ percent
+ * 区间内 —— 任何进度下弧上都呈现完整的三色渐变，其余部分透明露出轨道；
+ * percent 为 0 时整环透明，不会出现「0% 却画满一圈」的怪态
+ * （透明段必须跟着 percent 走：conic 的 100% 就是起点，写死在终点等于没有）。
  */
 .wb-ring__value {
   background: conic-gradient(
     from -90deg,
     var(--wb-color-primary) 0%,
-    var(--wb-color-primary-2) calc(var(--wb-ring-percent) * 1%),
+    var(--wb-color-primary-2) calc(var(--wb-ring-percent) * 0.55%),
+    var(--wb-color-primary-3) calc(var(--wb-ring-percent) * 1%),
     transparent calc(var(--wb-ring-percent) * 1%)
   );
   mask: radial-gradient(
@@ -123,8 +130,9 @@ const rootStyle = computed(() => ({
 }
 
 .wb-ring__num {
-  font-size: 21px;
-  font-weight: 700;
+  /* 设计稿 .ring-num：20px / 800 */
+  font-size: 20px;
+  font-weight: 800;
   line-height: 1.1;
   color: var(--wb-color-text-1);
 }

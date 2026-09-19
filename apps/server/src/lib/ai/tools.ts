@@ -1,5 +1,7 @@
 import { wrapUntrusted } from '@workbench/core';
 import {
+  BookmarkListQuery,
+  CreateMemoryInput,
   CreateNoteInput,
   CreateTodoInput,
   NoteListQuery,
@@ -12,7 +14,9 @@ import {
   type ToggleTodoResult,
 } from '@workbench/shared';
 import { z } from 'zod';
+import * as aiMemoryService from '../../services/ai-memory.service';
 import * as bookmarkService from '../../services/bookmark.service';
+import { hybridNoteSearch } from '../../services/embedding.service';
 import * as noteService from '../../services/note.service';
 import * as pomodoroService from '../../services/pomodoro.service';
 import * as searchService from '../../services/search.service';
@@ -229,25 +233,40 @@ const searchAll: ToolDefinition = {
 
 const searchNotes: ToolDefinition = {
   name: 'search_notes',
-  description: '只在笔记的标题与正文里检索，并返回列表。需要读某篇全文时用 get_note。',
+  description:
+    '在笔记的标题与正文里检索，并返回列表。检索是「关键词 + 语义」混合的：即使用词与笔记原文不同，意思相近也能命中。需要读某篇全文时用 get_note。',
   write: false,
   schema: z.object({
-    query: z.string().min(1).max(100).describe('检索关键词'),
+    query: z.string().min(1).max(100).describe('检索关键词或一句自然语言描述'),
     limit: z.number().int().min(1).max(30).default(10).describe('返回条数上限'),
   }),
   describe: (args: { query: string }) => `在笔记中检索「${args.query}」`,
-  execute: (args: { query: string; limit: number }) => {
+  execute: async (args: { query: string; limit: number }) => {
     const query = NoteListQuery.parse({ q: args.query, pageSize: args.limit });
     const result = noteService.listNotes(query);
 
+    /*
+     * 混合检索：关键词侧（上方 listNotes）+ 语义侧（embedding 余弦）按 RRF 融合。
+     * 未配置向量模型时 hybridNoteSearch 自动退化为纯关键词结果，无需分支。
+     */
+    const { hits, semanticUsed } = await hybridNoteSearch(
+      args.query,
+      result.list.map((note) => ({
+        id: note.id,
+        title: note.title || '（无标题）',
+        excerpt: note.excerpt ?? undefined,
+      })),
+      args.limit,
+    );
+
     const text =
-      result.list.length === 0
+      hits.length === 0
         ? '（没有匹配的笔记）'
-        : result.list.map((note) => `- ${note.title || '（无标题）'}（id: ${note.id}）`).join('\n');
+        : hits.map((hit) => `- ${hit.title}（id: ${hit.id}）`).join('\n');
 
     return {
       content: wrapUntrusted('笔记检索结果', text),
-      summary: `找到 ${result.total} 篇笔记`,
+      summary: `找到 ${hits.length} 篇笔记${semanticUsed ? '（含语义匹配）' : ''}`,
     };
   },
 };
@@ -284,7 +303,9 @@ const listTodos: ToolDefinition = {
     filter: z
       .enum(['all', 'today', 'doing', 'done', 'overdue'])
       .default('all')
-      .describe('筛选：today 今天到期、doing 未完成、done 已完成、overdue 已逾期'),
+      .describe(
+        '筛选：today 今日待办（今天到期及逾期）、doing 未完成、done 已完成、overdue 已逾期',
+      ),
     limit: z.number().int().min(1).max(50).default(20).describe('返回条数上限'),
   }),
   describe: (args: { filter: string }) => `查询待办（${args.filter}）`,
@@ -326,12 +347,80 @@ const getStats: ToolDefinition = {
 
     const text = [
       `待办：完成 ${todos.progress.done}/${todos.progress.total}（${todos.progress.percent}%）`,
-      `未完成 ${todos.counts.doing} 条，逾期 ${todos.counts.overdue} 条，今天到期 ${todos.counts.today} 条`,
+      `未完成 ${todos.counts.doing} 条，逾期 ${todos.counts.overdue} 条，今日待办 ${todos.counts.today} 条（含逾期）`,
       `专注（${args.range}）：完成 ${focus.doneCount} 个番茄，共 ${Math.round(focus.focusSeconds / 60)} 分钟，完成率 ${focus.completionRate}%`,
       `连续专注 ${focus.streakDays} 天`,
     ].join('\n');
 
     return { content: wrapUntrusted('统计摘要', text), summary: '已获取统计摘要' };
+  },
+};
+
+const listBookmarks: ToolDefinition = {
+  name: 'list_bookmarks',
+  description:
+    '列出收藏夹的内容：可按关键词（匹配标题与描述）、分类、星标筛选。用户问「我收藏了哪些…」「看看精选」「翻一下收藏夹」时使用。需要先看有哪些分类时用 list_bookmark_categories。',
+  write: false,
+  schema: z.object({
+    query: z.string().max(100).optional().describe('关键词，匹配标题与描述；不填则按时间倒序列出'),
+    categoryId: z
+      .string()
+      .max(64)
+      .optional()
+      .describe('分类 id（来自 list_bookmark_categories）；uncategorized 表示未分类'),
+    starredOnly: z.boolean().default(false).describe('只看星标（精选）'),
+    limit: z.number().int().min(1).max(30).default(10).describe('返回条数上限'),
+  }),
+  describe: (args: { query?: string; starredOnly: boolean }) =>
+    `列出收藏${args.starredOnly ? '（精选）' : ''}${args.query ? `「${args.query}」` : ''}`,
+  execute: (args: { query?: string; categoryId?: string; starredOnly: boolean; limit: number }) => {
+    // 与 searchNotes 同构：解析、上限、默认值都交给 HTTP 契约
+    const query = BookmarkListQuery.parse({
+      ...(args.query ? { q: args.query } : {}),
+      ...(args.categoryId ? { categoryId: args.categoryId } : {}),
+      ...(args.starredOnly ? { starred: true } : {}),
+      pageSize: args.limit,
+    });
+    const result = bookmarkService.listBookmarks(query);
+
+    const text =
+      result.list.length === 0
+        ? '（收藏夹里没有匹配的内容）'
+        : result.list
+            .map((item) => {
+              const star = item.isStarred ? '★ ' : '';
+              const desc = item.description ? `：${item.description}` : '';
+              return `- ${star}${item.title || item.domain}${desc}（${item.url}，id: ${item.id}）`;
+            })
+            .join('\n');
+
+    return {
+      content: wrapUntrusted('收藏列表', text),
+      summary: `找到 ${result.total} 条收藏`,
+    };
+  },
+};
+
+const listBookmarkCategories: ToolDefinition = {
+  name: 'list_bookmark_categories',
+  description: '列出收藏夹的全部分类（含每类的收藏数量）。想按分类浏览收藏时先用它拿到分类 id。',
+  write: false,
+  schema: z.object({}),
+  describe: () => '列出收藏分类',
+  execute: () => {
+    const categories = bookmarkService.listCategories();
+
+    const text =
+      categories.length === 0
+        ? '（还没有创建分类）'
+        : categories
+            .map((item) => `- ${item.name}（${item.bookmarkCount} 条，id: ${item.id}）`)
+            .join('\n');
+
+    return {
+      content: wrapUntrusted('收藏分类', text),
+      summary: `共 ${categories.length} 个分类`,
+    };
   },
 };
 
@@ -597,6 +686,61 @@ const createBookmark: ToolDefinition = {
   },
 };
 
+/* ==================== 记忆（写工具：给 AI 的长期知识） ==================== */
+
+const saveMemory: ToolDefinition = {
+  name: 'save_memory',
+  description:
+    '把值得长期记住的用户信息存入记忆（偏好、项目背景、常用约定）。仅在用户明确表达了这类信息、或确认要记住时使用；不要把一次性的任务细节存进来。记忆会在之后的每次对话中自动生效。',
+  write: true,
+  schema: z.object({
+    content: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .describe('记忆内容，一句话，用用户的视角表述（如「代码注释用中文」）'),
+    category: z
+      .enum(['preference', 'project', 'fact', 'general'])
+      .describe('分类：preference=偏好，project=项目背景，fact=事实，general=其它'),
+  }),
+  describe: (args: { content: string }) => `记住：「${args.content}」`,
+  execute: (args: { content: string; category: 'preference' | 'project' | 'fact' | 'general' }) => {
+    // 与 HTTP 接口共用同一份校验：长度上限、trim 由它统一保证
+    const input = CreateMemoryInput.parse(args);
+    const memory = aiMemoryService.createMemory(input);
+
+    return {
+      content: `已保存记忆「${memory.content}」（id: ${memory.id}）`,
+      summary: `已记住：${memory.content}`,
+      // 记忆的「撤销」语义模糊（忘掉 ≠ 恢复原状），不做撤销
+      undo: null,
+    };
+  },
+};
+
+const deleteMemory: ToolDefinition = {
+  name: 'delete_memory',
+  description:
+    '删除一条已保存的记忆。id 必须来自系统提示词「用户记忆」段。用户说「忘掉…」「别再…了」时使用。',
+  write: true,
+  schema: z.object({
+    id: z.string().min(1).max(64).describe('记忆 id（来自系统提示词「用户记忆」段）'),
+  }),
+  describe: (args: { id: string }) => `删除记忆（id: ${args.id}）`,
+  execute: (args: { id: string }) => {
+    // 先取出来：确认卡片与执行结果里都要显示「忘掉的是什么」
+    const memory = aiMemoryService.getMemory(args.id);
+    aiMemoryService.deleteMemory(args.id);
+
+    return {
+      content: `已删除记忆「${memory.content}」`,
+      summary: `已忘掉：${memory.content}`,
+      undo: null,
+    };
+  },
+};
+
 /* ==================== 注册表 ==================== */
 
 /** 全部工具（顺序即给模型的排列顺序，只读的放前面） */
@@ -606,6 +750,8 @@ export const TOOLS: readonly ToolDefinition[] = [
   getNote,
   listTodos,
   getStats,
+  listBookmarks,
+  listBookmarkCategories,
   fetchUrl,
   createTodo,
   updateTodo,
@@ -613,6 +759,8 @@ export const TOOLS: readonly ToolDefinition[] = [
   createNote,
   appendNote,
   createBookmark,
+  saveMemory,
+  deleteMemory,
 ];
 
 /** 工具名 → 定义 */

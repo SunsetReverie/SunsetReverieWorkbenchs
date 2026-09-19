@@ -18,8 +18,12 @@ export default defineConfig({
     preprocessorOptions: {
       less: {
         // 注入 L1（tokens）与 mixin：组件样式里可直接用 @bp-md / .glass()，无需逐个 import。
+        // markdown.less 里的 .markdown-body() 由笔记预览与 Markdown 导出图片共用。
         // 注意：L2（theme-var.less，CSS 变量）**不在这里注入** —— 它必须全应用只引一次。
-        additionalData: `@import "${uiStyles}/tokens.less";\n@import "${uiStyles}/mixins.less";\n`,
+        additionalData:
+          `@import "${uiStyles}/tokens.less";\n` +
+          `@import "${uiStyles}/mixins.less";\n` +
+          `@import "${uiStyles}/markdown.less";\n`,
         javascriptEnabled: true,
       },
     },

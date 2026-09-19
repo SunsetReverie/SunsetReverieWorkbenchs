@@ -32,9 +32,30 @@ export const CurrentUser = z.object({
   username: z.string(),
   displayName: z.string().nullable(),
   avatarText: z.string().nullable(),
+  /**
+   * 图片头像的可访问 URL（带版本参数，更新后缓存自动失效）；
+   * null 表示未上传图片头像，前端回退到 avatarText 字符头像。
+   */
+  avatarUrl: z.string().nullable(),
   lastLoginAt: z.number().int().nullable(),
 });
 export type CurrentUser = z.infer<typeof CurrentUser>;
+
+/**
+ * 更新个人信息入参。
+ *
+ * avatarText 是「单字符头像」：用码点校验而不是字符串长度，
+ * 否则一个 emoji（UTF-16 长 2）会被误拒。
+ */
+export const UpdateProfileInput = z.object({
+  displayName: z.string().trim().min(1, '昵称不能为空').max(20, '昵称最多 20 个字'),
+  avatarText: z
+    .string()
+    .trim()
+    .min(1, '头像字符不能为空')
+    .refine((v) => Array.from(v).length === 1, '头像只能是 1 个字符'),
+});
+export type UpdateProfileInput = z.infer<typeof UpdateProfileInput>;
 
 /** 登录成功响应 */
 export const LoginResult = z.object({

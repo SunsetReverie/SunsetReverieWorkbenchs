@@ -19,7 +19,7 @@ defineProps<{
   <section class="tool-panel wb-glass">
     <header class="tool-panel__head">
       <div class="tool-panel__title">
-        <WbIcon :name="icon" :size="17" />
+        <WbIcon class="tool-panel__icon" :name="icon" :size="17" />
         <div>
           <h2>{{ title }}</h2>
           <p>{{ desc }}</p>
@@ -62,6 +62,8 @@ defineProps<{
   h2 {
     font-size: 14px;
     font-weight: 600;
+    /* 显式行高：图标按「行高 - 图标高」的一半做补偿才有确定基准 */
+    line-height: 20px;
     color: var(--wb-color-text-1);
   }
 
@@ -70,6 +72,17 @@ defineProps<{
     font-size: 11.5px;
     color: var(--wb-color-text-3);
   }
+}
+
+/*
+ * 图标与标题行的**视觉中心**对齐。
+ *
+ * 顶对齐（flex-start）时图标上缘贴的是文字**行框**上缘，而行框上下
+ * 各有留白、字身偏下 —— 于是图标看上去总比标题高出一截。
+ * 补偿量 =（行高 20 - 图标 17）/ 2。
+ */
+.tool-panel__icon {
+  margin-top: 1.5px;
 }
 
 .tool-panel__actions {

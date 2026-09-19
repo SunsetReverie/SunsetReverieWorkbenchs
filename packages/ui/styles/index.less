@@ -11,10 +11,12 @@
      4. background：极光背景层。
      5. glass：玻璃基类 .wb-glass（必须在 overrides 之前，降级规则要能盖住它）。
      6. overrides：需要「只出现一次」的全局覆盖（如 glass off 降级）。
-    ------------------------------------------------------------ */
+     7. highlight：代码块语法高亮的 hljs-* 配色（全局一份，按深底调校）。
+     ------------------------------------------------------------ */
 
 @import './theme-var.less';
 @import './reset.less';
 @import './background.less';
 @import './glass.less';
 @import './overrides.less';
+@import './highlight.less';

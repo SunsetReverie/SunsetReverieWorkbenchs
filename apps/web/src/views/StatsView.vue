@@ -9,7 +9,7 @@ import {
   type StatsTimeDistribution,
   type StatsTodoCompletion,
 } from '@workbench/shared';
-import { WbCard, WbEmpty, WbIcon, toast } from '@workbench/ui';
+import { WbCard, WbEmpty, toast } from '@workbench/ui';
 import StatBars from '../components/stats/StatBars.vue';
 import StatHeatmap from '../components/stats/StatHeatmap.vue';
 import StatRing from '../components/stats/StatRing.vue';
@@ -28,8 +28,8 @@ import { api } from '../api/client';
  * ## 每个图表的窗口各自说明
  *
  * 四张卡片与完成率、时间分布跟随区间切换；而柱状图与热力图有各自的
- * 固定窗口（它们在标题里写明「最近 N 天 / 周」）。**不说明的话**，
- * 用户切到「近一年」会以为柱状图没生效 —— 而它其实一直是 7 天。
+ * 窗口（近 7 / 30 天滚动、年档年初至今、热力图固定 14 周，都写在
+ * 各自的标题里）。**不说明的话**，用户切到「近一年」会以为柱状图没生效。
  */
 
 const range = ref<StatsOverviewRange>('week');
@@ -43,26 +43,152 @@ const heatmap = ref<StatsFocusHeatmap | null>(null);
 const loading = ref(true);
 
 /**
- * 柱状图跟随区间的天数。
+ * 柱状图滚动窗口的天数（近 7 天 / 近 30 天）。
  *
- * 一年有 365 根柱子，画出来是一排细线（而且接口上限是 90 天）——
- * 因此年视图固定用 90 天，并在标题里写明，不假装它是全年。
+ * 「近一年」不走固定窗口，而是**年初至今**（见 `barWindowDays`）——
+ * 今年过了几个月就画几根月柱，不往前跨年。
  */
-const BAR_DAYS: Record<StatsOverviewRange, number> = { week: 7, month: 30, year: 90 };
+const BAR_DAYS = { week: 7, month: 30 } as const;
+
+/**
+ * 柱状图的请求窗口（天）。
+ *
+ * 近 7 天 / 近 30 天按滚动窗口；年档取**年初至今**：跨两年的月轴
+ * 要靠年份标注才能读，而且「今年的专注」才是年档想回答的问题。
+ *
+ * @returns 请求的天数（至少 1，防止元旦当天除出 0）
+ */
+function barWindowDays(): number {
+  if (range.value !== 'year') return BAR_DAYS[range.value];
+
+  const now = new Date();
+  const yearStart = new Date(now.getFullYear(), 0, 1).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.round((today - yearStart) / 86400000) + 1;
+}
+
+/**
+ * 柱状图各档的聚合粒度。
+ *
+ * 30 根柱子已经互相叠字、365 根会糊成一排 —— 因此近 30 天按**自然周**、
+ * 近一年按**自然月**聚合成桶；近 7 天本来就只有 7 根，保持按日。
+ */
+const BAR_GRAIN: Record<StatsOverviewRange, 'day' | 'week' | 'month'> = {
+  week: 'day',
+  month: 'week',
+  year: 'month',
+};
 
 /** 热力图窗口：固定 14 周（习惯回顾，不随区间切换） */
 const HEATMAP_WEEKS = 14;
 
-/** 柱状图标题 */
-const barTitle = computed(() => {
-  const days = BAR_DAYS[range.value];
-  return range.value === 'year' ? `最近 ${days} 天（上限）` : `最近 ${days} 天`;
-});
+/**
+ * 柱状图标题（聚合粒度写在标题里，否则桶状的柱子看起来像数据错了）。
+ *
+ * 用映射表而不是 switch：switch 的穷尽性 eslint 认不出来
+ * （`vue/return-in-computed-property` 会报「可能没有返回值」），
+ * 而 Record 少写一个键 TS 直接报错 —— 约束更强、写法也更短。
+ */
+const BAR_TITLE: Record<StatsOverviewRange, string> = {
+  week: '最近 7 天',
+  month: '近 30 天 · 按周聚合',
+  year: '今年 · 按月聚合',
+};
 
-/** 分布里最大的占比（画进度条用，至少 1 避免除 0） */
-const maxSlicePercent = computed(() =>
-  Math.max(1, ...(distribution.value?.slices ?? []).map((slice) => slice.percent)),
-);
+const barTitle = computed(() => BAR_TITLE[range.value]);
+
+/** 星期轴标签（近 7 天按日展示时用「周几」—— 回顾一周习惯，日期不如星期直观） */
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+
+/**
+ * 日期键 → 星期短标签。
+ *
+ * @param dateKey 本地日期键（`YYYY-MM-DD`）
+ * @returns 如「周三」
+ */
+function weekdayLabelOf(dateKey: string): string {
+  // getDay() 恒在 0~6，查表必然命中；?? 只为满足 noUncheckedIndexedAccess
+  return WEEKDAY_LABELS[new Date(`${dateKey}T00:00:00`).getDay()] ?? '';
+}
+
+/**
+ * 求日期键所在自然周的周一（周桶的 id）。
+ *
+ * @param dateKey 本地日期键（`YYYY-MM-DD`）
+ * @returns 所在周一的日期键
+ */
+function mondayOf(dateKey: string): string {
+  const date = new Date(`${dateKey}T00:00:00`);
+  // getDay() 周日为 0，+6 对 7 取模换成周一为 0
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  // 不能用 toISOString()：它按 UTC 输出，西半球时区会偏一天
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/**
+ * 柱状图数据：按区间粒度聚合后的桶。
+ *
+ * 桶边界用自然周（周一）/ 自然月，读起来才对得上日历；首尾桶不满
+ * 整周/整月时，tooltip（dateKey）里给出真实的起止日期。月桶的年份
+ * 只在变化处标注（2026年1月、2月 …）—— 每个月都带年份时，
+ * 长标签会互相叠字。
+ */
+const barDays = computed<StatsFocusDaily['days']>(() => {
+  const points = daily.value?.days ?? [];
+  const grain = BAR_GRAIN[range.value];
+
+  // 近 7 天按日展示，但轴标签用「周几」而不是日期（tooltip 仍是完整日期）
+  if (grain === 'day') {
+    return points.map((point) => ({ ...point, label: weekdayLabelOf(point.dateKey) }));
+  }
+
+  const buckets = new Map<string, { firstKey: string; lastKey: string; seconds: number }>();
+
+  for (const point of points) {
+    const id = grain === 'week' ? mondayOf(point.dateKey) : point.dateKey.slice(0, 7);
+    const bucket = buckets.get(id);
+
+    if (bucket) {
+      bucket.lastKey = point.dateKey;
+      bucket.seconds += point.seconds;
+    } else {
+      buckets.set(id, { firstKey: point.dateKey, lastKey: point.dateKey, seconds: point.seconds });
+    }
+  }
+
+  let labelYear = '';
+
+  return [...buckets.values()].map((bucket) => {
+    const hours = Math.round((bucket.seconds / 3600) * 10) / 10;
+
+    if (grain === 'month') {
+      const year = bucket.firstKey.slice(0, 4);
+      const month = Number(bucket.firstKey.slice(5, 7));
+      // 年份只在变化处标注，跨年后的月份顺着上一个标签递推
+      const label = year === labelYear ? `${month}月` : `${year}年${month}月`;
+      labelYear = year;
+
+      return {
+        dateKey: `${bucket.firstKey} ~ ${bucket.lastKey}`,
+        label,
+        seconds: bucket.seconds,
+        hours,
+      };
+    }
+
+    // 周桶标签：同年「08-25~31」，跨年「12-29~01-04」
+    const sameYear = bucket.firstKey.slice(0, 4) === bucket.lastKey.slice(0, 4);
+    const to = sameYear ? bucket.lastKey.slice(8) : bucket.lastKey.slice(5);
+    return {
+      dateKey: `${bucket.firstKey} ~ ${bucket.lastKey}`,
+      label: `${bucket.firstKey.slice(5)}~${to}`,
+      seconds: bucket.seconds,
+      hours,
+    };
+  });
+});
 
 /**
  * 拉取全部看板数据。
@@ -77,7 +203,7 @@ async function load(): Promise<void> {
     const [overviewData, dailyData, completionData, distributionData, heatmapData] =
       await Promise.all([
         api.get<StatsOverview>('/stats/overview', { range: range.value }),
-        api.get<StatsFocusDaily>('/stats/focus-daily', { days: BAR_DAYS[range.value] }),
+        api.get<StatsFocusDaily>('/stats/focus-daily', { days: barWindowDays() }),
         api.get<StatsTodoCompletion>('/stats/todo-completion', { range: range.value }),
         api.get<StatsTimeDistribution>('/stats/time-distribution', { range: range.value }),
         api.get<StatsFocusHeatmap>('/stats/focus-heatmap', { weeks: HEATMAP_WEEKS }),
@@ -119,28 +245,26 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
         <p class="page-sub">习惯与效率的量化回顾 · 本地统计生成</p>
       </div>
 
-      <!-- 直接用 <a> 而不是 fetch + Blob：cookie 会跟着导航发出去，
-           而 Blob 方案还得自己处理文件名与释放 URL -->
-      <a class="export" :href="exportHref" download>
-        <WbIcon name="download" :size="14" />
-        导出 CSV
-      </a>
+      <!-- 区间切换在页头右侧（设计稿同款位置）；
+           导出 CSV 的入口在「每日专注时长」卡头，与设计稿一致。
+           区间口径说明跟在 seg 下方右对齐 —— 它是筛选的补充，独立放左边会像正文 -->
+      <div class="head-side">
+        <div class="seg">
+          <button
+            v-for="item in RANGES"
+            :key="item.key"
+            class="seg__item"
+            type="button"
+            :class="{ 'is-active': range === item.key }"
+            @click="range = item.key"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+
+        <p v-if="overview" class="range-note">{{ overview.rangeLabel }}</p>
+      </div>
     </header>
-
-    <div class="seg">
-      <button
-        v-for="item in RANGES"
-        :key="item.key"
-        class="seg__item"
-        type="button"
-        :class="{ 'is-active': range === item.key }"
-        @click="range = item.key"
-      >
-        {{ item.label }}
-      </button>
-    </div>
-
-    <p v-if="overview" class="range-note">{{ overview.rangeLabel }}</p>
 
     <!-- 四张统计卡 -->
     <div v-if="overview" class="cards">
@@ -148,8 +272,9 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
         <div class="stat__head">
           <span class="stat__value">{{ card.value }}</span>
           <!--
-            没有基线时不显示角标（而不是显示「—」）：
-            它是「上期为 0、百分比无意义」，与「持平」不是一回事
+            上期为 0 且本期也为 0 时不显示角标（而不是显示「—」）：
+            没东西可比，与「持平」不是一回事；
+            本期有值则会显示「▲ 新增」—— 从无到有是最值得标注的增长
           -->
           <span v-if="card.deltaText" class="stat__delta" :class="`is-${card.direction}`">
             {{ card.deltaText }}
@@ -163,18 +288,20 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
 
     <div class="grid">
       <!-- 每日专注 -->
-      <WbCard class="span-8">
+      <WbCard class="span-8 focus-card">
         <template #header>
           <div class="card-head">
             <div>
               <div class="card-head__title">每日专注时长</div>
               <div class="card-head__sub">{{ barTitle }} · 单位：小时</div>
             </div>
+            <!-- 直接用 <a> 而不是 fetch + Blob：cookie 会跟着导航发出去，
+                 而 Blob 方案还得自己处理文件名与释放 URL -->
             <a class="card-head__more" :href="exportHref" download>导出 CSV →</a>
           </div>
         </template>
 
-        <StatBars v-if="daily" :days="daily.days" />
+        <StatBars v-if="daily" :days="barDays" />
         <WbEmpty v-else title="暂无数据" description="完成一次专注后这里就会有柱子。" />
       </WbCard>
 
@@ -203,7 +330,8 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
             </li>
             <li>
               <span>已逾期</span>
-              <strong class="is-warn">{{ completion.overdue }}</strong>
+              <!-- 设计稿用危险红（不是警告黄）：逾期是需要处理的负面状态 -->
+              <strong class="is-danger">{{ completion.overdue }}</strong>
             </li>
             <li>
               <span>进行中</span>
@@ -238,13 +366,10 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
 
         <ul v-if="distribution?.slices.length" class="dist">
           <li v-for="slice in distribution.slices" :key="slice.key" class="dist__row">
-            <span
-              class="dist__dot"
-              :style="{ background: slice.color ?? 'var(--wb-color-primary)' }"
-            />
             <span class="dist__label">{{ slice.label }}</span>
             <span class="dist__bar">
-              <i :style="{ width: `${(slice.percent / maxSlicePercent) * 100}%` }" />
+              <!-- 条长 = 占比本身（设计稿画法）：按最大值归一化会让 42% 看起来像占满 -->
+              <i :style="{ width: `${slice.percent}%` }" />
             </span>
             <span class="dist__percent">{{ slice.percent }}%</span>
           </li>
@@ -280,7 +405,7 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
 
 .page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: @space-4;
   flex-wrap: wrap;
@@ -288,106 +413,121 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
 
 .page-title {
   font-size: @font-h1;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: 0.3px;
   color: var(--wb-color-text-1);
 }
 
 .page-sub {
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--wb-color-text-3);
 }
 
-.export {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-
-  padding: 7px 14px;
-  border-radius: @radius-pill;
-  border: 1px solid var(--wb-glass-border-soft);
-
-  font-size: 12.5px;
-  color: var(--wb-color-text-1);
-
-  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
-
-  .focus-ring();
-
-  &:hover {
-    border-color: color-mix(in srgb, var(--wb-color-primary) 45%, transparent);
-  }
-}
-
+/* 分段控件：玻璃胶囊容器 + 渐变激活块（设计稿 .seg） */
 .seg {
   display: inline-flex;
   gap: 4px;
-  align-self: flex-start;
 
   padding: 4px;
-  border-radius: @radius-pill;
+  border-radius: 13px;
+  border: 1px solid var(--wb-glass-border-soft);
 
-  background: color-mix(in srgb, var(--wb-color-text-3) 9%, transparent);
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
 }
 
 .seg__item {
-  padding: 5px 15px;
-  border-radius: @radius-pill;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 10px;
 
   font-size: 12.5px;
   color: var(--wb-color-text-2);
   cursor: pointer;
+  transition: all 0.2s;
 
   .focus-ring();
 
+  &:hover {
+    color: var(--wb-color-text-1);
+  }
+
   &.is-active {
+    font-weight: 600;
     color: var(--wb-color-on-primary);
     background: var(--wb-gradient);
+    box-shadow: 0 3px 10px var(--wb-glow);
   }
 }
 
+/* 页头右侧：seg 与区间口径说明垂直成组、靠右 */
+.head-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
 .range-note {
-  margin-top: -6px;
   font-size: 11.5px;
   color: var(--wb-color-text-3);
 }
 
+/* 设计稿：宽屏 4 列、窄屏 2 列，间距用内容栅格 --content-gap */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-  gap: @space-3;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--wb-content-gap);
 }
 
+.bp-lg({
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+});
+
 .stat {
-  padding: 14px 16px;
+  padding: 18px 20px;
   border-radius: @radius-lg;
 }
 
+/* 数值在左、涨跌徽章推到最右（设计稿 head-row：flex-start + margin-left auto） */
 .stat__head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
 }
 
 .stat__value {
-  font-size: 25px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
   color: var(--wb-color-text-1);
   font-variant-numeric: tabular-nums;
 }
 
+/* 涨跌是胶囊徽章（设计稿 .delta）：淡彩底 + 彩字，纯文字会显得像漏了样式 */
 .stat__delta {
+  margin-left: auto;
+
+  padding: 2px 8px;
+  border-radius: @radius-pill;
+
   font-size: 11.5px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 
   &.is-up {
-    color: var(--wb-color-success, var(--wb-color-primary));
+    color: var(--wb-color-success);
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
   &.is-down {
-    color: var(--wb-color-warning);
+    color: var(--wb-color-danger);
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
   &.is-flat {
     color: var(--wb-color-text-3);
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
 }
 
@@ -426,28 +566,45 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
   }
 });
 
+/* 柱状图卡：与同行的完成率卡等高（grid 拉伸），body 要撑满剩余高度，
+   否则图悬在半空、卡片下方留出大片空白 */
+.focus-card {
+  display: flex;
+  flex-direction: column;
+
+  :deep(.wb-card__body) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+}
+
+/* 同仪表盘 .card-head：flex: 1 撑满 WbCard header（否则 space-between 不生效，
+   「导出 CSV」会贴着标题），align-items center 对齐设计稿 */
 .card-head {
   display: flex;
-  align-items: flex-start;
+  flex: 1;
+  align-items: center;
   justify-content: space-between;
   gap: @space-3;
 }
 
 .card-head__title {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
   color: var(--wb-color-text-1);
 }
 
 .card-head__sub {
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wb-color-text-3);
 }
 
 .card-head__more {
   flex: none;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wb-color-text-3);
 
   .focus-ring();
@@ -481,8 +638,8 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
       color: var(--wb-color-text-1);
       font-variant-numeric: tabular-nums;
 
-      &.is-warn {
-        color: var(--wb-color-warning);
+      &.is-danger {
+        color: var(--wb-color-danger);
       }
     }
   }
@@ -495,38 +652,31 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
   color: var(--wb-color-text-3);
 }
 
+/* 设计稿 .hbar-row：名称 64px / 轨道 1fr / 数值 46px 的三列网格 */
 .dist {
   display: flex;
   flex-direction: column;
-  gap: 9px;
 }
 
 .dist__row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 46px;
+  gap: 12px;
   align-items: center;
-  gap: @space-2;
-}
 
-.dist__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  padding: 8px 0;
 }
 
 .dist__label {
-  flex: none;
-  width: 88px;
-
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--wb-color-text-2);
 
   .truncate();
 }
 
 .dist__bar {
-  flex: 1;
-  height: 7px;
+  height: 9px;
   border-radius: @radius-pill;
   overflow: hidden;
 
@@ -542,12 +692,11 @@ const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.
 }
 
 .dist__percent {
-  flex: none;
-  width: 36px;
   text-align: right;
 
-  font-size: 11.5px;
-  color: var(--wb-color-text-3);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--wb-color-text-1);
   font-variant-numeric: tabular-nums;
 }
 

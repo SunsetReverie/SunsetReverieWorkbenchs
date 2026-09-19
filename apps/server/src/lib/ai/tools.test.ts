@@ -59,6 +59,8 @@ const WRITE_TOOLS = [
   'create_note',
   'append_note',
   'create_bookmark',
+  'save_memory',
+  'delete_memory',
 ];
 
 /**
@@ -76,6 +78,8 @@ const READ_TOOLS = [
   'get_note',
   'list_todos',
   'get_stats',
+  'list_bookmarks',
+  'list_bookmark_categories',
   'fetch_url',
 ];
 
@@ -332,6 +336,8 @@ describe('影响范围摘要', () => {
       create_note: { title: '会议记录', contentMd: '正文' },
       append_note: { id: 'n1', contentMd: '追加' },
       create_bookmark: { url: 'https://example.com' },
+      save_memory: { content: '代码注释用中文', category: 'preference' },
+      delete_memory: { id: '01JABCDEF' },
     };
 
     for (const name of WRITE_TOOLS) {

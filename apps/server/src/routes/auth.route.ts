@@ -1,9 +1,11 @@
+import { createReadStream } from 'node:fs';
 import {
   ChangePasswordInput,
   ERROR_CODES,
   LoginInput,
   SESSION_COOKIE,
   UnlockInput,
+  UpdateProfileInput,
 } from '@workbench/shared';
 import type { AppFastify } from '../app';
 import { AppError } from '../lib/errors';
@@ -58,6 +60,60 @@ export async function authRoutes(app: AppFastify): Promise<void> {
   app.get('/auth/me', { preHandler: requireAuth }, (request) => {
     const context = getAuthContext(request);
     return ok(context.user);
+  });
+
+  /** 更新个人信息（昵称与头像字符） */
+  app.patch(
+    '/auth/profile',
+    { preHandler: requireAuth, schema: { body: UpdateProfileInput } },
+    async (request) => {
+      const context = getAuthContext(request);
+      const user = authService.updateProfile(context.user.id, {
+        displayName: request.body.displayName,
+        avatarText: request.body.avatarText,
+      });
+      return ok(user);
+    },
+  );
+
+  /**
+   * 上传图片头像（multipart/form-data，字段名 `avatar`）。
+   *
+   * 上传即生效并返回最新用户信息 —— 头像是「选一张图」的单步操作，
+   * 让用户再点一次保存只会增加困惑；大小与类型限制在服务层强制执行。
+   */
+  app.post('/auth/avatar', { preHandler: requireAuth }, async (request) => {
+    const context = getAuthContext(request);
+    const part = await request.file({
+      limits: { fileSize: authService.MAX_AVATAR_BYTES, files: 1 },
+    });
+    if (!part) {
+      throw new AppError(ERROR_CODES.VALIDATION_FAILED, '请选择要上传的图片');
+    }
+    return ok(await authService.updateAvatar(context.user.id, part));
+  });
+
+  /** 移除图片头像（回退到字符头像） */
+  app.delete('/auth/avatar', { preHandler: requireAuth }, async (request) => {
+    const context = getAuthContext(request);
+    return ok(await authService.clearAvatar(context.user.id));
+  });
+
+  /**
+   * 头像图片流。
+   *
+   * 走鉴权 Cookie 而不是公开静态目录：头像是私有数据的一部分，
+   * URL 里也不暴露存储路径。`v` 版本参数由 CurrentUser.avatarUrl 携带，
+   * 只用于让浏览器在换头像后放弃旧缓存，服务端不读它。
+   */
+  app.get('/auth/avatar', { preHandler: requireAuth }, async (request, reply) => {
+    const context = getAuthContext(request);
+    const { absolutePath, mime } = authService.avatarFile(context.user.id);
+    return reply
+      .header('Content-Type', mime)
+      .header('Cache-Control', 'private, max-age=3600')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(createReadStream(absolutePath));
   });
 
   /** 解锁（自动锁定后重新校验密码，不销毁会话） */

@@ -133,7 +133,9 @@ function handleNativeChange(event: Event): void {
 
   .focus-ring();
 
-  &:hover:not(:disabled) {
+  /* 选中项排除在外：渐变底上的白字不能被 hover 的深色盖掉
+     （与 WbPill / WbNav 的同款规则一致，漏了就会出现「选中的项一悬停文字变黑」） */
+  &:hover:not(:disabled):not(.is-active) {
     color: var(--wb-color-text-1);
   }
 

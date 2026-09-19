@@ -305,14 +305,15 @@ describe('概览卡片', () => {
     expect(formatFocusDuration(84600)).toBe('23.5h');
   });
 
-  it('★ 上期为 0 时不显示变化（百分比无意义）', () => {
-    expect(percentDelta(5, 0)).toBeNull();
+  it('★ 上期为 0：本期有值显示「▲ 新增」，都为 0 才隐藏', () => {
+    // 不编百分比（无穷大 / +100% 都会误导），但「从无到有」要标注出来
+    expect(percentDelta(5, 0)).toEqual({ text: '▲ 新增', direction: 'up' });
     expect(percentDelta(0, 0)).toBeNull();
 
     const cards = buildOverviewCards({ ...base, todosDone: 5 }, base);
     const todos = cards.find((card) => card.key === 'todos');
-    expect(todos?.deltaText).toBeNull();
-    expect(todos?.direction).toBeNull();
+    expect(todos?.deltaText).toBe('▲ 新增');
+    expect(todos?.direction).toBe('up');
   });
 
   it('百分比变化带箭头与方向', () => {

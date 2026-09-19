@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_PROVIDER_KEYS } from './settings';
 
 /**
  * AI 助手契约。
@@ -102,6 +103,23 @@ export const AbortInput = z.object({
   messageId: z.string().max(64),
 });
 export type AbortInput = z.infer<typeof AbortInput>;
+
+/**
+ * 拉取上游模型列表（设置页「获取模型」用，走服务端代理）。
+ *
+ * ⚠️ 地址不能由请求体随意指定：已知供应商的默认地址写死在服务端，
+ * `baseUrl` 只用于 custom 或用户显式覆盖默认地址的场景 ——
+ * 否则服务端带着 API Key 去请求任意地址就是 SSRF。
+ */
+export const FetchModelsInput = z.object({
+  /** 提供商 */
+  provider: z.enum(AI_PROVIDER_KEYS),
+  /** 接口地址：留空用该供应商默认地址 */
+  baseUrl: z.string().max(500).default(''),
+  /** API Key（支持未保存的草稿直接拉取） */
+  apiKey: z.string().min(1).max(200),
+});
+export type FetchModelsInput = z.infer<typeof FetchModelsInput>;
 
 /* ==================== SSE 事件负载 ==================== */
 
@@ -307,3 +325,40 @@ export const ExportSessionResult = z.object({
   messageCount: z.number().int().nonnegative(),
 });
 export type ExportSessionResult = z.infer<typeof ExportSessionResult>;
+
+/* ==================== AI 记忆 ==================== */
+
+/**
+ * AI 记忆：AI 助手长期记住的用户偏好、项目背景与常用约定。
+ *
+ * 与笔记刻意分开（见 db/schema.ts 的说明）：记忆是给 AI 用的小知识，
+ * 每次对话开始时全量注入系统提示词，模型也可通过工具维护（写操作二次确认）。
+ */
+
+/** 记忆分类 */
+export const MEMORY_CATEGORIES = ['preference', 'project', 'fact', 'general'] as const;
+
+/** 分类显示名（前端渲染用，与服务端无关） */
+export const MEMORY_CATEGORY_LABELS: Record<(typeof MEMORY_CATEGORIES)[number], string> = {
+  preference: '偏好',
+  project: '项目',
+  fact: '事实',
+  general: '通用',
+};
+
+/** 一条 AI 记忆 */
+export const AiMemory = z.object({
+  id: z.string(),
+  content: z.string(),
+  category: z.enum(MEMORY_CATEGORIES),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type AiMemory = z.infer<typeof AiMemory>;
+
+/** 新建记忆（HTTP 与 AI 工具共用同一份校验） */
+export const CreateMemoryInput = z.object({
+  content: z.string().trim().min(1).max(500),
+  category: z.enum(MEMORY_CATEGORIES).default('general'),
+});
+export type CreateMemoryInput = z.infer<typeof CreateMemoryInput>;

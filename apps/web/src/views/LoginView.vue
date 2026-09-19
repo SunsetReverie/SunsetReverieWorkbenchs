@@ -1,17 +1,39 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { WbButton, WbDivider, WbIcon, WbInput, WbSwitch } from '@workbench/ui';
+import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
+import {
+  WbButton,
+  WbCheckbox,
+  WbIcon,
+  WbIconButton,
+  WbInput,
+  useClickOutside,
+  useThemeStore,
+} from '@workbench/ui';
 import { useAuthStore } from '../stores/auth';
 
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
+/** 外观状态：登录页右上角的配色 / 主题切换与主界面顶栏共用同一份 */
+const theme = useThemeStore();
 
 /** 密码输入值 */
 const password = ref('');
 /** 记住我（7 / 30 天，取决于服务端设置） */
 const rememberMe = ref(true);
+
+/** 配色弹层是否展开 */
+const paletteOpen = ref(false);
+const paletteRef = ref<HTMLElement | null>(null);
+useClickOutside(paletteRef, { enabled: paletteOpen, onClose: () => (paletteOpen.value = false) });
+
+/** 选择配色方案并收起弹层 */
+function selectAccent(key: AccentKey): void {
+  theme.setAccent(key);
+  paletteOpen.value = false;
+}
 
 /**
  * 提交登录。
@@ -37,9 +59,45 @@ async function handleSubmit(): Promise<void> {
     <div class="orb orb--3" aria-hidden="true" />
     <div class="orb orb--4" aria-hidden="true" />
 
+    <!-- 顶部工具：配色 + 主题（设计稿 login.html 右上角，与主界面顶栏同款交互） -->
+    <div class="login-top">
+      <div ref="paletteRef" class="palette-wrap">
+        <WbIconButton
+          icon="palette"
+          label="配色方案"
+          :active="paletteOpen"
+          @click="paletteOpen = !paletteOpen"
+        />
+        <div v-if="paletteOpen" class="palette-pop wb-glass">
+          <button
+            v-for="item in ACCENT_DESCRIPTORS"
+            :key="item.key"
+            class="acc-chip"
+            :class="{ 'is-active': item.key === theme.accent }"
+            type="button"
+            @click="selectAccent(item.key)"
+          >
+            <!--
+              每个色点的 data-accent 会就地重设该元素的 CSS 变量，
+              因此 9 个点能同时显示各自的颜色，而 TS 侧不需要写任何色值。
+            -->
+            <i class="acc-chip__dot" :data-accent="item.key" />
+            <span>{{ item.label }}</span>
+            <WbIcon v-if="item.key === theme.accent" name="check" :size="13" />
+          </button>
+        </div>
+      </div>
+
+      <WbIconButton
+        :icon="theme.isDark ? 'moon' : 'sun'"
+        :label="theme.isDark ? '切换到浅色' : '切换到深色'"
+        @click="theme.toggleTheme()"
+      />
+    </div>
+
     <form class="login-card wb-glass" @submit.prevent="handleSubmit">
       <div class="login-logo">
-        <WbIcon name="note" :size="26" />
+        <WbIcon name="note-text" :size="30" />
       </div>
 
       <h1 class="login-title">欢迎回来</h1>
@@ -50,7 +108,6 @@ async function handleSubmit(): Promise<void> {
         <WbInput
           v-model="password"
           type="password"
-          size="lg"
           placeholder="请输入密码"
           autocomplete="current-password"
           aria-label="密码"
@@ -59,22 +116,22 @@ async function handleSubmit(): Promise<void> {
       </label>
 
       <div class="login-row">
-        <span class="login-row__remember">
-          <WbSwitch v-model="rememberMe" size="sm" label="记住我" />
-          <span>记住我（30 天）</span>
-        </span>
+        <WbCheckbox v-model="rememberMe">记住我（30 天）</WbCheckbox>
       </div>
 
       <p v-if="auth.error" class="login-error">{{ auth.error }}</p>
 
-      <WbButton type="submit" size="lg" block :loading="auth.pending" :disabled="!password">
+      <WbButton
+        type="submit"
+        size="lg"
+        block
+        class="login-submit"
+        :loading="auth.pending"
+        :disabled="!password"
+      >
         进入工作台
-        <template #icon>
-          <WbIcon name="chevron-right" :size="17" />
-        </template>
+        <WbIcon class="login-submit__arrow" name="chevron-right" :size="17" />
       </WbButton>
-
-      <WbDivider spacing="sm" />
 
       <p class="login-foot">单用户模式 · 数据保存在本机</p>
 
@@ -160,17 +217,33 @@ async function handleSubmit(): Promise<void> {
 
   width: 100%;
   max-width: 400px;
-  padding: @space-7 @space-6 @space-5;
+  /* 40 / 36 / 32 取自 design 的 .login-card；36 不在间距 token 体系里，保留原值 */
+  padding: @space-8 36px @space-7;
+  /* 设计稿用 --r-xl（28px），覆盖 .glass() 默认的 radius-lg */
+  border-radius: @radius-xl;
   text-align: center;
+  animation: login-fade-up 0.5s ease both;
+}
+
+/* 入场动效取自 design 的 fadeUp（reset.less 已全局适配 prefers-reduced-motion） */
+@keyframes login-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .login-logo {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  margin: 0 auto @space-4;
-  border-radius: @radius-md;
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 18px;
+  border-radius: 20px;
 
   background: var(--wb-gradient);
   color: var(--wb-color-on-primary);
@@ -178,26 +251,27 @@ async function handleSubmit(): Promise<void> {
 }
 
 .login-title {
-  font-size: @font-h1;
+  font-size: 21px;
   font-weight: 800;
+  letter-spacing: 0.4px;
 }
 
 .login-sub {
-  margin-top: 4px;
+  margin: 6px 0 26px;
   font-size: 13px;
   color: var(--wb-color-text-3);
 }
 
 .field {
   display: block;
-  margin-top: @space-5;
+  margin-bottom: @space-4;
   text-align: left;
 }
 
 .field__label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 12.5px;
+  margin-bottom: @space-2;
+  font-size: 13px;
   font-weight: 600;
   color: var(--wb-color-text-2);
 }
@@ -206,15 +280,90 @@ async function handleSubmit(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: @space-4 0;
-  font-size: 12.5px;
+  margin: @space-1 0 22px;
+  font-size: 13px;
   color: var(--wb-color-text-2);
 }
 
-.login-row__remember {
+/* ---------- 顶部工具（配色 / 主题） ---------- */
+.login-top {
+  position: absolute;
+  top: @space-6;
+  right: @space-6;
+  z-index: @z-base;
+  display: flex;
+  gap: 10px; /* 设计稿原值，不在间距 token 体系里 */
+}
+
+/* 配色弹层：与 DefaultLayout 顶栏同款（scoped 样式无法跨组件复用，此处为受控副本） */
+.palette-wrap {
+  position: relative;
+}
+
+.palette-pop {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: @z-dropdown;
+
+  width: 198px;
+  padding: @space-2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  border-radius: var(--wb-radius-md);
+  animation: login-pop-fade @dur-fast @ease-out both;
+}
+
+.acc-chip {
   display: flex;
   align-items: center;
   gap: @space-2;
+
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: @radius-sm;
+
+  font-size: 12.5px;
+  color: var(--wb-color-text-2);
+  text-align: left;
+
+  transition: background @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
+  }
+}
+
+.acc-chip.is-active {
+  color: var(--wb-color-text-1);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--wb-color-primary) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-color-primary) 40%, transparent);
+}
+
+.acc-chip__dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--wb-accent-dot);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+
+@keyframes login-pop-fade {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .login-error {
@@ -223,8 +372,18 @@ async function handleSubmit(): Promise<void> {
   color: var(--wb-color-danger);
 }
 
+/* 尾随箭头：WbButton 的 #icon 插槽固定在文字前，登录按钮的箭头在设计稿里在文字后，
+   因此放进默认插槽。全局 reset 把 svg 设为 display: block（会强制换行），
+   这里必须改回行内排列才能与文字同行 */
+.login-submit :deep(.wb-icon) {
+  display: inline-block;
+  margin-left: @space-2;
+  vertical-align: -3px;
+}
+
 .login-foot {
-  font-size: 11.5px;
+  margin-top: @space-6;
+  font-size: 12px;
   color: var(--wb-color-text-3);
 }
 

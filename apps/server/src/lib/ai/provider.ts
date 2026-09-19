@@ -1,5 +1,5 @@
 import { decodeSse, parseSseData } from '@workbench/core';
-import type { AiErrorKind } from '@workbench/shared';
+import { AI_PROVIDER_BASE_URLS, type AiErrorKind } from '@workbench/shared';
 import { getEnv } from '../../config/env';
 
 /**
@@ -42,16 +42,29 @@ export class UpstreamError extends Error {
 }
 
 /**
- * 已知提供商的固定地址。
+ * 已知提供商的默认地址表（**单一来源在 @workbench/shared**，界面占位提示同源）。
  *
- * ⚠️ **必须写死在这里**，不能让调用方（更不能让界面）传入任意地址 ——
+ * ⚠️ 默认地址**必须写死在表里**，不能让请求体传入任意地址 ——
  * 那会立刻变成 SSRF：服务端带着 API Key 去请求任何地方，包括内网。
- * `custom` 走 `.env` 里的 `AI_BASE_URL`，而 `.env` 只有部署者能改。
+ * 档案里的自定义地址（已知供应商的手动覆盖、custom）来自**本地设置库**
+ * （登录用户在设置界面配置），而不是请求体 —— 请求体永远不能决定请求发往哪里。
  */
-const KNOWN_BASE_URLS: Record<string, string> = {
-  deepseek: 'https://api.deepseek.com',
-  openai: 'https://api.openai.com/v1',
-};
+/** 已知供应商的 key（不含 custom） */
+type KnownProviderKey = keyof typeof AI_PROVIDER_BASE_URLS;
+
+/**
+ * 一次调用实际使用的供应商配置（由 ai.service 从设置档案或 .env 解析出）。
+ */
+export interface ProviderConfig {
+  /** 提供商标识（已知提供商走写死地址表，custom 用 baseUrl） */
+  provider: string;
+  /** 自定义地址（仅 custom 档案有值） */
+  baseUrl: string;
+  /** API Key */
+  apiKey: string;
+  /** 模型名 */
+  model: string;
+}
 
 /** 调用入参 */
 export interface ChatCompletionInput {
@@ -66,12 +79,17 @@ export interface ChatCompletionInput {
   /** 外部中断信号 */
   signal?: AbortSignal;
   /**
-   * 提供商（来自界面设置）。不传或未知值一律回落 `.env`。
+   * 供应商配置（来自设置档案，或 .env 的兜底值）。
    *
-   * 只用来在**写死的**地址表里选一个，因此界面能改它而不会引入 SSRF。
+   * 不传时回落 `.env` + 旧版 `provider`/`model` 参数（兼容既有调用方）。
+   */
+  config?: ProviderConfig | null;
+  /**
+   * @deprecated 旧版单选提供商（来自界面设置）。只用来在**写死的**地址表里
+   * 选一个，因此界面能改它而不会引入 SSRF。被 `config` 取代。
    */
   provider?: string;
-  /** 模型名（来自界面设置）。不传回落 `.env` 的 `AI_MODEL` */
+  /** @deprecated 旧版模型名（来自界面设置）。不传回落 `.env` 的 `AI_MODEL`。被 `config` 取代 */
   model?: string;
 }
 
@@ -85,7 +103,15 @@ export interface ChatCompletionInput {
 function buildRequest(input: ChatCompletionInput): { url: string; init: RequestInit } {
   const env = getEnv();
 
-  if (!env.AI_API_KEY) {
+  /*
+   * 配置优先级：设置档案（config）> 旧版 provider/model 参数 > .env。
+   * 档案的 Key 为空视为「这份档案不可用」，整体回落 .env ——
+   * 与「未配置时不发起任何请求」的硬要求一致。
+   */
+  const cfg = input.config && input.config.apiKey.trim() !== '' ? input.config : null;
+
+  const apiKey = cfg?.apiKey ?? env.AI_API_KEY;
+  if (!apiKey) {
     // 未配置时**不发起任何请求** —— 这一点在验收清单里是硬要求
     throw new UpstreamError(
       'not_configured',
@@ -95,14 +121,18 @@ function buildRequest(input: ChatCompletionInput): { url: string; init: RequestI
   }
 
   /*
-   * baseUrl 的取值只有两个来源，都不可被请求体影响：
-   * 1. **写死的已知提供商地址表**（界面选了 deepseek / openai）；
-   * 2. `.env` 的 `AI_BASE_URL`（界面选了 custom，或值不认得）。
-   *
-   * 绝不允许「请求里带一个 baseUrl」—— 那会立刻变成 SSRF：
-   * 服务端带着 API Key 去请求任意地址，包括内网。
+   * baseUrl 的取值来源（均不可被请求体影响）：
+   * 1. 档案里**用户手动填写的地址**（接口地址可能变更，允许覆盖默认值；
+   *    来自本地设置库，只有登录用户能写，与 custom 同信任级别）；
+   * 2. **写死的已知提供商默认地址表**（AI_PROVIDER_BASE_URLS）；
+   * 3. `.env` 的 `AI_BASE_URL`（无档案或档案未填地址时的兜底）。
    */
-  const baseUrl = (input.provider ? KNOWN_BASE_URLS[input.provider] : undefined) ?? env.AI_BASE_URL;
+  const baseUrl = cfg
+    ? cfg.baseUrl.trim() ||
+      AI_PROVIDER_BASE_URLS[cfg.provider as KnownProviderKey] ||
+      env.AI_BASE_URL
+    : ((input.provider ? AI_PROVIDER_BASE_URLS[input.provider as KnownProviderKey] : undefined) ??
+      env.AI_BASE_URL);
   const url = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
 
   return {
@@ -111,13 +141,13 @@ function buildRequest(input: ChatCompletionInput): { url: string; init: RequestI
       method: 'POST',
       headers: {
         // Key 走头部而不是查询串
-        Authorization: `Bearer ${env.AI_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
         Accept: input.stream ? 'text/event-stream' : 'application/json',
       },
       body: JSON.stringify({
         // 界面里设了就用界面的，否则用 .env —— 设置项不能是「存了但没用」
-        model: input.model?.trim() || env.AI_MODEL,
+        model: cfg?.model?.trim() || input.model?.trim() || env.AI_MODEL,
         messages: input.messages,
         temperature: input.temperature,
         stream: input.stream,
@@ -341,4 +371,164 @@ export async function* chatCompletion(input: ChatCompletionInput): AsyncGenerato
   }
 
   yield* readStream(response);
+}
+
+/** 拉取模型列表的默认超时（毫秒）：列表请求应当很快，超时说明地址或 Key 有问题 */
+const MODELS_TIMEOUT_MS = 15_000;
+
+/**
+ * 拉取上游的模型列表（OpenAI 兼容 `GET /models`）。
+ *
+ * 供设置页「获取模型」使用：用户填好 Key 后直接拉取可选模型，
+ * 不必去供应商文档里查模型名。安全约束与 chatCompletion 相同：
+ * Key 只走 Authorization 头；错误只映射成我们自己的分类与文案，
+ * 绝不透传上游响应体（401 的响应体里可能回显 Key）。
+ *
+ * @param config 供应商配置（来自设置档案草稿）
+ * @param signal 外部中断信号；缺省 15 秒超时
+ * @returns 模型 id 列表（去重、升序）
+ * @throws UpstreamError 未配置 Key / 上游报错 / 网络失败
+ */
+export async function fetchModels(config: ProviderConfig, signal?: AbortSignal): Promise<string[]> {
+  if (config.apiKey.trim() === '') {
+    // 与 chat 一致：未配置 Key 时**不发起任何请求**
+    throw new UpstreamError('not_configured', '尚未配置 API Key，请先填写', false);
+  }
+
+  const env = getEnv();
+  const baseUrl =
+    config.baseUrl.trim() ||
+    AI_PROVIDER_BASE_URLS[config.provider as KnownProviderKey] ||
+    env.AI_BASE_URL;
+  const url = `${baseUrl.replace(/\/$/, '')}/models`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        // Key 走头部而不是查询串
+        Authorization: `Bearer ${config.apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: signal ?? AbortSignal.timeout(MODELS_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const aborted =
+      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+    if (aborted) throw new UpstreamError('timeout', '获取模型列表超时，请稍后再试', true);
+
+    // 连接失败：不把 fetch 的原始错误抛给用户（可能含请求详情）
+    throw new UpstreamError('upstream', '无法连接 AI 服务，请检查网络与接口地址', true);
+  }
+
+  if (!response.ok) {
+    const classified = classifyStatus(response.status);
+    // ⚠️ 刻意**不读 response.text()**：避免把可能回显 Key 的原文带出去
+    throw new UpstreamError(classified.kind, classified.message, classified.retryable);
+  }
+
+  const payload = (await response.json()) as { data?: Array<{ id?: unknown }> };
+  return [
+    ...new Set(
+      (payload.data ?? [])
+        .map((item) => (typeof item.id === 'string' ? item.id : ''))
+        .filter((id) => id !== ''),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
+/** 单次向量请求的默认超时（毫秒）：embedding 是轻量请求，超时多半是配置问题 */
+const EMBEDDING_TIMEOUT_MS = 30_000;
+
+/** 向量调用入参 */
+export interface EmbeddingInput {
+  /** 待向量化的文本（顺序即返回顺序） */
+  texts: string[];
+  /** 向量模型名（与对话模型分开，如 doubao-embedding） */
+  model: string;
+  /** 供应商配置（地址与 Key 来自设置档案或 .env） */
+  config?: ProviderConfig | null;
+  /** 外部中断信号 */
+  signal?: AbortSignal;
+}
+
+/**
+ * 生成文本向量（OpenAI 兼容 `POST /embeddings`）。
+ *
+ * 安全约束与 chatCompletion / fetchModels 完全一致：
+ * Key 只走 Authorization 头；错误只映射成我们自己的分类与文案，
+ * 绝不透传上游响应体（401 的响应体里可能回显 Key）。
+ *
+ * @param input 调用入参
+ * @returns 向量列表（与入参 texts 一一对应）
+ * @throws UpstreamError 未配置 Key / 上游报错 / 网络失败
+ */
+export async function createEmbeddings(input: EmbeddingInput): Promise<Float32Array[]> {
+  const env = getEnv();
+
+  /*
+   * 配置优先级与 chat 一致：档案（config）> .env。
+   * 档案 Key 为空视为「这份档案不可用」，整体回落 .env。
+   */
+  const cfg = input.config && input.config.apiKey.trim() !== '' ? input.config : null;
+
+  const apiKey = cfg?.apiKey ?? env.AI_API_KEY;
+  if (!apiKey) {
+    throw new UpstreamError(
+      'not_configured',
+      '尚未配置 AI API Key，请前往设置 → AI 助手查看配置方式',
+      false,
+    );
+  }
+
+  const baseUrl =
+    cfg?.baseUrl.trim() ||
+    (cfg ? AI_PROVIDER_BASE_URLS[cfg.provider as KnownProviderKey] : undefined) ||
+    env.AI_BASE_URL;
+  const url = `${baseUrl.replace(/\/$/, '')}/embeddings`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        // Key 走头部而不是查询串
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: input.model, input: input.texts }),
+      signal: input.signal ?? AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const aborted =
+      error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+    if (aborted) throw new UpstreamError('timeout', '生成向量超时，请稍后再试', true);
+
+    // 连接失败：不把 fetch 的原始错误抛给用户（可能含请求详情）
+    throw new UpstreamError('upstream', '无法连接 AI 服务，请检查网络与接口地址', true);
+  }
+
+  if (!response.ok) {
+    const classified = classifyStatus(response.status);
+    // ⚠️ 刻意**不读 response.text()**：避免把可能回显 Key 的原文带出去
+    throw new UpstreamError(classified.kind, classified.message, classified.retryable);
+  }
+
+  const payload = (await response.json()) as {
+    data?: Array<{ index?: unknown; embedding?: unknown }>;
+  };
+
+  /*
+   * 按 index 排齐后再取 embedding：OpenAI 协议保证有序，
+   * 但部分兼容实现不保证 —— 防御性排序的成本为零，
+   * 而错位会让「文本 A 的向量」被当成「文本 B 的」，检索结果完全失真且无从排查。
+   */
+  return (payload.data ?? [])
+    .slice()
+    .sort((a, b) => Number(a.index ?? 0) - Number(b.index ?? 0))
+    .map((item) =>
+      Array.isArray(item.embedding)
+        ? Float32Array.from(item.embedding as number[])
+        : new Float32Array(0),
+    );
 }

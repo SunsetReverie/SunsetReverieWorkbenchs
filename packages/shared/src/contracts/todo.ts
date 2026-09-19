@@ -99,6 +99,14 @@ export const TodoListQuery = PaginationQuery.extend({
   dueBefore: z.coerce.number().int().optional(),
   /** 是否包含子任务（默认只返回顶层任务） */
   includeSubtasks: booleanQuery.default(false),
+  /**
+   * today 筛选是否附带「今天完成的」任务（默认不带）。
+   *
+   * 仪表盘的「今日待办」用它：面板空间宽裕时已完成项也要露面，
+   * 而不是勾完一刷新就消失。待办页的「今天」页签保持默认 ——
+   * 那里的列表要和页签计数（未完成口径）对得上。
+   */
+  includeDoneToday: booleanQuery.default(false),
   /** 排序字段 */
   sort: z.enum(TODO_SORTS).default('sortOrder'),
   /** 排序方向 */
@@ -178,6 +186,8 @@ export const TodoStats = z.object({
     overdue: z.number().int().nonnegative(),
     done: z.number().int().nonnegative(),
     today: z.number().int().nonnegative(),
+    /** 临近截止：带时刻的截止、尚未过期、剩余 ≤ 2 小时（口径见 core 的 isDueSoon） */
+    dueSoon: z.number().int().nonnegative(),
   }),
   /** 标签云（按用量倒序） */
   tagCloud: z.array(

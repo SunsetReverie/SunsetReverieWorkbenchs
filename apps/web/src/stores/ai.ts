@@ -86,12 +86,22 @@ export interface ToolCard {
 
 /** 工具名 → 中文标签（只用于界面展示；未知工具回落到原名） */
 const TOOL_LABELS: Record<string, string> = {
+  search_all: '全库检索',
+  search_notes: '搜索笔记',
+  get_note: '读取笔记',
+  list_todos: '查看待办',
+  get_stats: '查看统计',
+  list_bookmarks: '查看收藏',
+  list_bookmark_categories: '查看收藏分类',
+  fetch_url: '读取网页',
   create_todo: '创建待办',
   update_todo: '修改待办',
   complete_todo: '标记待办完成',
   create_note: '创建笔记',
   append_note: '追加笔记内容',
   create_bookmark: '新建收藏',
+  save_memory: '保存记忆',
+  delete_memory: '删除记忆',
 };
 
 export const useAiStore = defineStore('ai', () => {
@@ -359,6 +369,30 @@ export const useAiStore = defineStore('ai', () => {
     if (event === 'meta') {
       const meta = payload as { userMessageId: string; assistantMessageId: string };
       streamingId.value = meta.assistantMessageId;
+
+      /*
+       * 必须把正在生成的 assistant 消息插进列表。
+       *
+       * 渲染载体是 displayMessages(只遍历 messages),不插的话这条消息
+       * 根本不在列表里,streamingText 无处渲染 —— 内容要等生成全部结束、
+       * finalizeMessages 重新拉取后才一次性出现,流式输出形同虚设。
+       * 占位内容为空,随后续 delta / reasoning 事件逐步填充。
+       */
+      if (!messages.value.some((item) => item.id === meta.assistantMessageId)) {
+        messages.value.push({
+          id: meta.assistantMessageId,
+          sessionId: activeId.value ?? '',
+          role: 'assistant',
+          content: '',
+          reasoning: null,
+          status: 'streaming',
+          toolCalls: [],
+          toolCallId: null,
+          promptTokens: null,
+          completionTokens: null,
+          createdAt: Date.now(),
+        });
+      }
       return;
     }
 
@@ -498,6 +532,15 @@ export const useAiStore = defineStore('ai', () => {
         completionTokens: null,
         createdAt: Date.now(),
       });
+    } else {
+      /*
+       * 与服务端 deleteLastAssistant 对齐：重生成会丢弃上一条回复。
+       * 本地不移除的话，生成期间新旧两条回复会同时挂在列表里，
+       * 直到 finalizeMessages 重新拉取才消失。
+       */
+      const roles = messages.value.map((item) => item.role);
+      const lastAssistantIndex = roles.lastIndexOf('assistant');
+      if (lastAssistantIndex >= 0) messages.value.splice(lastAssistantIndex, 1);
     }
 
     try {

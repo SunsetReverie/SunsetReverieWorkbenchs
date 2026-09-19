@@ -91,6 +91,12 @@ function handleChange(event: Event): void {
   font-size: 13px;
   color: var(--wb-color-text-2);
   user-select: none;
+
+  /* 原生 input 视觉隐藏。模板里的 visually-hidden 类没有全局规则（只有
+     mixins 里的同名 mixin），不套用的话原生蓝框会直接露出来 */
+  input {
+    .visually-hidden();
+  }
 }
 
 .wb-checkbox.is-disabled {

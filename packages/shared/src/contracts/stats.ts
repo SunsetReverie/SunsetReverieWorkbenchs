@@ -61,7 +61,8 @@ export type StatsOverview = z.infer<typeof StatsOverview>;
 
 /** 每日专注的查询参数 */
 export const StatsDaysQuery = z.object({
-  days: z.coerce.number().int().min(1).max(90).default(7),
+  // 上限 366：近一年档要拉满一整年的按天数据，前端再按月聚合成桶
+  days: z.coerce.number().int().min(1).max(366).default(7),
 });
 export type StatsDaysQuery = z.infer<typeof StatsDaysQuery>;
 

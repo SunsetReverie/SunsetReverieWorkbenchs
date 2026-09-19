@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RunningSession } from './pomodoro';
-import { ACCENT_KEYS, GLASS_LEVELS, THEME_MODES } from '../constants/appearance';
+import { ACCENT_KEYS, GLASS_LEVELS, SIDEBAR_WIDTH, THEME_MODES } from '../constants/appearance';
 
 /**
  * 设置项契约（配置中心）。
@@ -37,12 +37,154 @@ export const SHORT_BREAK_MINUTES = [3, 5, 10, 15] as const;
 /** 长休息可选项（分钟） */
 export const LONG_BREAK_MINUTES = [10, 15, 20, 30] as const;
 
+/**
+ * AI 供应商可选项（**契约与界面共用**）。
+ *
+ * 已知提供商的请求地址写死在服务端 `lib/ai/provider.ts` 的地址表里，
+ * 这里只定义「有哪些可选」；`custom` 表示用户自填 OpenAI 兼容地址。
+ * 界面据此渲染下拉框，并用 `Record<(typeof AI_PROVIDER_KEYS)[number], string>`
+ * 标注文案 —— 新增一个值而不补文案会直接编译报错。
+ */
+export const AI_PROVIDER_KEYS = [
+  'deepseek',
+  'volcengine',
+  'bailian',
+  'qianfan',
+  'hunyuan',
+  'moonshot',
+  'zhipu',
+  'openai',
+  'custom',
+] as const;
+
+/**
+ * 已知供应商的默认接口地址（OpenAI 兼容端点）。
+ *
+ * **单一来源**：服务端用它解析实际请求地址，界面用它做占位提示 ——
+ * 两处各写一份迟早漂移，「界面显示 A、请求发到 B」是最难排查的一类问题。
+ *
+ * ⚠️ 这只是**默认值**：档案里手动填写的地址会覆盖它（接口地址可能变更，
+ * 必须允许用户调整）；但地址永远来自写死的表或本地设置库，
+ * 请求体不能决定请求发往哪里（SSRF 防护，见服务端 provider.ts）。
+ */
+export const AI_PROVIDER_BASE_URLS: Record<
+  Exclude<(typeof AI_PROVIDER_KEYS)[number], 'custom'>,
+  string
+> = {
+  deepseek: 'https://api.deepseek.com',
+  volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+  bailian: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  qianfan: 'https://qianfan.baidubce.com/v2',
+  hunyuan: 'https://api.hunyuan.cloud.tencent.com/v1',
+  moonshot: 'https://api.moonshot.cn/v1',
+  zhipu: 'https://open.bigmodel.cn/api/paas/v4',
+  openai: 'https://api.openai.com/v1',
+};
+
+/**
+ * AI 供应商配置档案。
+ *
+ * 一份档案 = 一套「提供商 + 模型 + API Key」组合，可保存多份并在 AI 助手中切换。
+ * Key 存进本地设置库（settings 表）而不是 .env —— 桌面端打包后没有可编辑的
+ * .env，界面直配是唯一可行的路径；本应用是单用户本机服务，settings 接口
+ * 有登录保护，Key 明文入库与界面可见是可接受的产品决策。
+ */
+export const AiProfileSchema = z.object({
+  /** 档案 id（前端生成，ulid） */
+  id: z.string().min(1).max(64),
+  /** 显示名（如「DeepSeek 官方」「我的中转」） */
+  name: z.string().min(1).max(50),
+  /** 提供商：已知提供商走服务端写死的地址表；custom 用档案里的 baseUrl */
+  provider: z.enum(AI_PROVIDER_KEYS),
+  /**
+   * 接口地址：留空用该供应商的默认地址（见 AI_PROVIDER_BASE_URLS）；
+   * 填写则覆盖默认值（接口地址可能变更，需要允许手动调整）
+   */
+  baseUrl: z.string().max(500).default(''),
+  /** 模型名 */
+  model: z.string().min(1).max(100),
+  /** API Key（明文存本地库，界面用密码框展示） */
+  apiKey: z.string().max(200).default(''),
+  /**
+   * 向量模型（语义检索用，走同一供应商的 OpenAI 兼容 /embeddings 端点）。
+   *
+   * 留空表示该档案不做语义检索：检索回落纯关键词（FTS），其余功能不受影响。
+   * 与对话模型分开配置 —— 两类模型的计费与可用性都不同。
+   */
+  embeddingModel: z.string().max(100).default(''),
+});
+
+/** AI 供应商配置档案 */
+export type AiProfile = z.infer<typeof AiProfileSchema>;
+
+/**
+ * 仪表盘快捷入口可选项。
+ *
+ * 与上面几个常量同样的理由：schema 用 `z.enum` 据此校验，界面据此校验后渲染。
+ * 两处各写一遍 key 列表，迟早出现「界面给了契约不接受的值」——
+ * 用户保存后只得到一句「保存失败」，真正的原因在界面上完全看不出来。
+ *
+ * ⚠️ 这里**只列 key**：图标、颜色、跳转路由属于 UI 定义，留在前端常量里 ——
+ * 它们改动不该触发数据迁移，存进设置的只有「显示哪些、什么顺序」。
+ */
+export const QUICK_ENTRY_KEYS = [
+  'notes',
+  'favorites',
+  'files',
+  'stats',
+  'ai',
+  'tools',
+  'pomodoro',
+] as const;
+
+/**
+ * 侧边栏导航可选项。
+ *
+ * 与 QUICK_ENTRY_KEYS 同样的分工：这里只列 key（设置里存「显示哪些」的子集），
+ * 图标、文案、路由是 UI 定义，放在 web 端 `constants/nav.ts` 的 NAV_SOURCE ——
+ * 改界面不该触发数据迁移。
+ *
+ * ⚠️ 「设置」也在枚举里，但消费端（侧栏渲染）会**强制保留**它：
+ * 它是设置页的唯一入口，被藏掉后用户将没有任何途径再打开这些开关。
+ */
+export const NAV_ENTRY_KEYS = [
+  'dashboard',
+  'dev-ui',
+  'todos',
+  'notes',
+  'bookmarks',
+  'files',
+  'ai',
+  'pomodoro',
+  'tools',
+  'stats',
+  'notifications',
+  'settings',
+] as const;
+
+/**
+ * 工具调用卡片的展示方式。
+ *
+ * - full：完整卡片（默认）
+ * - compact：已结束的卡片折叠成一行摘要，点击展开
+ * - hidden：只读卡片不显示（写操作确认卡片不受影响 —— 二次确认不能被藏起来）
+ *
+ * 与上面几个常量同样的理由：schema 用 `z.enum` 据此校验，界面下拉据此生成，
+ * 两处同源才不会出现「界面给了契约不接受的值」这种保存失败。
+ */
+export const TOOL_CARD_DISPLAY_MODES = ['full', 'compact', 'hidden'] as const;
+
 export const SettingsSchema = z.object({
   // ---- 外观 ----
   'appearance.theme': z.enum(THEME_MODES).default('auto'),
   'appearance.accent': z.enum(ACCENT_KEYS).default('aurora'),
   'appearance.glassLevel': z.enum(GLASS_LEVELS).default('standard'),
-  'appearance.sidebarWidth': z.number().int().min(180).max(360).default(236),
+  'appearance.sidebarWidth': z
+    .number()
+    .int()
+    .min(SIDEBAR_WIDTH.min)
+    .max(SIDEBAR_WIDTH.max)
+    .default(SIDEBAR_WIDTH.default),
 
   // ---- 账户与安全 ----
   'security.autoLockMinutes': z.literal(AUTO_LOCK_MINUTES).default(15),
@@ -55,12 +197,29 @@ export const SettingsSchema = z.object({
   'notify.pomodoroEnd': z.boolean().default(true),
   'notify.sound': z.boolean().default(false),
 
-  // ---- AI 助手（Key 不入库，只存服务端 .env）----
-  'ai.provider': z.enum(['deepseek', 'openai', 'custom']).default('deepseek'),
+  // ---- AI 助手 ----
+  /**
+   * 供应商配置档案列表（多套「提供商 + 模型 + Key」组合）。
+   *
+   * ⚠️ 列表为空或 activeProfileId 无效时，服务端回落 .env 的 AI_* 配置 ——
+   * 老用户升级后无感，.env 配置继续有效。
+   */
+  'ai.profiles': z.array(AiProfileSchema).max(10).default([]),
+  /** 当前使用的档案 id；null 表示使用 .env 兜底配置 */
+  'ai.activeProfileId': z.string().max(64).nullable().default(null),
+
+  /**
+   * @deprecated 多档案功能引入前的旧键，仅保留以兼容老库的读取与校验；
+   * 界面已不再读写，实际生效的是 ai.profiles / ai.activeProfileId。
+   */
+  'ai.provider': z.enum(AI_PROVIDER_KEYS).default('deepseek'),
+  /** @deprecated 同上 */
   'ai.model': z.string().min(1).max(100).default('deepseek-chat'),
   'ai.temperature': z.number().min(0).max(2).default(0.7),
   'ai.stream': z.boolean().default(true),
   'ai.webSearch': z.boolean().default(false),
+  /** 对话中工具调用卡片的展示方式（只影响只读记录；写操作确认卡片始终完整显示） */
+  'ai.toolCardDisplay': z.enum(TOOL_CARD_DISPLAY_MODES).default('full'),
 
   // ---- 番茄钟 ----
   'pomodoro.focusMinutes': z.literal(FOCUS_MINUTES).default(25),
@@ -81,6 +240,37 @@ export const SettingsSchema = z.object({
    * 剩余时间由「开始时刻 + 暂停时长」现算，见 core 的 pomodoro/timer.ts。
    */
   'pomodoro.runningSession': RunningSession.nullable().default(null),
+
+  // ---- 仪表盘 ----
+  /**
+   * 快捷入口的显示与顺序：存 key 数组（全量入口的子集，顺序即展示顺序）。
+   *
+   * 为什么不存「图标 + 颜色 + 路由」的完整对象：那些是**界面定义**，
+   * 改一次配色或换一个图标就要迁移所有人的数据。设置里只保留用户的
+   * 选择与排序，界面渲染时再与本地的入口定义按 key 关联。
+   *
+   * 默认值是全量（老用户无感）；允许空数组（全部隐藏），界面显示空态。
+   */
+  'dashboard.quickEntries': z
+    .array(z.enum(QUICK_ENTRY_KEYS))
+    .refine((keys) => new Set(keys).size === keys.length, { message: '快捷入口不能重复' })
+    .default([...QUICK_ENTRY_KEYS]),
+
+  // ---- 侧边栏 ----
+  /**
+   * 侧栏显示的菜单：存 key 数组（全量菜单的子集）。
+   *
+   * 与 dashboard.quickEntries 同构：设置只存用户的「显示哪些」，
+   * 图标文案路由在 web 端 NAV_SOURCE 里，按 key 关联渲染。
+   * 默认值是全量（老用户无感）。
+   *
+   * ⚠️ 「设置」菜单在消费端强制保留 —— 它是设置页的唯一入口，
+   * 被藏掉后用户将没有任何途径再打开这些开关（命令面板只做搜索）。
+   */
+  'sidebar.navs': z
+    .array(z.enum(NAV_ENTRY_KEYS))
+    .refine((keys) => new Set(keys).size === keys.length, { message: '侧栏菜单不能重复' })
+    .default([...NAV_ENTRY_KEYS]),
 
   // ---- 数据与备份 ----
   'backup.autoEnabled': z.boolean().default(true),

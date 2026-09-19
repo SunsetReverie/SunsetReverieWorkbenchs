@@ -1,22 +1,28 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { formatRelativeTime } from '@workbench/core';
+import { formatRelativeTime, resolveTagColor } from '@workbench/core';
 import {
   WbButton,
   WbEmpty,
   WbIcon,
   WbInput,
   WbModal,
+  WbSelect,
   WbSkeleton,
   WbTag,
+  WbTextarea,
   confirmDialog,
   toast,
+  type Tone,
 } from '@workbench/ui';
 import type { Bookmark, BookmarkMeta } from '@workbench/shared';
 import ContainerManager, { type ContainerItem } from '../components/ContainerManager.vue';
+import TagPicker from '../components/TagPicker.vue';
 import { useBookmarksStore } from '../stores/bookmarks';
+import { useTagsStore } from '../stores/tags';
 
 const store = useBookmarksStore();
+const tagsStore = useTagsStore();
 
 /* ==================== 本地交互状态 ==================== */
 
@@ -30,6 +36,8 @@ const draftUrl = ref('');
 const draftTitle = ref('');
 const draftDescription = ref('');
 const draftCategoryId = ref('');
+/** 新建时挂的标签（提交时随表单一并写入） */
+const draftTagIds = ref<string[]>([]);
 /** 是否正在抓取元数据 */
 const fetching = ref(false);
 /** 是否正在保存 */
@@ -69,6 +77,38 @@ const filterOptions = computed(() => [
   { key: 'uncategorized' as string | null, name: '未分类', count: store.uncategorizedCount },
 ]);
 
+/* ==================== 卡片标签展示 ==================== */
+
+/*
+ * 卡片上的标签 chip 需要字典把 id 翻译成名字与颜色。
+ * 字典没就绪前不渲染 chip —— 否则每个 id 都查不到，
+ * 会先闪一片「已删除的标签」（与 TagPicker 同一套防护，见其 nameOf 注释）。
+ */
+const bookmarkTagsById = computed(
+  () => new Map(tagsStore.listFor('bookmark').map((tag) => [tag.id, tag])),
+);
+
+/**
+ * 取标签的展示名（字典就绪后调用）。
+ *
+ * @param id 标签 id
+ * @returns 标签名；标签被删时给可读占位
+ */
+function tagNameOf(id: string): string {
+  return bookmarkTagsById.value.get(id)?.name ?? '已删除的标签';
+}
+
+/**
+ * 取标签色（显式色优先，无色按名称哈希兜底，与待办 / 笔记同规则）。
+ *
+ * @param id 标签 id
+ * @returns 语义色
+ */
+function tagToneOf(id: string): Tone {
+  const tag = bookmarkTagsById.value.get(id);
+  return tag ? resolveTagColor(tag) : 'default';
+}
+
 /* ==================== 分类管理 ==================== */
 
 /** 分类管理面板 */
@@ -87,6 +127,12 @@ const categoryItems = computed<ContainerItem[]>(() =>
     count: item.bookmarkCount,
   })),
 );
+
+/** 新建表单的分类下拉选项：空值 = 未分类（draftCategoryId 的零值就是 ''） */
+const categoryOptions = computed(() => [
+  { value: '', label: '未分类' },
+  ...store.categories.map((item) => ({ value: item.id, label: item.name })),
+]);
 
 /**
  * 新建分类。
@@ -139,7 +185,11 @@ async function onRemoveCategory(id: string): Promise<void> {
 
 /* ==================== 生命周期 ==================== */
 
-onMounted(() => void store.refresh());
+onMounted(() => {
+  void store.refresh();
+  // 卡片 chip 与新建表单都要用 bookmark 字典；store 内部只拉一次
+  void tagsStore.load('bookmark');
+});
 
 onBeforeUnmount(() => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
@@ -210,6 +260,7 @@ function openCreate(): void {
   draftTitle.value = '';
   draftDescription.value = '';
   draftCategoryId.value = '';
+  draftTagIds.value = [];
   grabbed.value = null;
 }
 
@@ -252,6 +303,7 @@ async function submitCreate(): Promise<void> {
       title: draftTitle.value.trim() || undefined,
       description: draftDescription.value.trim() || undefined,
       categoryId: draftCategoryId.value || null,
+      tagIds: draftTagIds.value,
       // 用户没手动抓过就由服务端抓：新建收藏时自动补全是最省事的行为
       fetchMeta: grabbed.value === null,
     });
@@ -322,10 +374,22 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
         <h1 class="page-title">收藏夹</h1>
         <p class="page-sub">网页 · 文章 · 资源一站式收藏 · 全文检索</p>
       </div>
-      <WbButton @click="openCreate">
-        <template #icon><WbIcon name="plus" :size="15" /></template>
-        新建收藏
-      </WbButton>
+      <div class="page-head__actions">
+        <div class="head-search">
+          <WbInput
+            v-model="keywordInput"
+            icon="search"
+            size="sm"
+            placeholder="搜索标题、描述与网址"
+            aria-label="搜索收藏"
+            clearable
+          />
+        </div>
+        <WbButton @click="openCreate">
+          <template #icon><WbIcon name="plus" :size="15" /></template>
+          新建收藏
+        </WbButton>
+      </div>
     </header>
 
     <!-- 工具栏 -->
@@ -351,9 +415,7 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
           <WbIcon name="settings" :size="13" />
           管理
         </button>
-      </div>
 
-      <div class="tools__right">
         <button
           class="chip chip--star"
           :class="{ 'is-active': store.starredOnly }"
@@ -364,17 +426,6 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
           <WbIcon name="star" :size="13" />
           只看星标
         </button>
-
-        <div class="tools__search">
-          <WbInput
-            v-model="keywordInput"
-            icon="search"
-            size="sm"
-            placeholder="搜索标题、描述与网址"
-            aria-label="搜索收藏"
-            clearable
-          />
-        </div>
       </div>
     </div>
 
@@ -428,7 +479,17 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
           <p v-if="bookmark.description" class="fav-snippet">{{ bookmark.description }}</p>
 
           <div class="fav-foot">
-            <WbTag v-for="tagId in bookmark.tagIds" :key="tagId" size="sm">{{ tagId }}</WbTag>
+            <!-- 字典就绪后才渲染：否则 id 查不到名字，会闪一片「已删除的标签」 -->
+            <template v-if="tagsStore.isLoaded('bookmark')">
+              <WbTag
+                v-for="tagId in bookmark.tagIds"
+                :key="tagId"
+                size="sm"
+                :tone="tagToneOf(tagId)"
+              >
+                {{ tagNameOf(tagId) }}
+              </WbTag>
+            </template>
             <span class="fav-time">{{ formatRelativeTime(bookmark.updatedAt) }}</span>
           </div>
         </a>
@@ -471,7 +532,7 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
       <div class="form">
         <div class="form__row">
           <WbInput v-model="draftUrl" placeholder="https://example.com/article" aria-label="网址" />
-          <WbButton size="sm" variant="glass" :loading="fetching" @click="grabMeta">
+          <WbButton size="md" variant="glass" :loading="fetching" @click="grabMeta">
             {{ fetching ? '抓取中…' : '抓取信息' }}
           </WbButton>
         </div>
@@ -483,28 +544,27 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
 
         <WbInput v-model="draftTitle" placeholder="标题（可留空自动抓取）" aria-label="标题" />
 
-        <!--
-          这里用原生 textarea：`WbTextarea` 组件还没做（在待补清单里）。
-          与其为它临时造一个「只在两处用」的组件，不如先显式用原生元素并标注，
-          等真正需要自适应高度、字数统计时再抽。
-        -->
-        <textarea
+        <!-- 组件已在待办模块落地（见 PLAN.md 待补清单），这里换成统一的多行输入 -->
+        <WbTextarea
           v-model="draftDescription"
-          class="form__textarea"
-          rows="3"
+          :rows="3"
           placeholder="描述（可留空）"
           aria-label="描述"
         />
 
-        <label class="form__field">
-          <span class="form__label">分类</span>
-          <select v-model="draftCategoryId" class="form__select" aria-label="分类">
-            <option value="">未分类</option>
-            <option v-for="item in store.categories" :key="item.id" :value="item.id">
-              {{ item.name }}
-            </option>
-          </select>
-        </label>
+        <!-- 分类 / 标签不带文字标签：控件占满整行，语义靠 aria-label 与 placeholder -->
+        <WbSelect
+          v-model="draftCategoryId"
+          :options="categoryOptions"
+          aria-label="分类"
+          style="width: 100%"
+        />
+
+        <!--
+          标签与待办 / 笔记共用同一个 TagPicker（scope 隔离字典）：
+          先选后存 —— 提交时随表单一并写入，不在编辑态逐个打请求。
+        -->
+        <TagPicker v-model:tag-ids="draftTagIds" scope="bookmark" aria-label="标签" />
       </div>
 
       <template #footer="{ close }">
@@ -542,6 +602,18 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
   gap: @space-4;
 }
 
+/* 页头右侧动作区：搜索框 + 新建按钮同一行（对齐设计稿） */
+.page-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.head-search {
+  width: 210px;
+}
+
 .page-title {
   font-size: @font-h1;
   font-weight: 700;
@@ -564,14 +636,45 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
 
 .tools__pills {
   display: flex;
-  gap: 5px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.tools__right {
-  display: flex;
+.chip {
+  display: inline-flex;
   align-items: center;
-  gap: @space-2;
+  gap: 5px;
+
+  height: 34px;
+  padding: 0 16px;
+  border-radius: @radius-pill;
+  border: 1px solid var(--wb-glass-border-soft);
+
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wb-color-text-2);
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+
+  transition:
+    transform @dur-fast @ease-out,
+    box-shadow @dur-fast @ease-out,
+    color @dur-fast @ease-out,
+    border-color @dur-fast @ease-out;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    transform: translateY(-1px);
+  }
+}
+
+.chip.is-active {
+  color: var(--wb-color-on-primary);
+  font-weight: 600;
+  background: var(--wb-gradient);
+  border-color: transparent;
+  box-shadow: 0 5px 14px var(--wb-glow);
 }
 
 /*
@@ -580,6 +683,8 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
  * 它和 chip 长得一样的话，用户会以为点了会**筛选**出什么东西，
  * 而它其实打开一个面板 —— 同一个位置上的相同外观承担两种行为，
  * 点错一次就够让人不再信任这排按钮了。
+ *
+ * 必须写在 .chip 基类之后：border-style 要覆盖基类的 border 简写。
  */
 .chip--manage {
   border-style: dashed;
@@ -589,35 +694,6 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
     color: var(--wb-color-text-1);
     border-color: var(--wb-color-primary);
   }
-}
-
-.tools__search {
-  width: 230px;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-
-  height: 28px;
-  padding: 0 11px;
-  border-radius: @radius-pill;
-
-  font-size: 12px;
-  color: var(--wb-color-text-2);
-  background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
-
-  .focus-ring();
-
-  &:hover {
-    color: var(--wb-color-text-1);
-  }
-}
-
-.chip.is-active {
-  color: var(--wb-color-on-primary);
-  background: var(--wb-gradient);
 }
 
 .chip__count {
@@ -730,6 +806,9 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
   margin-left: auto;
   font-size: 11px;
   color: var(--wb-color-text-3);
+
+  /* 悬停退场：操作按钮绝对定位在同一角落，时间不消失就会被叠住 */
+  transition: opacity @dur-fast @ease-out;
 }
 
 .fav-star {
@@ -796,6 +875,12 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
   opacity: 1;
 }
 
+/* 同一触发条件下时间让位：右下角「时间 ⇄ 操作」交叉切换，而不是叠在一起 */
+.fav-card:hover .fav-time,
+.fav-card:focus-within .fav-time {
+  opacity: 0;
+}
+
 /* ---- 表单 ---- */
 .form {
   display: flex;
@@ -812,6 +897,11 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
     flex: 1;
     min-width: 0;
   }
+
+  /* 抓取按钮与输入框同高：WbButton md 是 40px，WbInput md 是 42px */
+  :deep(.wb-button) {
+    height: 42px;
+  }
 }
 
 .form__hint {
@@ -820,59 +910,18 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
   color: var(--wb-color-text-3);
 }
 
-.form__textarea {
-  width: 100%;
-  padding: 10px 13px;
-  border-radius: 13px;
-  resize: vertical;
-
-  font-family: var(--wb-font-family);
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--wb-color-text-1);
-
-  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
-  border: 1px solid var(--wb-glass-border-soft);
-
-  &::placeholder {
-    color: var(--wb-color-text-3);
-  }
-}
-
-.form__field {
-  display: flex;
-  align-items: center;
-  gap: @space-3;
-}
-
-.form__label {
-  flex: none;
-  width: 40px;
-  font-size: 12.5px;
-  color: var(--wb-color-text-3);
-}
-
-.form__select {
-  flex: 1;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 13px;
-
-  font-size: 13px;
-  color: var(--wb-color-text-1);
-
-  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
-  border: 1px solid var(--wb-glass-border-soft);
-}
-
 /* ---- 窄屏 ---- */
 .only-bp(xs, {
-  .tools__search {
+  .page-head {
+    flex-wrap: wrap;
+  }
+
+  .page-head__actions {
     width: 100%;
   }
 
-  .tools__right {
-    width: 100%;
+  .head-search {
+    flex: 1;
   }
 });
 </style>

@@ -2,10 +2,9 @@
 import { ref } from 'vue';
 import type { MenuItem } from '../../types';
 import type { Placement } from '../../composables/useFloatingPosition';
-import WbDivider from '../divider/WbDivider.vue';
-import WbIcon from '../icon/WbIcon.vue';
 import WbIconButton from '../button/WbIconButton.vue';
 import WbPopover from '../popover/WbPopover.vue';
+import WbMenuList from '../menu/WbMenuList.vue';
 
 defineOptions({ name: 'WbDropdown' });
 
@@ -18,6 +17,8 @@ interface Props {
   defaultIcon?: 'more' | 'chevron-down';
   /** 未提供 trigger 插槽时使用的按钮无障碍标签 */
   label?: string;
+  /** 触发方式：hover 适合头像这类「移入即预览」的入口 */
+  trigger?: 'click' | 'hover';
 }
 
 // 属性只透传给 WbPopover 与模板，不需要在 script 里再引用一次
@@ -25,6 +26,7 @@ withDefaults(defineProps<Props>(), {
   placement: 'bottom-end',
   defaultIcon: 'more',
   label: '更多操作',
+  trigger: 'click',
 });
 
 const emit = defineEmits<{
@@ -37,20 +39,19 @@ const popoverRef = ref<InstanceType<typeof WbPopover> | null>(null);
 /**
  * 选中菜单项。
  *
- * 禁用项直接短路；其余情况先关面板再抛事件 ——
+ * 禁用项已在 WbMenuList 里短路；这里先关面板再抛事件 ——
  * 顺序反过来会让「点击后弹确认框」这类流程出现「面板还悬在上面」的视觉残留。
  *
  * @param item 被点击的菜单项
  */
 function select(item: MenuItem): void {
-  if (item.disabled) return;
   popoverRef.value?.close();
   emit('select', item.key);
 }
 </script>
 
 <template>
-  <WbPopover ref="popoverRef" :placement="placement" trigger="click">
+  <WbPopover ref="popoverRef" :placement="placement" :trigger="trigger">
     <template #trigger="{ active }">
       <slot name="trigger" :active="active">
         <!--
@@ -69,74 +70,7 @@ function select(item: MenuItem): void {
       </slot>
     </template>
 
-    <div class="wb-dropdown__menu" role="menu">
-      <template v-for="item in items" :key="item.key">
-        <WbDivider v-if="item.dividerBefore" spacing="sm" />
-        <button
-          class="wb-dropdown__item"
-          :class="{ 'is-danger': item.danger }"
-          type="button"
-          role="menuitem"
-          :disabled="item.disabled"
-          @click="select(item)"
-        >
-          <WbIcon v-if="item.icon" :name="item.icon" :size="15" />
-          <span class="wb-dropdown__label">{{ item.label }}</span>
-        </button>
-      </template>
-    </div>
+    <!-- 条目渲染在 WbMenuList（与 WbContextMenu 共用同一份） -->
+    <WbMenuList :items="items" @select="select" />
   </WbPopover>
 </template>
-
-<style scoped lang="less">
-.wb-dropdown__menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 168px;
-}
-
-.wb-dropdown__item {
-  display: flex;
-  align-items: center;
-  gap: @space-2;
-
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: @radius-sm;
-
-  font-size: 13px;
-  color: var(--wb-color-text-2);
-  text-align: left;
-
-  transition:
-    background @dur-fast @ease-out,
-    color @dur-fast @ease-out;
-
-  .focus-ring();
-
-  &:hover:not(:disabled) {
-    color: var(--wb-color-text-1);
-    background: color-mix(in srgb, var(--wb-color-text-3) 12%, transparent);
-  }
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-}
-
-.wb-dropdown__item.is-danger {
-  color: var(--wb-color-danger);
-
-  &:hover:not(:disabled) {
-    color: var(--wb-color-danger);
-    background: color-mix(in srgb, var(--wb-color-danger) 12%, transparent);
-  }
-}
-
-.wb-dropdown__label {
-  .truncate();
-}
-</style>

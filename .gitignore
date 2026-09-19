@@ -15,6 +15,11 @@ data/
 .stylelintcache
 coverage/
 
+# 浏览器自动化缓存与调试截图（根目录临时产物，不属于源码；
+# 设计稿预览图在 DesignDrafts/design/preview/，不受此规则影响）
+.playwright-cli/
+/*.png
+
 # 系统与编辑器
 .DS_Store
 .idea/

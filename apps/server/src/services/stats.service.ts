@@ -241,7 +241,7 @@ export function getTimeDistribution(range: StatsOverviewRange): StatsTimeDistrib
 
   const tagIdsByTodo = todoRepo.findTagIdsByTodoIds(todoIds);
   const tagOrder = new Map(
-    [...tagRepo.listAll()]
+    [...tagRepo.listAll('todo')]
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((tag, index) => [tag.id, index]),
   );
@@ -259,7 +259,7 @@ export function getTimeDistribution(range: StatsOverviewRange): StatsTimeDistrib
   return buildTimeDistribution({
     focusByTodo,
     todoTags,
-    tags: tagRepo.listAll().map((tag) => ({ id: tag.id, name: tag.name, color: tag.color })),
+    tags: tagRepo.listAll('todo').map((tag) => ({ id: tag.id, name: tag.name, color: tag.color })),
   });
 }
 

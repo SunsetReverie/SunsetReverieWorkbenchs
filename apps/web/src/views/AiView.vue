@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { formatRelativeTime } from '@workbench/core';
-import type { ChatMessage } from '@workbench/shared';
+import type { ChatMessage, ChatSession } from '@workbench/shared';
 import {
   WbButton,
   WbEmpty,
@@ -9,15 +8,91 @@ import {
   WbIconButton,
   WbInput,
   WbModal,
+  WbSelect,
   confirmDialog,
   toast,
 } from '@workbench/ui';
 import { useRouter } from 'vue-router';
 import ChatMessageBubble from '../components/ChatMessage.vue';
 import { useAiStore, type ToolCard } from '../stores/ai';
+import { useAuthStore } from '../stores/auth';
+import { useNotesStore } from '../stores/notes';
+import { useSettingsStore } from '../stores/settings';
 
 const ai = useAiStore();
+const settings = useSettingsStore();
+const auth = useAuthStore();
+const notes = useNotesStore();
 const router = useRouter();
+
+/* ==================== 模型切换 ==================== */
+
+/** 供应商配置档案列表（设置里存的全量） */
+const aiProfiles = computed(
+  () =>
+    (settings.data?.['ai.profiles'] as
+      Array<{ id: string; name: string; model: string }> | undefined) ?? [],
+);
+
+/** 当前使用的档案 id；空串表示「默认（.env）」 */
+const activeProfileId = computed(() => settings.data?.['ai.activeProfileId'] ?? '');
+
+/** 模型切换选项：设置里的全部档案 */
+const modelOptions = computed(() =>
+  aiProfiles.value.map((profile) => ({
+    value: profile.id,
+    label: `${profile.name} · ${profile.model}`,
+  })),
+);
+
+/** 切换器显示的当前值；未设置过档案时回落第一项，避免显示成占位符 */
+const modelSelectValue = computed(() => {
+  const id = String(activeProfileId.value);
+  return modelOptions.value.some((item) => item.value === id)
+    ? id
+    : (modelOptions.value[0]?.value ?? '');
+});
+
+/** 头部副标题：当前供应商 · 能力说明（对应设计稿 chat-panel-sub） */
+const headerSubtitle = computed(() => {
+  const profile = aiProfiles.value.find((item) => item.id === activeProfileId.value);
+  return `${profile?.name ?? '默认模型'} · 流式输出 · 本地代理 · 数据不出本机`;
+});
+
+/**
+ * 切换当前使用的供应商配置；切换立即生效，下一条消息就用新配置。
+ *
+ * @param value 档案 id
+ */
+async function onModelSelect(value: string): Promise<void> {
+  await settings.setKeys({ 'ai.activeProfileId': value });
+}
+
+/* ==================== 会话分组 ==================== */
+
+/**
+ * 按「今天 / 昨天 / 更早」分组（对应设计稿 hist-group）。
+ * 服务端列表本身按 updatedAt 倒序，组内顺序保持不变。
+ */
+const groupedSessions = computed<Array<{ label: string; sessions: ChatSession[] }>>(() => {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+
+  const groups: Array<{ label: string; sessions: ChatSession[] }> = [
+    { label: '今天', sessions: [] },
+    { label: '昨天', sessions: [] },
+    { label: '更早', sessions: [] },
+  ];
+
+  for (const session of ai.sessions) {
+    if (session.updatedAt >= startOfToday) groups[0]?.sessions.push(session);
+    else if (session.updatedAt >= startOfYesterday) groups[1]?.sessions.push(session);
+    else groups[2]?.sessions.push(session);
+  }
+
+  return groups.filter((group) => group.sessions.length > 0);
+});
 
 /* ==================== 输入 ==================== */
 
@@ -54,16 +129,20 @@ watch(draft, () => void nextTick(resizeComposer));
  * 长对话下会把主线程占满。
  */
 const displayMessages = computed<ChatMessage[]>(() =>
-  ai.messages.map((message) => {
-    if (!ai.streaming || message.id !== ai.streamingId) return message;
+  ai.messages
+    // role='tool' 是回灌给模型的工具结果原文（wrapUntrusted 边界数据），
+    // 已由工具卡片呈现摘要，绝不能当 AI 气泡渲染出来
+    .filter((message) => message.role !== 'tool')
+    .map((message) => {
+      if (!ai.streaming || message.id !== ai.streamingId) return message;
 
-    return {
-      ...message,
-      content: ai.streamingText || message.content,
-      reasoning: ai.streamingReasoning || message.reasoning,
-      status: 'streaming' as const,
-    };
-  }),
+      return {
+        ...message,
+        content: ai.streamingText || message.content,
+        reasoning: ai.streamingReasoning || message.reasoning,
+        status: 'streaming' as const,
+      };
+    }),
 );
 
 /**
@@ -88,13 +167,43 @@ const cardsByMessage = computed<Record<string, ToolCard[]>>(() => {
 });
 
 /**
+ * 工具卡片的展示方式（设置 › AI 助手 › 工具调用卡片）。
+ *
+ * - full：完整卡片（默认，现状）
+ * - compact：已结束的卡片折叠成一行摘要，点击展开
+ * - hidden：只读卡片不显示（写操作确认卡片不受影响）
+ */
+const toolCardDisplay = computed(() => settings.data?.['ai.toolCardDisplay'] ?? 'full');
+
+/**
+ * 按展示模式过滤后的卡片分组。
+ *
+ * hidden 只隐藏**已结束**的只读卡片：pending 状态的读取批准（fetch_url）
+ * 必须显示 —— 它是逐次批准流程的一环，藏掉它整个生成流程就卡死了。
+ *
+ * 过滤必须放在 computed 里（而不是在 `cardsFor` 里 filter）：后者每次调用
+ * 都会新建数组，破坏传给子组件的引用稳定性，让流式刷新期间历史消息
+ * 跟着反复重渲染（见 `cardsByMessage` 的注释）。
+ */
+const visibleCardsByMessage = computed<Record<string, ToolCard[]>>(() => {
+  if (toolCardDisplay.value !== 'hidden') return cardsByMessage.value;
+
+  const map: Record<string, ToolCard[]> = {};
+  for (const [messageId, cards] of Object.entries(cardsByMessage.value)) {
+    const kept = cards.filter((card) => card.kind === 'write' || card.status === 'pending');
+    if (kept.length > 0) map[messageId] = kept;
+  }
+  return map;
+});
+
+/**
  * 取某条消息的卡片。
  *
  * @param messageId 消息 id
  * @returns 卡片列表（无卡片时返回同一个空数组）
  */
 function cardsFor(messageId: string): ToolCard[] {
-  return cardsByMessage.value[messageId] ?? EMPTY_CARDS;
+  return visibleCardsByMessage.value[messageId] ?? EMPTY_CARDS;
 }
 
 /**
@@ -161,11 +270,13 @@ watch(
 /* ==================== 发送 ==================== */
 
 /**
- * 发送当前草稿。
+ * 发送消息。
+ *
+ * @param content 不传时发送输入框草稿；快捷指令（chips）直接传固定文案
  */
-async function submit(): Promise<void> {
-  const content = draft.value.trim();
-  if (!content || ai.streaming) return;
+async function submit(content?: string): Promise<void> {
+  const text = (content ?? draft.value).trim();
+  if (!text || ai.streaming) return;
 
   // 没有会话时先建一个：用户不该为了提问先去点「新建对话」
   if (!ai.activeId) {
@@ -176,11 +287,14 @@ async function submit(): Promise<void> {
     }
   }
 
-  draft.value = '';
-  await nextTick(resizeComposer);
+  // 只有发送草稿才清空输入框；快捷指令不该动用户正在打的内容
+  if (content === undefined) {
+    draft.value = '';
+    await nextTick(resizeComposer);
+  }
   scrollToBottom(true);
 
-  await ai.send(content);
+  await ai.send(text);
   scrollToBottom(true);
 
   if (ai.streamError) toast.error(ai.streamError.message);
@@ -286,6 +400,39 @@ async function exportActive(): Promise<void> {
 }
 
 /**
+ * 从回答正文提取笔记标题：取首个非空行，剥掉 Markdown 标记后截 30 字。
+ *
+ * @param content 回答的 Markdown 原文
+ * @returns 标题（兜底「AI 回答」）
+ */
+function noteTitleFrom(content: string): string {
+  const firstLine = content
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  const plain = (firstLine ?? '')
+    .replace(/^#{1,6}\s+/, '') // 标题标记
+    .replace(/^[-*+]\s+/, '') // 列表标记
+    .replace(/[*_`>]/g, '') // 行内强调与引用
+    .trim();
+  return plain ? plain.slice(0, 30) : 'AI 回答';
+}
+
+/**
+ * 把一条 AI 回答保存为笔记（保存后笔记列表刷新并定位到新笔记）。
+ *
+ * @param content 回答的 Markdown 原文
+ */
+async function saveAnswerToNote(content: string): Promise<void> {
+  try {
+    await notes.create({ title: noteTitleFrom(content), contentMd: content });
+    toast.success('已保存到笔记');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '保存失败');
+  }
+}
+
+/**
  * 关键词搜索（防抖）。
  */
 let searchTimer: number | null = null;
@@ -317,6 +464,17 @@ const SUGGESTIONS = [
   '把最近的待办按优先级排一下',
   '我想写一篇关于设计系统的笔记，给个提纲',
 ];
+
+/**
+ * 输入区上方的快捷指令（对应设计稿 chatChips）。
+ * 点击直接发送 —— 它们都是「一句话能说清」的常用意图。
+ */
+const QUICK_CHIPS = [
+  { icon: 'todo', label: '总结本周待办' },
+  { icon: 'note', label: '根据笔记生成周报' },
+  { icon: 'search', label: '找到之前收藏的文章' },
+  { icon: 'check', label: '建一个待办' },
+] as const;
 </script>
 
 <template>
@@ -324,45 +482,55 @@ const SUGGESTIONS = [
     <!-- ==================== 会话侧栏 ==================== -->
     <aside class="ai-side wb-glass">
       <div class="ai-side__head">
-        <WbButton size="sm" block @click="ai.createSession()">
-          <template #icon><WbIcon name="plus" :size="14" /></template>
+        <WbButton block @click="ai.createSession()">
+          <template #icon><WbIcon name="plus" :size="15" /></template>
           新建对话
         </WbButton>
       </div>
 
       <div class="ai-side__search">
-        <WbInput v-model="ai.keyword" size="sm" placeholder="搜索对话…" aria-label="搜索对话" />
+        <WbInput
+          v-model="ai.keyword"
+          size="sm"
+          placeholder="搜索历史对话…"
+          aria-label="搜索历史对话"
+        />
       </div>
 
-      <div class="ai-side__list">
-        <div
-          v-for="session in ai.sessions"
-          :key="session.id"
-          class="session"
-          :class="{ 'is-active': session.id === ai.activeId }"
-        >
-          <button class="session__main" type="button" @click="ai.selectSession(session.id)">
-            <span class="session__title">{{ session.title }}</span>
-            <span class="session__meta">
-              {{ session.messageCount }} 条 · {{ formatRelativeTime(session.updatedAt) }}
-            </span>
-          </button>
+      <div class="ai-side__list no-scrollbar">
+        <template v-for="group in groupedSessions" :key="group.label">
+          <div class="ai-side__group">{{ group.label }}</div>
 
-          <div class="session__actions">
-            <WbIconButton
-              icon="edit"
-              size="sm"
-              label="重命名"
-              @click.stop="openRename(session.id, session.title)"
-            />
-            <WbIconButton
-              icon="trash"
-              size="sm"
-              label="删除"
-              @click.stop="removeSession(session.id, session.title)"
-            />
+          <div
+            v-for="session in group.sessions"
+            :key="session.id"
+            class="session"
+            :class="{ 'is-active': session.id === ai.activeId }"
+          >
+            <button class="session__main" type="button" @click="ai.selectSession(session.id)">
+              <span class="session__ico" aria-hidden="true"><WbIcon name="chat" :size="15" /></span>
+              <span class="session__body">
+                <span class="session__title">{{ session.title }}</span>
+                <span class="session__meta">{{ session.messageCount }} 条消息</span>
+              </span>
+            </button>
+
+            <div class="session__actions">
+              <WbIconButton
+                icon="edit"
+                size="sm"
+                label="重命名"
+                @click.stop="openRename(session.id, session.title)"
+              />
+              <WbIconButton
+                icon="trash"
+                size="sm"
+                label="删除"
+                @click.stop="removeSession(session.id, session.title)"
+              />
+            </div>
           </div>
-        </div>
+        </template>
 
         <p v-if="!ai.loadingSessions && ai.sessions.length === 0" class="ai-side__empty">
           {{ ai.keyword ? '没有匹配的对话' : '还没有对话' }}
@@ -378,23 +546,51 @@ const SUGGESTIONS = [
           加载更多
         </WbButton>
       </div>
+
+      <div class="ai-side__foot">✦ 已连接 笔记 · 待办 · 收藏<br />笔记 RAG 检索即将上线</div>
     </aside>
 
     <!-- ==================== 对话区 ==================== -->
     <section class="ai-main wb-glass">
       <header class="ai-main__head">
-        <div class="ai-main__title">
-          <WbIcon name="ai" :size="16" />
-          <span class="truncate">{{ ai.activeSession?.title ?? 'AI 助手' }}</span>
+        <span class="ai-main__badge" aria-hidden="true"><WbIcon name="ai" :size="18" /></span>
+
+        <div class="ai-main__heading">
+          <div class="ai-main__title truncate">{{ ai.activeSession?.title ?? 'AI 助手' }}</div>
+          <div class="ai-main__sub truncate">{{ headerSubtitle }}</div>
         </div>
 
-        <div v-if="ai.activeId" class="ai-main__tools">
-          <WbIconButton icon="download" size="sm" label="导出为 Markdown" @click="exportActive" />
+        <div class="ai-main__tools">
+          <!-- 模型切换：设置里的档案列表；切换立即生效，下一条消息就用新配置 -->
+          <span class="ai-main__model">
+            <WbSelect
+              :model-value="modelSelectValue"
+              :options="modelOptions"
+              size="sm"
+              aria-label="切换模型配置"
+              @update:model-value="onModelSelect"
+            />
+          </span>
+
+          <WbIconButton
+            v-if="ai.activeId"
+            icon="download"
+            size="sm"
+            label="导出为 Markdown"
+            @click="exportActive"
+          />
+          <WbIconButton
+            v-if="ai.activeId"
+            icon="trash"
+            size="sm"
+            label="删除对话"
+            @click.stop="removeSession(ai.activeId, ai.activeSession?.title ?? '')"
+          />
         </div>
       </header>
 
       <!-- 消息区 -->
-      <div ref="scrollerRef" class="ai-scroll" @scroll.passive="onScroll">
+      <div ref="scrollerRef" class="ai-scroll no-scrollbar" @scroll.passive="onScroll">
         <div v-if="displayMessages.length > 0" class="ai-scroll__inner">
           <ChatMessageBubble
             v-for="message in displayMessages"
@@ -402,7 +598,12 @@ const SUGGESTIONS = [
             :message="message"
             :streaming="ai.streaming && message.id === ai.streamingId"
             :tools="cardsFor(message.id)"
+            :compact-tools="toolCardDisplay === 'compact'"
+            :user-name="auth.user?.displayName || auth.user?.username || '本地用户'"
+            :user-avatar-text="auth.user?.avatarText"
+            :user-avatar-url="auth.user?.avatarUrl"
             @regenerate="regenerate"
+            @save-note="saveAnswerToNote"
             @confirm-tool="(id: string) => confirmTool(id, true)"
             @reject-tool="(id: string) => confirmTool(id, false)"
             @undo-tool="undoTool"
@@ -457,29 +658,56 @@ const SUGGESTIONS = [
         </WbButton>
       </div>
 
-      <!-- 输入区 -->
-      <div class="composer">
-        <textarea
-          ref="composerRef"
-          v-model="draft"
-          class="composer__input"
-          rows="1"
-          placeholder="输入消息，回车发送，Shift + 回车换行"
-          aria-label="消息内容"
-          @keydown="onKeydown"
-        />
-
-        <div class="composer__actions">
-          <WbButton v-if="ai.streaming" size="sm" variant="glass" @click="stop">
-            <template #icon><WbIcon name="stop" :size="13" /></template>
-            停止
-          </WbButton>
-          <WbButton v-else size="sm" :disabled="!draft.trim()" @click="submit">
-            <template #icon><WbIcon name="send" :size="13" /></template>
-            发送
-          </WbButton>
+      <!-- 底部：快捷指令 + 输入条 -->
+      <footer class="ai-foot">
+        <div class="ai-foot__chips">
+          <button
+            v-for="chip in QUICK_CHIPS"
+            :key="chip.label"
+            class="chip"
+            type="button"
+            :disabled="ai.streaming"
+            @click="submit(chip.label)"
+          >
+            <WbIcon :name="chip.icon" :size="13" />
+            {{ chip.label }}
+          </button>
         </div>
-      </div>
+
+        <div class="composer wb-glass">
+          <textarea
+            ref="composerRef"
+            v-model="draft"
+            class="composer__input"
+            rows="1"
+            placeholder="输入消息，或直接说「帮我创建一个待办…」"
+            aria-label="消息内容"
+            @keydown="onKeydown"
+          />
+
+          <button
+            v-if="ai.streaming"
+            class="composer__send"
+            type="button"
+            title="停止生成"
+            aria-label="停止生成"
+            @click="stop"
+          >
+            <WbIcon name="stop" :size="17" />
+          </button>
+          <button
+            v-else
+            class="composer__send"
+            type="button"
+            title="发送"
+            aria-label="发送"
+            :disabled="!draft.trim()"
+            @click="submit()"
+          >
+            <WbIcon name="send" :size="17" />
+          </button>
+        </div>
+      </footer>
     </section>
 
     <!-- ==================== 重命名 ==================== -->
@@ -499,32 +727,36 @@ const SUGGESTIONS = [
 </template>
 
 <style scoped lang="less">
+/* 对应设计稿 .ai-layout：272px 侧栏 + 自适应对话面板 */
 .ai {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   gap: var(--wb-content-gap);
 
   /* 固定高度而不是随内容增长：对话区要自己滚，整页不该跟着滚 */
   height: calc(100vh - @topbar-h - @space-4 * 2 - 8px);
-  min-height: 420px;
+  min-height: 520px;
 }
 
-/* ---- 会话侧栏 ---- */
+/* ---- 会话侧栏（.ai-history）---- */
 .ai-side {
   display: flex;
   flex-direction: column;
   min-height: 0;
 
+  padding: 16px 12px 12px;
   border-radius: @radius-lg;
   overflow: hidden;
 }
 
 .ai-side__head {
-  padding: @space-3 @space-3 @space-2;
+  flex: none;
+  padding: 0 2px;
 }
 
 .ai-side__search {
-  padding: 0 @space-3 @space-2;
+  flex: none;
+  padding: 12px 2px 0;
 }
 
 .ai-side__list {
@@ -532,7 +764,18 @@ const SUGGESTIONS = [
   min-height: 0;
   overflow-y: auto;
 
-  padding: 0 @space-2 @space-2;
+  padding: 2px 2px 6px;
+  margin-top: 8px;
+}
+
+/* 分组标题（今天 / 昨天 / 更早） */
+.ai-side__group {
+  margin: 12px 8px 6px;
+
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--wb-color-text-3);
 }
 
 .ai-side__empty {
@@ -547,29 +790,55 @@ const SUGGESTIONS = [
   display: flex;
   align-items: center;
 
-  border-radius: @radius-md;
+  border-radius: 14px;
 
   &:hover {
     background: color-mix(in srgb, var(--wb-color-text-3) 9%, transparent);
   }
 
   &.is-active {
-    background: color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+    background: color-mix(in srgb, var(--wb-color-primary) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-color-primary) 35%, transparent);
   }
 }
 
 .session__main {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 9px 10px;
   text-align: left;
 
   .focus-ring();
 }
 
+/* 渐变软底小图标（.hist-ico） */
+.session__ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+
+  color: var(--wb-color-primary);
+  background: color-mix(in srgb, var(--wb-color-primary) 12%, transparent);
+}
+
+.session__body {
+  flex: 1;
+  min-width: 0;
+}
+
 .session__title {
   display: block;
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
   color: var(--wb-color-text-1);
 
   .truncate();
@@ -577,8 +846,8 @@ const SUGGESTIONS = [
 
 .session__meta {
   display: block;
-  margin-top: 2px;
-  font-size: 10.5px;
+  margin-top: 1px;
+  font-size: 11px;
   color: var(--wb-color-text-3);
 }
 
@@ -593,7 +862,22 @@ const SUGGESTIONS = [
   }
 }
 
-/* ---- 对话区 ---- */
+/* 底部连接提示卡（.hist-foot） */
+.ai-side__foot {
+  flex: none;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--wb-color-text-2);
+
+  background: color-mix(in srgb, var(--wb-color-primary) 8%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--wb-color-primary) 30%, transparent);
+}
+
+/* ---- 对话面板（.chat-panel）---- */
 .ai-main {
   display: flex;
   flex-direction: column;
@@ -606,33 +890,79 @@ const SUGGESTIONS = [
 .ai-main__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: @space-3;
+  gap: 12px;
 
-  padding: @space-3 @space-4;
+  flex: none;
+  padding: 13px 18px;
   border-bottom: 1px solid var(--wb-glass-border-soft);
 }
 
-.ai-main__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* 渐变徽标（38px，对应设计稿 chat-panel-head 的 hist-ico） */
+.ai-main__badge {
+  display: grid;
+  place-items: center;
+  flex: none;
 
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+
+  color: var(--wb-color-on-primary);
+  background: var(--wb-gradient);
+}
+
+.ai-main__heading {
+  flex: 1;
   min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
+}
+
+.ai-main__title {
+  font-size: 14.5px;
+  font-weight: 700;
   color: var(--wb-color-text-1);
 }
 
+.ai-main__sub {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--wb-color-text-3);
+}
+
+.ai-main__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/*
+ * 模型切换器固定宽度，避免被标题挤压。
+ * 必须是块级：`<span>` 默认 inline，inline 元素的 width 会被忽略，
+ * 选择器就会按内容撑宽、盖住右边的导出/删除按钮（模型名一长必现）。
+ */
+.ai-main__model {
+  display: block;
+  flex: none;
+  width: 200px;
+  min-width: 0;
+}
+
+/* 消息区：通栏铺满 + 隐藏滚动条（.chat-list） */
 .ai-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: @space-4;
+  scrollbar-width: none;
+
+  padding: 20px 22px;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .ai-scroll__inner {
-  max-width: 760px;
+  max-width: 860px;
   margin: 0 auto;
 }
 
@@ -665,6 +995,7 @@ const SUGGESTIONS = [
   align-items: center;
   gap: 9px;
 
+  flex: none;
   margin: 0 @space-4 @space-2;
   padding: 9px 12px;
   border-radius: @radius-md;
@@ -680,42 +1011,119 @@ const SUGGESTIONS = [
   min-width: 0;
 }
 
-/* ---- 输入区 ---- */
+/* ---- 底部（.chat-panel-foot）：快捷指令 + 输入条 ---- */
+.ai-foot {
+  flex: none;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--wb-glass-border-soft);
+}
+
+.ai-foot__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  height: 32px;
+  padding: 0 14px;
+  border-radius: @radius-pill;
+
+  font-size: 12.5px;
+  color: var(--wb-color-text-2);
+
+  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+  border: 1px solid var(--wb-glass-border-soft);
+
+  transition: all 0.2s;
+
+  .focus-ring();
+
+  &:hover:not(:disabled) {
+    color: var(--wb-color-primary);
+    border-color: color-mix(in srgb, var(--wb-color-primary) 45%, transparent);
+    transform: translateY(-1px);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+/* 输入条（.chat-input-bar）：玻璃胶囊容器 + 右侧渐变发送钮 */
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: @space-2;
+  gap: 10px;
 
-  padding: @space-3 @space-4 @space-4;
-  border-top: 1px solid var(--wb-glass-border-soft);
+  padding: 10px 10px 10px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--wb-glass-border-soft);
 }
 
 .composer__input {
   flex: 1;
   min-width: 0;
   max-height: 140px;
-  padding: 9px 12px;
-  border-radius: @radius-md;
+  padding: 8px 0;
+
   resize: none;
+  border: none;
+  outline: none;
+  background: none;
 
   font-family: var(--wb-font-family);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.6;
   color: var(--wb-color-text-1);
-
-  background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
-  border: 1px solid var(--wb-glass-border-soft);
-
-  .focus-ring();
 
   &::placeholder {
     color: var(--wb-color-text-3);
   }
 }
 
-.composer__actions {
+/* 渐变发送 / 停止钮（.send-btn） */
+.composer__send {
+  display: grid;
+  place-items: center;
   flex: none;
-  padding-bottom: 1px;
+
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+
+  color: var(--wb-color-on-primary);
+  background: var(--wb-gradient);
+
+  box-shadow:
+    0 4px 12px color-mix(in srgb, var(--wb-color-primary) 35%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+
+  transition:
+    transform 0.2s,
+    filter 0.2s;
+
+  .focus-ring();
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
 }
 
 /* ---- 窄屏 ---- */
@@ -726,12 +1134,16 @@ const SUGGESTIONS = [
   }
 
   .ai-side {
-    max-height: 220px;
+    max-height: 320px;
   }
 
   .ai-main {
-    height: calc(100vh - @topbar-h - 260px);
+    height: calc(100vh - @topbar-h - 360px);
     min-height: 360px;
+  }
+
+  .ai-main__model {
+    display: none;
   }
 });
 </style>

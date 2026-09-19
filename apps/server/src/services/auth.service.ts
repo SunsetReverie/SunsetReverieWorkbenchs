@@ -1,9 +1,21 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { ERROR_CODES, SESSION_TOKEN, type CurrentUser } from '@workbench/shared';
+import { rm } from 'node:fs/promises';
+import type { MultipartFile } from '@fastify/multipart';
+import { API_PREFIX, ERROR_CODES, SESSION_TOKEN, type CurrentUser } from '@workbench/shared';
+import {
+  extensionOf,
+  mimeForExtension,
+  sanitizeFileName,
+  sniffKind,
+  type SniffedKind,
+} from '@workbench/core';
 import { AppError } from '../lib/errors';
+import { drain } from '../lib/multipart';
 import { hashPassword, parsePasswordParams, verifyPassword } from '../lib/password';
 import * as sessionRepo from '../repositories/session.repo';
 import * as userRepo from '../repositories/user.repo';
+import { commitFile, removeStoredFile, resolveStoragePath, saveToTemp } from '../lib/storage';
+import { ulid } from '../lib/ulid';
 import { getSettings } from './settings.service';
 
 /** 一天的毫秒数 */
@@ -59,7 +71,148 @@ export function toCurrentUser(row: userRepo.UserRow): CurrentUser {
     username: row.username,
     displayName: row.displayName,
     avatarText: row.avatarText,
+    // URL 带上 updatedAt 作版本参数：换头像后浏览器缓存自动失效，不用手动清
+    avatarUrl: row.avatarUrl ? `${API_PREFIX}/auth/avatar?v=${row.updatedAt}` : null,
     lastLoginAt: row.lastLoginAt,
+  };
+}
+
+/**
+ * 更新个人信息（昵称与头像字符）。
+ *
+ * @param userId 用户 id
+ * @param input 已通过契约校验的字段（这里只做 trim 后的兜底）
+ * @returns 更新后的用户信息
+ */
+export function updateProfile(
+  userId: string,
+  input: { displayName: string; avatarText: string },
+): CurrentUser {
+  const patch = {
+    displayName: input.displayName.trim(),
+    avatarText: input.avatarText.trim(),
+  };
+  userRepo.updateProfile(userId, patch);
+  const row = userRepo.findById(userId);
+  if (!row) throw new AppError(ERROR_CODES.NOT_FOUND, '用户不存在');
+  return toCurrentUser(row);
+}
+
+/** 头像单文件上限：2 MB。头像最终只以几十像素展示，原图没必要收太大 */
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
+/**
+ * 头像允许的嗅探类型。
+ *
+ * 刻意**不含 svg**：它是 XML、可内嵌脚本，而头像是内联渲染的图片，
+ * 一旦被注入就是存储型 XSS。位图四件套（png/jpeg/gif/webp）足够覆盖头像场景。
+ */
+const AVATAR_SNIFFED: ReadonlySet<SniffedKind> = new Set(['png', 'jpeg', 'gif', 'webp']);
+
+/** 头像在 uploads 下的专属目录（与文件模块的 YYYY/MM 目录隔离，互不干扰） */
+const AVATAR_DIR = 'avatars';
+
+/**
+ * 上传并启用图片头像。
+ *
+ * 顺序与文件模块一致：临时文件（边写边嗅探）→ 改名到正式位置 → 更新数据库 → 清理旧头像。
+ * 任何一步失败都不会出现「数据库指向不存在的文件」；最后一步失败最多留下一个孤儿文件，
+ * 不会影响正确性。
+ *
+ * @param userId 用户 id
+ * @param part multipart 的文件部分（字段名由路由层约定）
+ * @returns 更新后的用户信息（avatarUrl 已指向新头像）
+ * @throws AppError(FILE_TYPE_NOT_ALLOWED) 扩展名或文件内容不是允许的图片类型
+ * @throws AppError(FILE_TOO_LARGE) 超过 2 MB 上限
+ * @throws AppError(NOT_FOUND) 用户不存在
+ */
+export async function updateAvatar(userId: string, part: MultipartFile): Promise<CurrentUser> {
+  const displayName = sanitizeFileName(part.filename ?? '');
+  const ext = extensionOf(displayName);
+  if (!ext || !['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) {
+    await drain(part.file);
+    throw new AppError(ERROR_CODES.FILE_TYPE_NOT_ALLOWED, '头像仅支持 PNG / JPG / GIF / WebP');
+  }
+
+  const now = Date.now();
+  const saved = await saveToTemp(part.file, {
+    maxBytes: MAX_AVATAR_BYTES,
+    // 扩展名只是声明，内容嗅探才是真相：防止把任意文件改名为 .png 混进来
+    validateHead: (head) => {
+      const sniffed = sniffKind(head);
+      if (!AVATAR_SNIFFED.has(sniffed)) {
+        throw new AppError(ERROR_CODES.FILE_TYPE_NOT_ALLOWED, '文件内容不是支持的图片格式');
+      }
+    },
+  }).catch((error: unknown) => {
+    if (error instanceof AppError) throw error;
+    if (error instanceof Error && error.message.startsWith('FILE_TOO_LARGE:')) {
+      throw new AppError(ERROR_CODES.FILE_TOO_LARGE, '头像不能超过 2 MB');
+    }
+    throw error;
+  });
+
+  // multipart 命中 fileSize 时流被静默截断，必须显式检查这个标记
+  if (part.file.truncated === true) {
+    await rm(saved.tempPath, { force: true }).catch(() => undefined);
+    throw new AppError(ERROR_CODES.FILE_TOO_LARGE, '头像不能超过 2 MB');
+  }
+
+  const row = userRepo.findById(userId);
+  if (!row) {
+    await rm(saved.tempPath, { force: true }).catch(() => undefined);
+    throw new AppError(ERROR_CODES.NOT_FOUND, '用户不存在');
+  }
+
+  const storagePath = `${AVATAR_DIR}/${ulid(now)}.${ext}`;
+  try {
+    await commitFile(saved.tempPath, storagePath);
+  } catch {
+    await rm(saved.tempPath, { force: true }).catch(() => undefined);
+    throw new AppError(ERROR_CODES.STORAGE_ERROR, '头像保存失败');
+  }
+
+  userRepo.updateProfile(userId, { avatarUrl: storagePath });
+
+  // 旧头像文件此时已无引用，删掉；失败不影响结果（只是多一个孤儿文件）
+  if (row.avatarUrl) await removeStoredFile(row.avatarUrl);
+
+  const updated = userRepo.findById(userId);
+  if (!updated) throw new AppError(ERROR_CODES.NOT_FOUND, '用户不存在');
+  return toCurrentUser(updated);
+}
+
+/**
+ * 移除图片头像（回退到字符头像）。
+ *
+ * @param userId 用户 id
+ * @returns 更新后的用户信息（avatarUrl 为 null）
+ * @throws AppError(NOT_FOUND) 用户不存在
+ */
+export async function clearAvatar(userId: string): Promise<CurrentUser> {
+  const row = userRepo.findById(userId);
+  if (!row) throw new AppError(ERROR_CODES.NOT_FOUND, '用户不存在');
+
+  const previous = row.avatarUrl;
+  userRepo.updateProfile(userId, { avatarUrl: null });
+  if (previous) await removeStoredFile(previous);
+
+  return toCurrentUser({ ...row, avatarUrl: null });
+}
+
+/**
+ * 读取头像文件的落盘信息（供路由层回流文件流）。
+ *
+ * @param userId 用户 id
+ * @returns 绝对路径与 MIME 类型
+ * @throws AppError(NOT_FOUND) 尚未设置头像
+ */
+export function avatarFile(userId: string): { absolutePath: string; mime: string } {
+  const row = userRepo.findById(userId);
+  if (!row?.avatarUrl) throw new AppError(ERROR_CODES.NOT_FOUND, '尚未设置头像');
+  return {
+    absolutePath: resolveStoragePath(row.avatarUrl),
+    mime: mimeForExtension(extensionOf(row.avatarUrl)),
   };
 }
 

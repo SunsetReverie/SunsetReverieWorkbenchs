@@ -69,40 +69,10 @@ defineProps<{
 
 .set-control {
   flex: none;
-
-  /* 下沉样式：槽位里的原生控件保持全站一致的外观，
-     不必在每个用到的地方重复写一遍 */
-  :deep(select),
-  :deep(input[type='text']),
-  :deep(input[type='number']),
-  :deep(input[type='password']) {
-    height: 34px;
-    padding: 0 11px;
-    border-radius: @radius-md;
-
-    font-family: var(--wb-font-family);
-    font-size: 12.5px;
-    color: var(--wb-color-text-1);
-
-    background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
-    border: 1px solid var(--wb-glass-border-soft);
-
-    .focus-ring();
-  }
-
-  :deep(select) {
-    min-width: 130px;
-    cursor: pointer;
-  }
 }
 
 .is-stacked .set-control {
   width: 100%;
-
-  :deep(select),
-  :deep(input) {
-    width: 100%;
-  }
 }
 
 /* 窄屏：控件换行到下一行，否则说明文字会被挤成一列单字 */

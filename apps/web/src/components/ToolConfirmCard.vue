@@ -19,6 +19,14 @@ import type { ToolCard } from '../stores/ai';
 
 const props = defineProps<{
   card: ToolCard;
+  /**
+   * 是否以紧凑模式展示（设置 › AI 助手 › 工具调用卡片 =「折叠为一行」）。
+   *
+   * 只把**已结束**的卡片折叠成一行摘要，点击展开完整内容；
+   * 待确认（pending）的卡片永远完整展示 —— 需要用户决策的东西不能被折叠掉，
+   * 否则「二次确认」就退化成了盲签。
+   */
+  compact?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +40,21 @@ const emit = defineEmits<{
 
 /** 参数是否展开 */
 const argsOpen = ref(false);
+
+/** 紧凑模式下完整卡片是否展开（false 时显示一行摘要） */
+const compactExpanded = ref(false);
+
+/**
+ * 紧凑模式当前是否渲染为一行摘要。
+ *
+ * 待确认卡片不折叠：它是「这里需要你决定」的提示，折成一行等于弱化到看不见。
+ */
+const compactRowVisible = computed(
+  () => props.compact && !compactExpanded.value && props.card.status !== 'pending',
+);
+
+/** 一行摘要的正文：优先执行结果（如「找到 0 篇笔记」），还没有结果时用影响范围摘要 */
+const rowText = computed(() => props.card.result || props.card.summary);
 
 /** 撤销窗口：文档规定 10 秒（界面侧的可用性设计，见服务端注释） */
 const UNDO_WINDOW_MS = 10_000;
@@ -161,6 +184,13 @@ const statusLabel = computed(() => {
  * （卡片是唯一展示工具名的地方）。
  */
 const TOOL_LABELS: Record<string, string> = {
+  search_all: '全库检索',
+  search_notes: '搜索笔记',
+  get_note: '读取笔记',
+  list_todos: '查看待办',
+  get_stats: '查看统计',
+  list_bookmarks: '查看收藏',
+  list_bookmark_categories: '查看收藏分类',
   fetch_url: '读取网页',
   create_todo: '创建待办',
   update_todo: '修改待办',
@@ -168,6 +198,8 @@ const TOOL_LABELS: Record<string, string> = {
   create_note: '创建笔记',
   append_note: '追加笔记内容',
   create_bookmark: '新建收藏',
+  save_memory: '保存记忆',
+  delete_memory: '删除记忆',
 };
 
 /** 展示用的工具名 */
@@ -178,11 +210,37 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
 </script>
 
 <template>
-  <div class="tool-card" :class="[`is-${card.status}`, { 'is-read': card.kind === 'read' }]">
+  <!--
+    紧凑模式的一行摘要：整行可点，展开下面的完整卡片。
+    只覆盖已结束的卡片；待确认的始终走完整结构（见 compactRowVisible 的注释）。
+  -->
+  <button
+    v-if="compactRowVisible"
+    class="tool-card tool-card--row"
+    :class="[`is-${card.status}`, { 'is-read': card.kind === 'read' }]"
+    type="button"
+    @click="compactExpanded = true"
+  >
+    <WbIcon :name="card.kind === 'read' ? 'eye' : 'check'" :size="13" />
+    <span class="tool-card__row-name">{{ toolLabel }}</span>
+    <span class="tool-card__row-text">{{ rowText }}</span>
+    <span class="tool-card__badge">{{ statusLabel }}</span>
+  </button>
+
+  <div v-else class="tool-card" :class="[`is-${card.status}`, { 'is-read': card.kind === 'read' }]">
     <header class="tool-card__head">
       <WbIcon :name="isPending ? 'alert' : card.kind === 'read' ? 'eye' : 'check'" :size="14" />
       <span class="tool-card__name">{{ toolLabel }}</span>
       <span class="tool-card__badge">{{ statusLabel }}</span>
+      <!-- 紧凑模式展开后给一个收起入口，不然只能靠刷新页面回到一行 -->
+      <button
+        v-if="compact"
+        class="tool-card__collapse"
+        type="button"
+        @click="compactExpanded = false"
+      >
+        收起
+      </button>
     </header>
 
     <!-- 影响范围：服务端用**已校验的参数**生成，与实际执行的一致 -->
@@ -352,5 +410,62 @@ const argsJson = computed(() => JSON.stringify(props.card.arguments, null, 2));
   margin-top: 6px;
   font-size: 11px;
   color: var(--wb-color-text-3);
+}
+
+/* ---- 紧凑模式：一行摘要 ---- */
+
+/* 继承 .tool-card 的圆角/边框/玻璃底，这里只做「压扁成一行」与 button 重置 */
+.tool-card--row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  width: 100%;
+  padding: 7px 11px;
+
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--wb-color-text-2);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+  }
+}
+
+.tool-card__row-name {
+  flex: none;
+
+  font-weight: 600;
+  color: var(--wb-color-text-1);
+}
+
+/* 结果/摘要过长时省略号收尾，一行的高度不能被内容撑开 */
+.tool-card__row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tool-card__collapse {
+  padding: 2px 6px;
+  border-radius: @radius-sm;
+
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--wb-color-text-3);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-2);
+  }
 }
 </style>

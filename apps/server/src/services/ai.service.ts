@@ -7,16 +7,25 @@ import {
 import {
   ERROR_CODES,
   SSE_EVENTS,
+  type AiErrorKind,
   type ChatMessage,
+  type ErrorCode,
   type ChatSession,
+  type FetchModelsInput,
   type SendMessageInput,
   type ChatSessionListQuery,
+  type Settings,
   type SseError,
   type ToolCall,
 } from '@workbench/shared';
 import { getEnv } from '../config/env';
 import { AppError, errors } from '../lib/errors';
-import { UpstreamError, chatCompletion } from '../lib/ai/provider';
+import {
+  UpstreamError,
+  chatCompletion,
+  fetchModels,
+  type ProviderConfig,
+} from '../lib/ai/provider';
 import { availableTools, findTool, toolDefinitions } from '../lib/ai/tools';
 import { ulid } from '../lib/ulid';
 import * as aiRepo from '../repositories/ai.repo';
@@ -28,6 +37,7 @@ import {
   resolveDanglingToolCalls,
   type ToolCallEvent,
 } from './ai-tool.service';
+import * as aiMemoryService from './ai-memory.service';
 import { getSettings } from './settings.service';
 
 /**
@@ -48,6 +58,79 @@ const MODEL_CONTEXT_TOKENS = 32_000;
 
 /** 给模型回复预留的额度 */
 const REPLY_RESERVE_TOKENS = 4_000;
+
+/**
+ * 解析当前生效的供应商配置。
+ *
+ * 优先用设置里「正在使用」的档案（界面可配 Key / 地址 / 模型）；
+ * 档案不存在、Key 为空时回落 `.env` —— 老用户升级后无感，
+ * 桌面端（没有可编辑的 .env）则必须走档案。
+ *
+ * @param settings 当前设置
+ * @returns 实际生效的供应商配置
+ */
+function resolveAiConfig(settings: Settings): ProviderConfig {
+  const activeId = settings['ai.activeProfileId'];
+  const profile = settings['ai.profiles'].find((item) => item.id === activeId);
+
+  if (profile && profile.apiKey.trim() !== '') {
+    return {
+      provider: profile.provider,
+      baseUrl: profile.baseUrl,
+      apiKey: profile.apiKey,
+      model: profile.model,
+    };
+  }
+
+  const env = getEnv();
+  return {
+    provider: env.AI_PROVIDER,
+    baseUrl: env.AI_BASE_URL,
+    apiKey: env.AI_API_KEY,
+    model: env.AI_MODEL,
+  };
+}
+
+/** UpstreamError 分类 → 业务错误码（JSON 接口用；SSE 走各自的事件通道） */
+const UPSTREAM_ERROR_CODES: Record<AiErrorKind, ErrorCode> = {
+  not_configured: ERROR_CODES.AI_NOT_CONFIGURED,
+  rate_limited: ERROR_CODES.AI_RATE_LIMITED,
+  upstream: ERROR_CODES.AI_UPSTREAM_ERROR,
+  timeout: ERROR_CODES.AI_UPSTREAM_ERROR,
+  bad_request: ERROR_CODES.AI_UPSTREAM_ERROR,
+};
+
+/**
+ * 拉取供应商的模型列表（设置页「获取模型」）。
+ *
+ * 入参是**档案草稿**（可能还没保存），因此不走 resolveAiConfig，
+ * 直接用请求里带的 provider / baseUrl / apiKey 组装配置。
+ *
+ * @param input 档案草稿（provider / baseUrl / apiKey）
+ * @returns 模型 id 列表（去重、升序）
+ * @throws AppError Key 未填 / 上游失败（文案来自我们自己的映射，不含上游原文）
+ */
+export async function listModels(input: FetchModelsInput): Promise<string[]> {
+  const apiKey = input.apiKey.trim();
+  if (!apiKey) throw new AppError(ERROR_CODES.AI_NOT_CONFIGURED, '请先填写 API Key');
+
+  try {
+    // fetchModels 不用模型名，model 传空占位
+    return await fetchModels({
+      provider: input.provider,
+      baseUrl: input.baseUrl,
+      apiKey,
+      model: '',
+    });
+  } catch (error) {
+    // UpstreamError 是我们自己的归一化错误，翻译成业务错误码即可；
+    // 其余异常原样上抛，由全局错误处理器兜底
+    if (error instanceof UpstreamError) {
+      throw new AppError(UPSTREAM_ERROR_CODES[error.kind], error.message);
+    }
+    throw error;
+  }
+}
 
 /**
  * 进行中的生成：`assistantMessageId → AbortController`。
@@ -201,15 +284,15 @@ export function listSessions(query: ChatSessionListQuery): {
  * @returns 新建的会话
  */
 export function createSession(title?: string): ChatSession {
-  const env = getEnv();
   const now = Date.now();
+  // 快照当前生效的提供商与模型：之后换模型，历史仍能说清「这句是哪个模型答的」
+  const aiConfig = resolveAiConfig(getSettings());
 
   const row: aiRepo.SessionInsert = {
     id: ulid(now),
     title: title?.trim() || '新对话',
-    // 快照当前的提供商与模型：之后换模型，历史仍能说清「这句是哪个模型答的」
-    provider: env.AI_PROVIDER,
-    model: env.AI_MODEL,
+    provider: aiConfig.provider,
+    model: aiConfig.model,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
@@ -489,6 +572,8 @@ async function runGeneration(params: {
   const { sessionId, assistantId, controller, hooks } = params;
   const signal = controller.signal;
   const settings = getSettings();
+  /** 本次生成实际使用的供应商配置（档案优先，回落 .env） */
+  const aiConfig = resolveAiConfig(settings);
 
   /** 联网读取开关：工具下发、工具查找、提示词三处都要用它 */
   const webSearch = settings['ai.webSearch'] === true;
@@ -505,6 +590,8 @@ async function runGeneration(params: {
   const systemPrompt = buildSystemPrompt({
     webSearch,
     tools: availableTools({ webSearch }).map((tool) => tool.name),
+    // 用户记忆全量注入：让模型带着长期上下文回答（见 prompt.ts 的说明）
+    memories: aiMemoryService.listMemories(),
   });
 
   const truncated = truncateMessages(toContextMessages(params.history), {
@@ -581,9 +668,9 @@ async function runGeneration(params: {
         // 工具定义每次都带上：模型需要知道它这一轮还能用什么。
         // 关闭联网时 fetch_url 根本不会被下发
         tools: toolDefinitions({ webSearch }),
-        // 界面上的提供商与模型：不传下去的话这两个设置项存了也白存
-        provider: String(settings['ai.provider'] ?? ''),
-        model: String(settings['ai.model'] ?? ''),
+        // 生效的供应商配置（界面档案优先，回落 .env）：
+        // 不传下去的话设置里的 Key 与模型就是「存了但没用」
+        config: aiConfig,
         signal,
       })) {
         switch (event.type) {
@@ -883,7 +970,7 @@ export async function streamChat(
   hooks.onMeta({
     userMessageId,
     assistantMessageId: assistantId,
-    model: getEnv().AI_MODEL,
+    model: resolveAiConfig(getSettings()).model,
   });
 
   await runGeneration({
@@ -947,7 +1034,7 @@ export async function continueChat(
   hooks.onMeta({
     userMessageId: lastUser.id,
     assistantMessageId: assistantId,
-    model: getEnv().AI_MODEL,
+    model: resolveAiConfig(getSettings()).model,
   });
 
   await runGeneration({ sessionId, assistantId, history, controller, hooks });

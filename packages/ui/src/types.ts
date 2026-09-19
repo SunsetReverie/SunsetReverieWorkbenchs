@@ -77,4 +77,12 @@ export interface MenuItem {
   disabled?: boolean;
   /** 是否在本项之前插入分隔线（用于分组） */
   dividerBefore?: boolean;
+  /**
+   * 子菜单（**一层**，子项里再写 `children` 不会被渲染）。
+   *
+   * 带子项的项是「容器」：hover / 点击 / `→` 都只展开子菜单，
+   * **不抛 `select`** —— 容器自身没有动作，抛出去只会让调用方
+   * 收到一个它不认识的 key。
+   */
+  children?: MenuItem[];
 }
