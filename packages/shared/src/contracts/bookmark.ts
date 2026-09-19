@@ -135,3 +135,61 @@ export const BookmarkMeta = z.object({
   faviconUrl: z.string().nullable(),
 });
 export type BookmarkMeta = z.infer<typeof BookmarkMeta>;
+
+/* ==================== 批量导入 / 导出 ==================== */
+
+/**
+ * 批量导入的单条书签（来自浏览器书签 HTML 的解析结果）。
+ *
+ * 没有 description / favicon：浏览器书签文件里本来就没有这些信息，
+ * 导入也不抓元数据（`CreateBookmarkInput.fetchMeta: false` 的预留场景），
+ * 标题直接用书签条目的文本。
+ */
+export const ImportBookmarkItem = z.object({
+  /** 地址；服务端逐条规范化，非法的计入 invalid 而不是让整批失败 */
+  url: z.string().trim().min(1).max(2000),
+  /** 标题；书签条目的文本，可能为空 */
+  title: z.string().trim().max(300).optional(),
+  /**
+   * 来源文件夹名（浏览器书签的目录层级）。
+   * 与分类名同上限（50）：folderAsCategory 开启时它会被直接用作分类名。
+   */
+  folder: z.string().trim().min(1).max(50).optional(),
+});
+export type ImportBookmarkItem = z.infer<typeof ImportBookmarkItem>;
+
+/** 批量导入入参 */
+export const ImportBookmarksInput = z.object({
+  /** 待导入的书签；上限 2000 —— Fastify 默认 bodyLimit 1MB 内的安全余量 */
+  items: z.array(ImportBookmarkItem).min(1).max(2000),
+  /** 全部导入到该分类；null / 省略表示未分类 */
+  categoryId: z.string().max(64).nullable().optional(),
+  /**
+   * 是否按 `folder` 字段自动归类：同名分类不存在则创建。
+   * 开启时 `categoryId` 只对没有 folder 的条目生效。
+   */
+  folderAsCategory: z.boolean().optional(),
+});
+export type ImportBookmarksInput = z.infer<typeof ImportBookmarksInput>;
+
+/** 批量导入结果 */
+export const ImportBookmarksResult = z.object({
+  /** 成功导入的条数 */
+  imported: z.number().int().nonnegative(),
+  /** 因地址重复（含曾收藏后删除的）被跳过的条数 */
+  duplicates: z.number().int().nonnegative(),
+  /** 因地址非法（非 http/https 或格式错误）被跳过的条数 */
+  invalid: z.number().int().nonnegative(),
+  /** 本次按文件夹新建的分类数 */
+  categoriesCreated: z.number().int().nonnegative(),
+});
+export type ImportBookmarksResult = z.infer<typeof ImportBookmarksResult>;
+
+/** 导出结果（Netscape 书签 HTML，浏览器可直接导入） */
+export const BookmarksExport = z.object({
+  /** HTML 全文（`<!DOCTYPE NETSCAPE-Bookmark-file-1>` 开头） */
+  content: z.string(),
+  /** 导出的书签条数 */
+  count: z.number().int().nonnegative(),
+});
+export type BookmarksExport = z.infer<typeof BookmarksExport>;

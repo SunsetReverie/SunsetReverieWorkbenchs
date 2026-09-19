@@ -126,6 +126,19 @@ export function removeCategory(id: string): boolean {
   return Number(result.changes) > 0;
 }
 
+/**
+ * 按名字查分类（忽略大小写，与 `createCategory` 的判重规则一致）。
+ *
+ * 批量导入按文件夹归类时用：先查再建，避免同名分类重复创建。
+ *
+ * @param name 分类名
+ * @returns 分类行；不存在时为 null
+ */
+export function findCategoryByName(name: string): CategoryRow | null {
+  const rows = getDb().select().from(bookmarkCategories).all();
+  return rows.find((row) => row.name.toLowerCase() === name.toLowerCase()) ?? null;
+}
+
 /* ==================== 收藏 ==================== */
 
 /**
@@ -373,5 +386,22 @@ export function listAllForIndex(): Array<{
     })
     .from(bookmarks)
     .where(isNull(bookmarks.deletedAt))
+    .all();
+}
+
+/**
+ * 取全部未删除收藏（导出用）。
+ *
+ * 不分页：导出是「拿走全部」的语义，分页只会让调用方循环翻页。
+ * 按分类分组序 + 创建时间排序，让导出的 HTML 里同一分类的条目相邻。
+ *
+ * @returns 收藏行列表
+ */
+export function listAllForExport(): BookmarkRow[] {
+  return getDb()
+    .select()
+    .from(bookmarks)
+    .where(isNull(bookmarks.deletedAt))
+    .orderBy(sql`${bookmarks.categoryId} ASC NULLS FIRST`, sql`${bookmarks.createdAt} ASC`)
     .all();
 }

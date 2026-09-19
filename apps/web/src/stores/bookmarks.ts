@@ -4,7 +4,10 @@ import {
   type Bookmark,
   type BookmarkCategoryWithCount,
   type BookmarkMeta,
+  type BookmarksExport,
   type CreateBookmarkInput,
+  type ImportBookmarksInput,
+  type ImportBookmarksResult,
   type Paginated,
   type UpdateBookmarkInput,
 } from '@workbench/shared';
@@ -155,6 +158,31 @@ export const useBookmarksStore = defineStore('bookmarks', () => {
     await refresh();
   }
 
+  /* ==================== 批量导入 / 导出 ==================== */
+
+  /**
+   * 批量导入书签（浏览器书签 HTML 的解析结果）。
+   *
+   * 导入后全量刷新：新条目可能分布在任意分类，分类计数也会变。
+   *
+   * @param input 导入入参（条目 + 归类选项）
+   * @returns 导入统计（成功 / 重复跳过 / 非法跳过 / 新建分类数）
+   */
+  async function importBookmarks(input: ImportBookmarksInput): Promise<ImportBookmarksResult> {
+    const result = await api.post<ImportBookmarksResult>('/bookmarks/import', input);
+    await refresh();
+    return result;
+  }
+
+  /**
+   * 导出全部收藏（Netscape 书签 HTML）。
+   *
+   * @returns HTML 全文与条数（文件落盘由视图层负责）
+   */
+  async function exportBookmarks(): Promise<BookmarksExport> {
+    return api.get<BookmarksExport>('/bookmarks/export');
+  }
+
   /**
    * 用最新数据替换列表中的一项。
    *
@@ -269,6 +297,8 @@ export const useBookmarksStore = defineStore('bookmarks', () => {
     toggleStar,
     refreshMeta,
     remove,
+    importBookmarks,
+    exportBookmarks,
     setKeyword,
     setCategoryFilter,
     createCategory,

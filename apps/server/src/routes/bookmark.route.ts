@@ -4,6 +4,7 @@ import {
   CreateCategoryInput,
   FetchMetaInput,
   IdParam,
+  ImportBookmarksInput,
   UpdateBookmarkInput,
   UpdateCategoryInput,
 } from '@workbench/shared';
@@ -73,6 +74,23 @@ export async function bookmarkRoutes(app: AppFastify): Promise<void> {
     '/bookmarks/fetch-meta',
     { preHandler: requireAuth, schema: { body: FetchMetaInput } },
     async (request) => ok(await bookmarkService.previewMeta(request.body.url)),
+  );
+
+  /**
+   * 批量导入（浏览器书签 HTML 的解析结果）。
+   *
+   * 解析在前端完成（DOMParser 是现成的，后端不必引 HTML 解析器），
+   * 服务端只负责逐条规范化、查重与落库；单条失败只计数跳过。
+   */
+  app.post(
+    '/bookmarks/import',
+    { preHandler: requireAuth, schema: { body: ImportBookmarksInput } },
+    (request) => ok(bookmarkService.importBookmarks(request.body)),
+  );
+
+  /** 导出全部收藏（Netscape 书签 HTML，浏览器可直接导入） */
+  app.get('/bookmarks/export', { preHandler: requireAuth }, () =>
+    ok(bookmarkService.exportBookmarks()),
   );
 
   /** 详情 */

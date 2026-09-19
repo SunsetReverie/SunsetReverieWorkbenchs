@@ -16,6 +16,7 @@ import {
   type Tone,
 } from '@workbench/ui';
 import type { Bookmark, BookmarkMeta } from '@workbench/shared';
+import BookmarksImportDialog from '../components/BookmarksImportDialog.vue';
 import ContainerManager, { type ContainerItem } from '../components/ContainerManager.vue';
 import TagPicker from '../components/TagPicker.vue';
 import { useBookmarksStore } from '../stores/bookmarks';
@@ -113,6 +114,38 @@ function tagToneOf(id: string): Tone {
 
 /** 分类管理面板 */
 const managingCategories = ref(false);
+
+/** 批量导入弹层 */
+const importOpen = ref(false);
+
+/** 是否正在导出 */
+const exporting = ref(false);
+
+/**
+ * 导出全部收藏为 Netscape 书签 HTML 并触发下载。
+ *
+ * 后端生成 HTML（数据权威、全量），这里只负责把字符串落成文件；
+ * 走 API 封装而不是 `<a href>` 直链，鉴权与错误处理保持一致。
+ */
+async function exportAll(): Promise<void> {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const result = await store.exportBookmarks();
+    const blob = new Blob([result.content], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `bookmarks-${new Date().toISOString().slice(0, 10)}.html`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    toast.success(`已导出 ${result.count} 条收藏`);
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '导出失败');
+  } finally {
+    exporting.value = false;
+  }
+}
 
 /**
  * 交给管理面板的容器列表。
@@ -385,6 +418,14 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
             clearable
           />
         </div>
+        <WbButton variant="ghost" size="sm" @click="importOpen = true">
+          <template #icon><WbIcon name="upload" :size="14" /></template>
+          导入
+        </WbButton>
+        <WbButton variant="ghost" size="sm" :loading="exporting" @click="exportAll">
+          <template #icon><WbIcon name="download" :size="14" /></template>
+          导出
+        </WbButton>
         <WbButton @click="openCreate">
           <template #icon><WbIcon name="plus" :size="15" /></template>
           新建收藏
@@ -585,6 +626,8 @@ async function refreshMeta(bookmark: Bookmark): Promise<void> {
       :on-rename="onRenameCategory"
       :on-remove="onRemoveCategory"
     />
+
+    <BookmarksImportDialog v-model="importOpen" />
   </div>
 </template>
 
