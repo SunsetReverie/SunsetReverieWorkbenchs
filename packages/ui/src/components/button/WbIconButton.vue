@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WbIcon from '../icon/WbIcon.vue';
+import WbTooltip from '../tooltip/WbTooltip.vue';
 import type { IconName } from '../../icons/icons';
 import type { Size } from '../../types';
 
@@ -19,6 +20,12 @@ interface Props {
   active?: boolean;
   /** 禁用 */
   disabled?: boolean;
+  /**
+   * 悬停 / 键盘聚焦的提示文案（WbTooltip 渲染）。
+   * 传入后**不再渲染原生 title** —— 两者同时出现会双重提示；
+   * 不传则维持原生 title 行为，未迁移的使用处零影响。
+   */
+  tooltip?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -49,18 +56,25 @@ function handleClick(event: MouseEvent): void {
 </script>
 
 <template>
-  <button
-    class="wb-icon-button wb-glass"
-    :class="[`wb-icon-button--${size}`, { 'wb-icon-button--active': active }]"
-    type="button"
-    :disabled="disabled"
-    :aria-label="label"
-    :aria-pressed="active || undefined"
-    :title="label"
-    @click="handleClick"
-  >
-    <WbIcon :name="icon" :size="iconSize[size]" />
-  </button>
+  <!--
+    tooltip 启用时用 WbTooltip 替代原生 title：
+    原生 title 延迟长、样式不可控；且两者同时出现会双重提示。
+    WbTooltip 关闭态（disabled）不渲染浮层，未传 tooltip 的使用处行为不变。
+  -->
+  <WbTooltip :content="tooltip ?? ''" :disabled="tooltip === undefined">
+    <button
+      class="wb-icon-button wb-glass"
+      :class="[`wb-icon-button--${size}`, { 'wb-icon-button--active': active }]"
+      type="button"
+      :disabled="disabled"
+      :aria-label="label"
+      :aria-pressed="active || undefined"
+      :title="tooltip === undefined ? label : undefined"
+      @click="handleClick"
+    >
+      <WbIcon :name="icon" :size="iconSize[size]" />
+    </button>
+  </WbTooltip>
 </template>
 
 <style scoped lang="less">

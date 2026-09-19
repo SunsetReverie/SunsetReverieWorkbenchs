@@ -754,28 +754,74 @@ function formatWords(count: number): string {
               工具属于编辑器，不属于标题。
             -->
             <div class="editor-toolbar" role="toolbar" aria-label="Markdown 格式">
-              <WbIconButton icon="bold" label="加粗" size="sm" @click="onToolbar('bold')" />
-              <WbIconButton icon="italic" label="斜体" size="sm" @click="onToolbar('italic')" />
+              <!-- tooltip 带 Markdown 语法示例：比单纯重复按钮名更有用 -->
+              <WbIconButton
+                icon="bold"
+                label="加粗"
+                tooltip="加粗 **文本**"
+                size="sm"
+                @click="onToolbar('bold')"
+              />
+              <WbIconButton
+                icon="italic"
+                label="斜体"
+                tooltip="斜体 *文本*"
+                size="sm"
+                @click="onToolbar('italic')"
+              />
               <WbIconButton
                 icon="strikethrough"
                 label="删除线"
+                tooltip="删除线 ~~文本~~"
                 size="sm"
                 @click="onToolbar('strike')"
               />
               <WbIconButton
                 icon="code"
                 label="行内代码"
+                tooltip="行内代码 `代码`"
                 size="sm"
                 @click="onToolbar('inline-code')"
               />
-              <WbIconButton icon="heading" label="标题" size="sm" @click="onToolbar('heading')" />
-              <WbIconButton icon="quote" label="引用" size="sm" @click="onToolbar('quote')" />
-              <WbIconButton icon="list-ul" label="无序列表" size="sm" @click="onToolbar('ul')" />
-              <WbIconButton icon="list-ol" label="有序列表" size="sm" @click="onToolbar('ol')" />
-              <WbIconButton icon="link" label="链接" size="sm" @click="onToolbar('link')" />
+              <WbIconButton
+                icon="heading"
+                label="标题"
+                tooltip="标题 ## 文字"
+                size="sm"
+                @click="onToolbar('heading')"
+              />
+              <WbIconButton
+                icon="quote"
+                label="引用"
+                tooltip="引用 > 文字"
+                size="sm"
+                @click="onToolbar('quote')"
+              />
+              <WbIconButton
+                icon="list-ul"
+                label="无序列表"
+                tooltip="无序列表 - 项目"
+                size="sm"
+                @click="onToolbar('ul')"
+              />
+              <WbIconButton
+                icon="list-ol"
+                label="有序列表"
+                tooltip="有序列表 1. 项目"
+                size="sm"
+                @click="onToolbar('ol')"
+              />
+              <WbIconButton
+                icon="link"
+                label="链接"
+                tooltip="链接 [文字](url)"
+                size="sm"
+                @click="onToolbar('link')"
+              />
               <WbIconButton
                 icon="braces"
                 label="代码块"
+                tooltip="代码块 ``` 围栏包裹"
                 size="sm"
                 @click="onToolbar('codeblock')"
               />
@@ -933,6 +979,13 @@ function formatWords(count: number): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
+
+  /*
+   * 预留 hover 右移的位移空间：列表项撑满内容区，右移 2px 会溢出
+   * 滚动容器（选中项的贴边描边尤其明显）。留出 2px 后所有项的
+   * 位移动画都能完整呈现，不再触发横向溢出/裁剪。
+   */
+  padding-right: 2px;
 }
 
 .side-empty {
@@ -967,6 +1020,8 @@ function formatWords(count: number): string {
 }
 
 .note-item.is-active {
+  /* 选中态：淡主色底 + 贴边描边；hover 右移与普通项一致
+     （.side-list 已预留 2px 位移空间，描边不会再被推出容器） */
   background: color-mix(in srgb, var(--wb-color-primary) 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-color-primary) 34%, transparent);
 }
