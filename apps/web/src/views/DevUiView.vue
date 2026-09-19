@@ -220,6 +220,18 @@ const currentAccentLabel = computed(
 function pickAccent(key: AccentKey): void {
   theme.setAccent(key);
 }
+
+/**
+ * 「9 配色 × 亮暗」完整矩阵：18 格扁平列表（同配色的亮暗两格相邻）。
+ *
+ * 每格同时自带 data-accent + data-theme，theme-var.less 的变量块都是
+ * 纯属性选择器（[data-accent='x'] / [data-theme='dark']），会直接命中
+ * 格子就地重设全部变量 —— 命中逻辑与 html 上完全一致，所以每格都是
+ * 该组合的**真实渲染**，不需要真的切换页面主题。
+ */
+const ACCENT_THEME_MATRIX = ACCENT_DESCRIPTORS.flatMap((accent) =>
+  (['light', 'dark'] as const).map((mode) => ({ accent, mode })),
+);
 </script>
 
 <template>
@@ -303,20 +315,31 @@ function pickAccent(key: AccentKey): void {
       </div>
     </section>
 
-    <!-- ================= 亮暗对照 ================= -->
+    <!-- ================= 9 配色 × 亮暗 完整矩阵 ================= -->
     <section class="sec">
       <div class="sec-head">
-        <div class="sec-title">亮暗对照（当前配色）</div>
-        <div class="sec-desc">同一套配色在两种主题下的表现，检查对比度与文字可读性</div>
+        <div class="sec-title">9 套配色 × 亮暗（完整矩阵）</div>
+        <div class="sec-desc">
+          18 格 = 9 配色 × 亮暗，每格自带 data-accent + data-theme 就地重设变量， 是该组合的真实渲染
+          —— 同配色的亮暗两格相邻，方便对比
+        </div>
       </div>
-      <div class="contrast">
-        <div v-for="mode in ['light', 'dark'] as const" :key="mode" class="tile" :data-theme="mode">
+      <div class="contrast contrast--full">
+        <div
+          v-for="cell in ACCENT_THEME_MATRIX"
+          :key="`${cell.accent.key}-${cell.mode}`"
+          class="tile"
+          :data-accent="cell.accent.key"
+          :data-theme="cell.mode"
+        >
           <div class="wb-bg" aria-hidden="true">
             <div class="wb-blob wb-blob--1" />
             <div class="wb-blob wb-blob--3" />
           </div>
           <div class="tile__inner">
-            <div class="tile__name">{{ mode === 'light' ? '浅色' : '深色' }}</div>
+            <div class="tile__name">
+              {{ cell.accent.label }} · {{ cell.mode === 'light' ? '浅色' : '深色' }}
+            </div>
             <div class="tile__glass wb-glass">
               <div class="tile__glass-title">标题文字</div>
               <div class="tile__glass-sub">辅助说明文字 · 12px</div>
@@ -941,6 +964,11 @@ function pickAccent(key: AccentKey): void {
   .bp-sm({
     grid-template-columns: repeat(2, minmax(0, 1fr));
   });
+}
+
+/* 完整矩阵（18 格）：自适应列数，同配色的亮暗两格按顺序天然相邻 */
+.contrast--full {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
 }
 
 .tile {
