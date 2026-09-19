@@ -255,15 +255,17 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 
 ### 3.5 收藏 `/bookmarks`
 
-| 方法   | 路径                        | 说明                                                                                                     |
-| ------ | --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| GET    | `/bookmarks`                | `?categoryId=`、`?tagIds=`、`?starred=`、`?q=`、分页                                                     |
-| POST   | `/bookmarks`                | 创建。`{ url, title?, description?, categoryId?, tagIds? }`；`url_key` 重复返回 409                      |
-| PATCH  | `/bookmarks/:id`            | 更新                                                                                                     |
-| DELETE | `/bookmarks/:id`            | 软删除                                                                                                   |
-| POST   | `/bookmarks/:id/star`       | 星标切换                                                                                                 |
-| POST   | `/bookmarks/fetch-meta`     | **预抓取**（不落库），用于「新建收藏」表单预填。`{ url }` → `{ title, description, domain, faviconUrl }` |
-| POST   | `/bookmarks/:id/fetch-meta` | **刷新**并写库，用于修正失效信息                                                                         |
+| 方法   | 路径                        | 说明                                                                                                                                                                                                             |
+| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/bookmarks`                | `?categoryId=`、`?tagIds=`、`?starred=`、`?q=`、分页                                                                                                                                                             |
+| POST   | `/bookmarks`                | 创建。`{ url, title?, description?, categoryId?, tagIds? }`；`url_key` 重复返回 409                                                                                                                              |
+| PATCH  | `/bookmarks/:id`            | 更新                                                                                                                                                                                                             |
+| DELETE | `/bookmarks/:id`            | 软删除                                                                                                                                                                                                           |
+| POST   | `/bookmarks/:id/star`       | 星标切换                                                                                                                                                                                                         |
+| POST   | `/bookmarks/fetch-meta`     | **预抓取**（不落库），用于「新建收藏」表单预填。`{ url }` → `{ title, description, domain, faviconUrl }`                                                                                                         |
+| POST   | `/bookmarks/:id/fetch-meta` | **刷新**并写库，用于修正失效信息                                                                                                                                                                                 |
+| POST   | `/bookmarks/import`         | **批量导入**（浏览器书签 HTML 的前端解析结果）。`{ items: [{ url, title?, folder? }], categoryId?, folderAsCategory? }` → `{ imported, duplicates, invalid, categoriesCreated }`；单条失败只计数跳过，不抓元数据 |
+| GET    | `/bookmarks/export`         | **导出全部**为 Netscape 书签 HTML（浏览器可直接导入）。→ `{ content, count }`；分类映射为文件夹，未分类放顶层                                                                                                    |
 
 > 抓取安全：仅允许 `http/https`；禁止解析到内网/回环地址（SSRF 防护，见 `docs/工程规范与交付.md` §5）；
 > 超时 8s、响应体上限 512 KB、只读 `<head>`；抓取失败不阻塞收藏创建，`meta_status='failed'`。
@@ -283,9 +285,13 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 | POST   | `/files/:id/star`         | 星标切换                                                                                                          |
 | GET    | `/files/:id/raw`          | 鉴权读取文件流。`?disposition=inline\|attachment`，支持 `Range` 请求（图片/PDF 预览需要）                         |
 | GET    | `/files/storage-overview` | 存储概览：总量、按分类/类型占比（对应设计稿「存储概览」条）                                                       |
+| GET    | `/files/trash`            | 回收站列表：`?q=`、分页，按删除时间倒序，条目含 `deletedAt`                                                       |
+| POST   | `/files/trash/empty`      | 清空回收站，响应 `{ removed, freedBytes }`                                                                        |
+| POST   | `/files/:id/restore`      | 从回收站恢复（磁盘文件已丢失时拒绝，记录保留在回收站）                                                            |
+| DELETE | `/files/:id/purge`        | 彻底删除单个（磁盘与记录一起删，不可恢复）                                                                        |
 
 **上传约束**：单文件 ≤ 200 MB；扩展名白名单（图片 / 文档 / 压缩包 / 代码文本四类）；MIME 以**嗅探结果**为准而非客户端声明；落盘用 `YYYY/MM/<ulid>.<ext>`，原始文件名只存库（防路径穿越）。
-**物理删除**：软删除后文件仍保留 7 天（回收站语义），由 `pnpm gc:files` 清理，避免误删即丢。
+**物理删除**：软删除后文件仍保留 7 天（回收站语义，界面入口在「存储概览 → 回收站」），由 `pnpm gc:files` 清理，避免误删即丢。
 
 ### 3.8 文件文件夹 `/file-folders`
 
