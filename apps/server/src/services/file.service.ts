@@ -19,6 +19,9 @@ import {
   type FileListQuery,
   type Paginated,
   type StorageOverview,
+  type TrashEmptyResult,
+  type TrashListQuery,
+  type TrashedFile,
   type UpdateFileInput,
   type CreateFileFolderInput,
   type UpdateFileFolderInput,
@@ -458,6 +461,108 @@ export function updateFile(id: string, input: UpdateFileInput): FileItem {
 export function deleteFile(id: string): void {
   if (!fileRepo.softDelete(id, Date.now())) throw errors.notFound('文件');
   unindexEntity('file', id);
+}
+
+/* ==================== 回收站 ==================== */
+
+/**
+ * 文件行 → 回收站 DTO。
+ *
+ * 查询条件已保证 `deletedAt` 非空，`??` 只是让类型闭合的兜底
+ * （真走到它说明数据被外部改坏，此时用更新时间代替也比 0 强）。
+ *
+ * @param row 文件行
+ * @returns 回收站文件对象
+ */
+function toTrashDto(row: fileRepo.FileRow): TrashedFile {
+  return { ...toDto(row), deletedAt: row.deletedAt ?? row.updatedAt };
+}
+
+/**
+ * 回收站列表。
+ *
+ * @param query 查询参数（分页 + 文件名搜索）
+ * @returns 分页结果
+ */
+export function listTrash(query: TrashListQuery): Paginated<TrashedFile> {
+  const { rows, total } = fileRepo.listTrashed(query);
+  return { list: rows.map(toTrashDto), total, page: query.page, pageSize: query.pageSize };
+}
+
+/**
+ * 从回收站恢复文件。
+ *
+ * 恢复前先确认**磁盘文件还在**：保留期内物理文件本应存在，
+ * 但「记录在、文件没了」（手工清理过目录）的情况真实存在 ——
+ * 此时恢复出来的会是一条打不开的记录，不如明确拒绝。
+ *
+ * @param id 文件 id
+ * @returns 恢复后的文件
+ * @throws AppError(NOT_FOUND) 回收站中不存在该文件
+ * @throws AppError(STORAGE_ERROR) 物理文件已丢失，无法恢复
+ */
+export async function restoreFile(id: string): Promise<FileItem> {
+  const row = fileRepo.findTrashedById(id);
+  if (!row) throw errors.notFound('回收站中的文件');
+
+  const onDisk = await statStoredFile(row.storagePath);
+  if (onDisk === null) {
+    throw new AppError(ERROR_CODES.STORAGE_ERROR, '文件已丢失（磁盘上找不到），无法恢复');
+  }
+
+  fileRepo.restore(id, { updatedAt: Date.now() });
+
+  const restored = fileRepo.findById(id);
+  if (!restored) throw errors.notFound('文件');
+
+  indexFile(restored);
+  return toDto(restored);
+}
+
+/**
+ * 彻底删除单个回收站文件（磁盘与数据库记录一起删，**不可恢复**）。
+ *
+ * 顺序刻意是「先删磁盘、再删记录」：万一删记录前进程被杀，
+ * 留下的是一条「文件没了」的回收站记录（用户还能看到并重试），
+ * 而不是一条指向已删除文件的悬空记录。
+ *
+ * @param id 文件 id
+ * @throws AppError(NOT_FOUND) 回收站中不存在该文件
+ */
+export async function purgeFile(id: string): Promise<void> {
+  const row = fileRepo.findTrashedById(id);
+  if (!row) throw errors.notFound('回收站中的文件');
+
+  await removeStoredFile(row.storagePath);
+  fileRepo.hardDelete([id]);
+  // 软删时已移出索引；这里再删一次是幂等的兜底，防止任何路径漏删
+  unindexEntity('file', id);
+}
+
+/**
+ * 清空回收站。
+ *
+ * 与 `purgeFile` 同序：先把磁盘文件全部删掉并累计释放字节数，
+ * **最后**才删数据库记录 —— 中途失败时最多留下几条「文件已丢」的记录，
+ * 不会出现记录没了、文件却还占着磁盘的孤儿。
+ *
+ * @returns 删除数量与释放的字节数
+ */
+export async function emptyTrash(): Promise<TrashEmptyResult> {
+  const rows = fileRepo.listAllTrashed();
+
+  let freedBytes = 0;
+  for (const row of rows) {
+    const size = await statStoredFile(row.storagePath);
+    if (size !== null) {
+      await removeStoredFile(row.storagePath);
+      freedBytes += size;
+    }
+  }
+
+  fileRepo.hardDelete(rows.map((row) => row.id));
+
+  return { removed: rows.length, freedBytes };
 }
 
 /**

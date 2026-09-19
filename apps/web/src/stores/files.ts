@@ -6,6 +6,8 @@ import {
   type FileListQuery,
   type Paginated,
   type StorageOverview,
+  type TrashEmptyResult,
+  type TrashedFile,
   type UpdateFileInput,
   type UploadResult,
 } from '@workbench/shared';
@@ -156,6 +158,69 @@ export const useFilesStore = defineStore('files', () => {
     await refresh();
   }
 
+  /* ==================== 回收站 ==================== */
+
+  /** 回收站列表（按删除时间倒序） */
+  const trash = ref<TrashedFile[]>([]);
+  /** 回收站中的文件总数 */
+  const trashTotal = ref(0);
+  /** 是否正在拉取回收站 */
+  const trashLoading = ref(false);
+
+  /**
+   * 拉取回收站列表。
+   *
+   * 单页取到接口上限 100 条：回收站是「待清理」的暂存区，
+   * 正常不会堆积太多；真超过时以 `trashTotal` 提示总数，
+   * 超龄的本来就该交给 `pnpm gc:files`，而不是让人在界面里翻页。
+   */
+  async function fetchTrash(): Promise<void> {
+    trashLoading.value = true;
+    try {
+      const result = await api.get<Paginated<TrashedFile>>('/files/trash', { pageSize: 100 });
+      trash.value = result.list;
+      trashTotal.value = result.total;
+    } catch (error) {
+      listError.value = error instanceof Error ? error.message : '加载回收站失败';
+    } finally {
+      trashLoading.value = false;
+    }
+  }
+
+  /**
+   * 从回收站恢复文件。
+   *
+   * 恢复后主列表、侧栏统计与回收站都要刷新：
+   * 文件可能带着原文件夹回来，文件夹的计数会变。
+   *
+   * @param id 文件 id
+   */
+  async function restoreFromTrash(id: string): Promise<void> {
+    await api.post<FileItem>(`/files/${id}/restore`);
+    await Promise.all([fetchTrash(), refresh()]);
+  }
+
+  /**
+   * 彻底删除回收站中的单个文件（不可恢复）。
+   *
+   * @param id 文件 id
+   */
+  async function purgeFromTrash(id: string): Promise<void> {
+    await api.delete(`/files/${id}/purge`);
+    await Promise.all([fetchTrash(), fetchSideData()]);
+  }
+
+  /**
+   * 清空回收站。
+   *
+   * @returns 删除数量与释放的字节数（供提示文案使用）
+   */
+  async function emptyTrash(): Promise<TrashEmptyResult> {
+    const result = await api.post<TrashEmptyResult>('/files/trash/empty');
+    await Promise.all([fetchTrash(), fetchSideData()]);
+    return result;
+  }
+
   /**
    * 构造可预览的地址。
    *
@@ -261,6 +326,8 @@ export const useFilesStore = defineStore('files', () => {
     categoryFilter.value = null;
     folderFilter.value = null;
     starredOnly.value = false;
+    trash.value = [];
+    trashTotal.value = 0;
     listError.value = null;
   }
 
@@ -282,6 +349,13 @@ export const useFilesStore = defineStore('files', () => {
     update,
     toggleStar,
     remove,
+    trash,
+    trashTotal,
+    trashLoading,
+    fetchTrash,
+    restoreFromTrash,
+    purgeFromTrash,
+    emptyTrash,
     rawUrl,
     setKeyword,
     setCategory,

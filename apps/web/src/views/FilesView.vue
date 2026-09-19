@@ -14,6 +14,7 @@ import {
 } from '@workbench/ui';
 import type { FileCategory, FileItem } from '@workbench/shared';
 import ContainerManager, { type ContainerItem } from '../components/ContainerManager.vue';
+import FilesTrashDialog from '../components/FilesTrashDialog.vue';
 import { useFilesStore } from '../stores/files';
 
 const store = useFilesStore();
@@ -22,6 +23,9 @@ const store = useFilesStore();
 
 /** 文件夹管理面板 */
 const managingFolders = ref(false);
+
+/** 回收站弹层 */
+const trashOpen = ref(false);
 
 /** 面板只认 `{ id, name, count }` */
 const folderItems = computed<ContainerItem[]>(() =>
@@ -558,26 +562,38 @@ onBeforeUnmount(() => {
                 </template>
               </div>
             </div>
-            <!-- 列表 / 宫格切换：只管这张卡的展示形态 -->
-            <div class="view-toggle" role="group" aria-label="显示模式">
-              <button
-                type="button"
-                :class="{ 'is-active': viewMode === 'list' }"
-                :aria-pressed="viewMode === 'list'"
-                aria-label="列表显示"
-                @click="setViewMode('list')"
-              >
-                <WbIcon name="view-list" :size="15" />
+            <!-- 回收站入口 + 列表/宫格切换：回收站常驻可见，
+                 之前只藏在存储概览小字里（且有文件才显示），用户反馈找不到 -->
+            <div class="head-tools">
+              <button type="button" class="trash-entry" @click="trashOpen = true">
+                <WbIcon name="trash" :size="14" />
+                回收站
+                <span v-if="store.overview && store.overview.trashedCount > 0" class="trash-count">
+                  {{ store.overview.trashedCount }}
+                </span>
               </button>
-              <button
-                type="button"
-                :class="{ 'is-active': viewMode === 'grid' }"
-                :aria-pressed="viewMode === 'grid'"
-                aria-label="宫格显示"
-                @click="setViewMode('grid')"
-              >
-                <WbIcon name="view-grid" :size="15" />
-              </button>
+
+              <!-- 列表 / 宫格切换：只管这张卡的展示形态 -->
+              <div class="view-toggle" role="group" aria-label="显示模式">
+                <button
+                  type="button"
+                  :class="{ 'is-active': viewMode === 'list' }"
+                  :aria-pressed="viewMode === 'list'"
+                  aria-label="列表显示"
+                  @click="setViewMode('list')"
+                >
+                  <WbIcon name="view-list" :size="15" />
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': viewMode === 'grid' }"
+                  :aria-pressed="viewMode === 'grid'"
+                  aria-label="宫格显示"
+                  @click="setViewMode('grid')"
+                >
+                  <WbIcon name="view-grid" :size="15" />
+                </button>
+              </div>
             </div>
           </div>
         </template>
@@ -803,9 +819,12 @@ onBeforeUnmount(() => {
 
             <div class="storage-foot">
               <span>数据库 {{ formatBytes(store.overview.databaseBytes) }}</span>
-              <span v-if="store.overview.trashedCount > 0">
-                回收站 {{ store.overview.trashedCount }} 个
-              </span>
+              <!-- 次要入口：始终可点，有软删文件时附上数量 -->
+              <button type="button" class="storage-trash-link" @click="trashOpen = true">
+                回收站<template v-if="store.overview.trashedCount > 0">
+                  {{ store.overview.trashedCount }} 个
+                </template>
+              </button>
             </div>
           </template>
 
@@ -987,6 +1006,8 @@ onBeforeUnmount(() => {
       :on-rename="onRenameFolder"
       :on-remove="onRemoveFolder"
     />
+
+    <FilesTrashDialog v-model="trashOpen" />
   </div>
 </template>
 
@@ -1062,6 +1083,51 @@ onBeforeUnmount(() => {
 }
 
 .pill.is-active {
+  color: var(--wb-color-on-primary);
+  background: var(--wb-gradient);
+}
+
+/* ---- 卡头右侧工具区：回收站入口 + 视图切换 ---- */
+.head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* 回收站入口：与分类 pill 同语言的常驻按钮 */
+.trash-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: @radius-pill;
+
+  font-size: 12px;
+  color: var(--wb-color-text-2);
+  background: color-mix(in srgb, var(--wb-color-text-3) 10%, transparent);
+  cursor: pointer;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+  }
+}
+
+/* 数量徽标：有软删文件时才渲染 */
+.trash-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: @radius-pill;
+
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   color: var(--wb-color-on-primary);
   background: var(--wb-gradient);
 }
@@ -1512,6 +1578,21 @@ onBeforeUnmount(() => {
 
   font-size: 11.5px;
   color: var(--wb-color-text-3);
+}
+
+/* 回收站入口：沿用脚注的弱化文字，hover 提示可点（打开回收站弹层） */
+.storage-trash-link {
+  padding: 0;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--wb-color-primary);
+  }
 }
 
 /* ---- 快捷文件夹 / 星标文件（对齐设计稿 .row-list） ---- */

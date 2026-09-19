@@ -13,6 +13,7 @@ import {
   FileListQuery,
   IdParam,
   RawFileQuery,
+  TrashListQuery,
   UpdateFileInput,
   UpdateFileFolderInput,
   UploadFileQuery,
@@ -63,6 +64,38 @@ export async function fileRoutes(app: AppFastify): Promise<void> {
 
   app.get('/files/storage-overview', { preHandler: requireAuth }, async () =>
     ok(await fileService.storageOverview()),
+  );
+
+  /* ---------- 回收站 ---------- */
+
+  /**
+   * 回收站相关路由刻意注册在 `/files/:id` **之前**：
+   * Fastify 的静态段优先于参数段，顺序不影响匹配结果，
+   * 但放在一起并写明意图，能避免后来者把 `/files/trash` 误当成 `:id` 的冲突。
+   */
+  app.get(
+    '/files/trash',
+    { preHandler: requireAuth, schema: { querystring: TrashListQuery } },
+    (request) => ok(fileService.listTrash(request.query)),
+  );
+
+  app.post('/files/trash/empty', { preHandler: requireAuth }, async () =>
+    ok(await fileService.emptyTrash()),
+  );
+
+  app.post(
+    '/files/:id/restore',
+    { preHandler: requireAuth, schema: { params: IdParam } },
+    async (request) => ok(await fileService.restoreFile(request.params.id)),
+  );
+
+  app.delete(
+    '/files/:id/purge',
+    { preHandler: requireAuth, schema: { params: IdParam } },
+    async (request) => {
+      await fileService.purgeFile(request.params.id);
+      return okEmpty();
+    },
   );
 
   /* ---------- 列表与增删改 ---------- */

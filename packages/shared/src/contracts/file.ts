@@ -150,6 +150,36 @@ export const StorageOverview = z.object({
 });
 export type StorageOverview = z.infer<typeof StorageOverview>;
 
+/* ==================== 回收站 ==================== */
+
+/**
+ * 回收站中的文件。
+ *
+ * 在 `FileItem` 基础上补充 `deletedAt`：回收站列表的核心信息是
+ * 「什么时候删的」—— 用户据此判断还剩几天可以反悔（保留期 7 天）。
+ */
+export const TrashedFile = FileItem.extend({
+  /** 软删时间（Unix 毫秒）；超过保留期后由 `pnpm gc:files` 物理清理 */
+  deletedAt: z.number().int(),
+});
+export type TrashedFile = z.infer<typeof TrashedFile>;
+
+/** 回收站列表查询 */
+export const TrashListQuery = PaginationQuery.extend({
+  /** 按文件名模糊搜索 */
+  q: z.string().trim().max(200).optional(),
+});
+export type TrashListQuery = z.infer<typeof TrashListQuery>;
+
+/** 清空回收站的结果 */
+export const TrashEmptyResult = z.object({
+  /** 彻底删除的文件数 */
+  removed: z.number().int().nonnegative(),
+  /** 释放的磁盘字节数 */
+  freedBytes: z.number().int().nonnegative(),
+});
+export type TrashEmptyResult = z.infer<typeof TrashEmptyResult>;
+
 /**
  * 上传的查询参数。
  *

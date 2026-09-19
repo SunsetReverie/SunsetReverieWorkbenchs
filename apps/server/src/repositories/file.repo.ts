@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, isNotNull, isNull, like, sql, sum, type SQL } from 'drizzle-orm';
-import type { FileListQuery } from '@workbench/shared';
+import type { FileListQuery, TrashListQuery } from '@workbench/shared';
 import { getDb } from '../db';
 import { fileFolders, files } from '../db/schema';
 
@@ -371,4 +371,67 @@ export function trashedCount(): number {
     .where(isNotNull(files.deletedAt))
     .all()[0];
   return Number(row?.value ?? 0);
+}
+
+/* ==================== 回收站 ==================== */
+
+/**
+ * 按 id 查一个已软删的文件。
+ *
+ * 与 `findById` 相反：只匹配 `deletedAt` 非空的行。
+ * 恢复与彻底删除都只该作用于回收站里的东西，
+ * 对未删除的文件调这两个操作应当报「不存在」而不是静默成功。
+ *
+ * @param id 文件 id
+ * @returns 文件行；不存在或未删除返回 null
+ */
+export function findTrashedById(id: string): FileRow | null {
+  return (
+    getDb()
+      .select()
+      .from(files)
+      .where(and(eq(files.id, id), isNotNull(files.deletedAt)))
+      .limit(1)
+      .all()[0] ?? null
+  );
+}
+
+/**
+ * 分页列出回收站中的文件（按删除时间倒序，最近删的在前）。
+ *
+ * @param query 查询参数（分页 + 文件名模糊搜索）
+ * @returns 当前页的行与总数
+ */
+export function listTrashed(query: TrashListQuery): { rows: FileRow[]; total: number } {
+  const conditions: SQL[] = [isNotNull(files.deletedAt)];
+  if (query.q) conditions.push(like(files.name, `%${query.q}%`));
+  const where = and(...conditions);
+
+  const totalRow = getDb().select({ value: count() }).from(files).where(where).all()[0];
+  const total = Number(totalRow?.value ?? 0);
+
+  const rows = getDb()
+    .select()
+    .from(files)
+    .where(where)
+    .orderBy(sql`${files.deletedAt} DESC`)
+    .limit(query.pageSize)
+    .offset((query.page - 1) * query.pageSize)
+    .all();
+
+  return { rows, total };
+}
+
+/**
+ * 列出回收站中的全部文件（清空回收站用）。
+ *
+ * @returns 文件行列表（按删除时间倒序）
+ */
+export function listAllTrashed(): FileRow[] {
+  return getDb()
+    .select()
+    .from(files)
+    .where(isNotNull(files.deletedAt))
+    .orderBy(sql`${files.deletedAt} DESC`)
+    .all();
 }
