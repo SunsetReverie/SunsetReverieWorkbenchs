@@ -9,8 +9,8 @@
   "scripts": {
     "build": "esbuild src/main.ts src/preload.ts --bundle --platform=node --format=cjs --external:electron --outdir=dist && esbuild ../../apps/server/src/index.ts --bundle --platform=node --format=cjs --outfile=dist/server.cjs",
     "start": "pnpm build && electron dist/main.js",
-    "pack": "pnpm build && electron-builder",
-    "pack:dir": "pnpm build && electron-builder --dir",
+    "pack": "pnpm --filter @workbench/web build && pnpm build && electron-builder",
+    "pack:dir": "pnpm --filter @workbench/web build && pnpm build && electron-builder --dir",
     "icons": "node scripts/make-icons.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"

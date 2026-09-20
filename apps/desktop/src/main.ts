@@ -267,7 +267,8 @@ function createMainWindow(apiOrigin: string): BrowserWindow {
    *   否则应用会悄悄滞留在托盘里，让人以为早就关了。
    */
   win.on('close', (event) => {
-    if (!keepAlive || isQuitting) return;
+    // forceClosing 是「切换连接配置」这类主动关窗，必须放行
+    if (forceClosing.has(win) || !keepAlive || isQuitting) return;
 
     event.preventDefault();
     win.hide();
@@ -371,6 +372,46 @@ function hideToTray(): void {
 }
 
 /**
+ * 需要强制关闭的窗口（用于绕过「计时中收进托盘」的拦截）。
+ *
+ * 用 WeakSet 而不是一个全局布尔：多窗口（主窗口 + 向导窗口）下布尔会误伤另一个。
+ */
+const forceClosing = new WeakSet<BrowserWindow>();
+
+/**
+ * 强制关掉窗口。
+ *
+ * 切换连接配置时必须真的关掉：`close()` 在番茄钟计时中会走「收进托盘」分支，
+ * 结果是窗口只是被隐藏、引用却被清空 —— 既留下看不见的窗口，也会让
+ * `openInitialWindow()` 再建一个，最后变成「两个窗口，其中一个永远看不到」。
+ *
+ * @param win 目标窗口（可为 null 或已销毁）
+ */
+function forceClose(win: BrowserWindow | null): void {
+  if (!win || win.isDestroyed()) return;
+  forceClosing.add(win);
+  win.close();
+}
+
+/**
+ * 打开连接设置向导（从托盘菜单进入）。
+ *
+ * 先关主窗口再开向导：向导保存后会按新配置重新打开主窗口，
+ * 因此这一步是**换数据源**的入口，而不是叠加一个设置页。
+ */
+function openConnectionSetup(): void {
+  forceClose(mainWindow);
+  mainWindow = null;
+
+  if (setupWindow && !setupWindow.isDestroyed()) {
+    setupWindow.show();
+    setupWindow.focus();
+    return;
+  }
+  setupWindow = createSetupWindow();
+}
+
+/**
  * 切换主窗口显隐（点击托盘图标的惯例行为）。
  *
  * 窗口可能已经被关掉（无窗口时）—— 那就重新走一次打开流程，
@@ -422,6 +463,11 @@ function refreshTrayMenu(alwaysOnTop: boolean): void {
         type: 'checkbox',
         checked: alwaysOnTop,
         click: (item) => applyAlwaysOnTop(item.checked),
+      },
+      { type: 'separator' },
+      {
+        label: '连接设置…',
+        click: () => openConnectionSetup(),
       },
       { type: 'separator' },
       {
@@ -626,10 +672,13 @@ function registerIpc(): void {
     serverProcess?.kill();
     serverProcess = null;
 
-    setupWindow?.close();
+    // 用 forceClose 而不是 close：计时中普通关闭会走「收进托盘」分支，
+    // 窗口留下来、引用却被清空，之后又会新建一个 —— 变成看不见的重复窗口
+    forceClose(setupWindow);
     setupWindow = null;
-    mainWindow?.close();
+    forceClose(mainWindow);
     mainWindow = null;
+
     await openInitialWindow();
     return null;
   });
