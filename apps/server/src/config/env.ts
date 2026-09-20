@@ -15,6 +15,23 @@ import { z } from 'zod';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 /**
+ * 布尔开关（`.env` 里只能写 `true` 或 `false`）。
+ *
+ * 刻意**不用** `z.coerce.boolean()`：它是 `Boolean(value)`，而字符串 `"false"`
+ * 是**真值** —— 配置里写 false 却生效为 true，属于最难排查的一类静默失败
+ * （典型症状：以为关掉了某项保护，其实一直开着；或反之）。
+ *
+ * @param defaultValue 未配置时的取值
+ * @returns 解析为布尔的环境变量 schema
+ */
+function boolFlag(defaultValue: 'true' | 'false') {
+  return z
+    .enum(['true', 'false'], { message: '只能是 true 或 false' })
+    .default(defaultValue)
+    .transform((value) => value === 'true');
+}
+
+/**
  * 环境变量契约。
  *
  * 启动即校验：缺失或非法一律**直接退出**，不允许「跑起来才发现配错」——
@@ -28,6 +45,29 @@ const EnvSchema = z.object({
   /** 运行期数据目录（数据库 / 附件 / 备份 / 日志） */
   DATA_DIR: z.string().default('./data'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+
+  /**
+   * 会话 Cookie 是否带 `Secure`。
+   *
+   * 默认 `false`，因为本机是 `http://127.0.0.1` ——
+   * 带 `Secure` 的 Cookie 在 HTTP 下浏览器**根本不会发送**，
+   * 症状是「登录成功，但点下一页又回到登录页」，极易被误判成会话 bug。
+   *
+   * 部署到 HTTPS（由反代终止 TLS）后应置 `true`：
+   * 否则浏览器在明文请求里也会带上会话 Cookie。
+   */
+  COOKIE_SECURE: boolFlag('false'),
+
+  /**
+   * 是否信任反向代理传来的客户端地址（`X-Forwarded-For`）。
+   *
+   * 默认 `false`：直连场景下开启等于**允许客户端随便伪造 IP** ——
+   * 登录失败退避是按 IP 计数的，伪造 IP 即可绕过退避、无限次试密码。
+   *
+   * 放在 Nginx / Caddy 之后时置 `true`，`request.ip` 才会是真实来访地址
+   * （日志、退避、限流才有意义）。
+   */
+  TRUST_PROXY: boolFlag('false'),
 
   // ---- AI（Key 只存服务端，前端永不接触）----
   AI_PROVIDER: z.enum(AI_PROVIDER_KEYS).default('deepseek'),
@@ -136,6 +176,10 @@ export function describeEnv(env: Env): Record<string, string | number> {
     PORT: env.PORT,
     DATA_DIR: env.DATA_DIR,
     LOG_LEVEL: env.LOG_LEVEL,
+    // 部署形态相关的两项也打出来：排查「Cookie 不生效」「IP 全是代理地址」时
+    // 第一眼就要看它们，不该让人再去翻 .env
+    COOKIE_SECURE: String(env.COOKIE_SECURE),
+    TRUST_PROXY: String(env.TRUST_PROXY),
     AI_PROVIDER: env.AI_PROVIDER,
     AI_MODEL: env.AI_MODEL,
     AI_API_KEY: maskedKey,

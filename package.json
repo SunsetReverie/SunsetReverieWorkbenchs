@@ -14,6 +14,8 @@
     "dev:web": "pnpm --filter @workbench/web dev",
     "dev:server": "pnpm --filter @workbench/server dev",
     "build": "pnpm -r build",
+    "serve": "pnpm build && pnpm start",
+    "start": "pnpm --filter @workbench/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "eslint . && stylelint \"**/*.{css,less}\"",

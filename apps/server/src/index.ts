@@ -10,6 +10,7 @@ import {
   stopNotificationScheduler,
 } from './services/notification-scheduler';
 import { reconcileStreaming } from './repositories/ai.repo';
+import * as authService from './services/auth.service';
 
 /**
  * 服务进程入口。
@@ -69,6 +70,18 @@ async function main(): Promise<void> {
   try {
     // 只监听 127.0.0.1：绝不监听 0.0.0.0，否则同网段任何人都能访问全部数据
     await app.listen({ host: env.HOST, port: env.PORT });
+
+    /**
+     * 首次使用没有账户：把「接下来该做什么」直接说在日志里。
+     *
+     * 不说的话表现是「打开页面是登录页，但密码怎么都不对」——
+     * 用户没法从界面上知道库里其实一个账户都没有。
+     */
+    if (!authService.isInitialized()) {
+      app.log.warn(
+        `尚未初始化账户 —— 打开 http://${env.HOST}:${env.PORT} 按页面引导创建（或执行 pnpm init-user）`,
+      );
+    }
 
     // 备份调度放在监听成功之后：端口没起来时先不管备份，
     // 免得「启动失败」的排查现场里还混着一次打包 IO

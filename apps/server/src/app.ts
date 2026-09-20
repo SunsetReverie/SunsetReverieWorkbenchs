@@ -13,6 +13,7 @@ import type { Env } from './config/env';
 import { getDatabase } from './db/client';
 import { listAppliedMigrations } from './db/migrate';
 import { AppError } from './lib/errors';
+import { registerStaticSite } from './plugins/static-site';
 import { registerRoutes } from './routes';
 
 /**
@@ -51,7 +52,22 @@ function createInstance(env: Env) {
         censor: '***',
       },
     },
-    trustProxy: false,
+    /**
+     * 反代后的真实来访地址。
+     *
+     * 默认 `false`（直连）：此时信任 `X-Forwarded-For` 等于让客户端伪造 IP，
+     * 而登录失败退避按 IP 计数 —— 伪造即可绕过退避、无限次试密码。
+     *
+     * 开启时用 `'loopback'` 而不是 `true`：
+     * - `true` 信任**整条** XFF 链（含客户端自己塞进来的那截），
+     *   攻击者直接发一个 `X-Forwarded-For` 就能冒充任意 IP；
+     * - `'loopback'` 只信任**来自回环地址**（127.0.0.1）的代理 ——
+     *   正好匹配推荐形态「Nginx / Caddy 与应用同机」，此时只有代理的话被采信；
+     *   若有人绕过反代直连本端口，其 XFF 一律忽略。
+     *
+     * （Fastify 5 的 trustProxy 不接受数字跳数，故不用 `1`。）
+     */
+    trustProxy: env.TRUST_PROXY ? 'loopback' : false,
   });
 
   return app.withTypeProvider<ZodTypeProvider>();
@@ -158,6 +174,34 @@ export function buildApp(env: Env): AppFastify {
   void app.register(registerRoutes, { prefix: API_PREFIX });
 
   /**
+   * 对外部署形态的配置检查（部署方式见 docs/服务器部署.md）。
+   *
+   * 这两项单独看都合理，**组合错**才出问题，且症状都显现在别处
+   * （Cookie 不生效、日志里 IP 全是代理地址），因此提前在启动日志里说清。
+   * 放在装配层而不是进程入口：这些开关正是装配时被消费的，也便于测试触发。
+   */
+  if (env.TRUST_PROXY && !env.COOKIE_SECURE) {
+    app.log.warn(
+      '已信任反向代理，但 COOKIE_SECURE=false —— HTTPS 部署请置 true，否则会话 Cookie 会在明文请求中带上',
+    );
+  }
+  if (env.HOST !== '127.0.0.1' && !env.TRUST_PROXY) {
+    app.log.warn(
+      { host: env.HOST },
+      '直接对外监听且未信任代理：请确认请求已由前置代理终止 TLS（否则密码与会话是明文）',
+    );
+  }
+
+  /**
+   * 前端静态站点：`pnpm build` 之后，只启动后端就能连前端一起用。
+   *
+   * 必须放在 API 路由之后：静态插件注册的是通配路由，虽然 Fastify 的
+   * 路由优先级本就「静态段 > 通配」，但先声明 API 能避免将来有人把通配
+   * 换成更宽的前缀时误吞接口。
+   */
+  const spaReady = registerStaticSite(app);
+
+  /**
    * 统一错误处理。
    *
    * 分三类：
@@ -255,10 +299,25 @@ export function buildApp(env: Env): AppFastify {
   });
 
   /**
-   * 404 兜底：保持与业务响应一致的封套结构，
-   * 避免前端拦截器拿到 Fastify 默认格式而无法解析。
+   * 404 兜底。
+   *
+   * 分两种情形：
+   * 1. **前端路由**（history 模式）：非 API 路径 + 想要 HTML → 回 index.html，
+   *    由前端路由自己解析。否则在 `/notes/xxx` 这类地址上刷新会得到 404 ——
+   *    而 Vite dev server 自带这个回落，生产托管漏掉它就会出现
+   *    「开发时好好的，构建后刷新 404」。
+   * 2. **真不存在的接口**：保持与业务响应一致的封套结构，
+   *    避免前端拦截器拿到 Fastify 默认格式而无法解析。
    */
   app.setNotFoundHandler((request, reply) => {
+    const wantsHtml = request.headers.accept?.includes('text/html') === true;
+    const isSpaRoute = request.method === 'GET' && !request.url.startsWith(API_PREFIX) && wantsHtml;
+
+    if (spaReady && isSpaRoute) {
+      void reply.sendFile('index.html');
+      return;
+    }
+
     return reply.status(404).send({
       code: ERROR_CODES.NOT_FOUND,
       data: null,

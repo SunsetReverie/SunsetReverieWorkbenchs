@@ -1,17 +1,46 @@
 import { createReadStream } from 'node:fs';
+import type { FastifyReply } from 'fastify';
 import {
   ChangePasswordInput,
   ERROR_CODES,
   LoginInput,
   SESSION_COOKIE,
+  SetupInput,
   UnlockInput,
   UpdateProfileInput,
 } from '@workbench/shared';
 import type { AppFastify } from '../app';
+import { getEnv } from '../config/env';
 import { AppError } from '../lib/errors';
 import { ok, okEmpty } from '../lib/response';
 import { getAuthContext, requireAuth } from '../plugins/auth';
 import * as authService from '../services/auth.service';
+
+/**
+ * 写入会话 Cookie。
+ *
+ * 由「登录」与「首次初始化后自动登录」共用：Cookie 属性必须完全一致，
+ * 分散写两处最容易出的错是漏掉 httpOnly（token 就暴露给脚本了）。
+ *
+ * @param reply Fastify 响应
+ * @param result 登录产物（含明文 token 与 Max-Age）
+ */
+function applySessionCookie(reply: FastifyReply, result: authService.LoginOutput): void {
+  reply.setCookie(SESSION_COOKIE, result.token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    /**
+     * Secure 由 `COOKIE_SECURE` 决定，默认关闭：
+     * 本机与桌面端都是 `http://127.0.0.1`，加了 Secure 的 Cookie
+     * 浏览器根本不会发送，表现为「登录成功但下一页又回登录页」。
+     * 部署到 HTTPS 时置 `COOKIE_SECURE=true`（见 docs/服务器部署.md）。
+     */
+    secure: getEnv().COOKIE_SECURE,
+    // 未勾选「记住我」时不写 Max-Age → 浏览器会话 Cookie，关闭即失效
+    ...(result.maxAgeSeconds === null ? {} : { maxAge: result.maxAgeSeconds }),
+  });
+}
 
 /**
  * 认证相关路由。
@@ -22,6 +51,33 @@ import * as authService from '../services/auth.service';
  * @param app Fastify 实例（已挂载 /api/v1 前缀）
  */
 export async function authRoutes(app: AppFastify): Promise<void> {
+  /**
+   * 初始化状态（**无鉴权**）。
+   *
+   * 前端启动时先探这个接口：未初始化就把用户引导到初始化页，
+   * 而不是让他对着登录页猜「为什么密码不对」。
+   * 它只回答一个是非题，不泄露任何用户信息。
+   */
+  app.get('/auth/setup', () => ok({ initialized: authService.isInitialized() }));
+
+  /**
+   * 首次初始化：创建本地账户（**无鉴权，仅零用户时可用**）。
+   *
+   * 创建成功后直接建立会话，前端无需再走一次登录。
+   * 并发与「已初始化后禁止再建」的约束见 `authService.createInitialUser`。
+   */
+  app.post('/auth/setup', { schema: { body: SetupInput } }, async (request, reply) => {
+    const result = await authService.createInitialUser(
+      { displayName: request.body.displayName, password: request.body.password },
+      { userAgent: request.headers['user-agent'] ?? null, ip: request.ip },
+    );
+
+    applySessionCookie(reply, result);
+    authService.cleanupExpiredSessions();
+
+    return ok({ user: result.user, expiresAt: result.expiresAt });
+  });
+
   /** 登录 */
   app.post('/auth/login', { schema: { body: LoginInput } }, async (request, reply) => {
     const result = await authService.login({
@@ -31,16 +87,7 @@ export async function authRoutes(app: AppFastify): Promise<void> {
       ip: request.ip,
     });
 
-    reply.setCookie(SESSION_COOKIE, result.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      // ⚠️ 刻意不加 Secure：本地运行是 http://localhost，加了 Cookie 会完全不生效。
-      // 桌面端同样走 127.0.0.1，保持同一策略。
-      secure: false,
-      // 未勾选「记住我」时不写 Max-Age → 浏览器会话 Cookie，关闭即失效
-      ...(result.maxAgeSeconds === null ? {} : { maxAge: result.maxAgeSeconds }),
-    });
+    applySessionCookie(reply, result);
 
     // 顺手清理过期会话，避免表随时间无限增长
     authService.cleanupExpiredSessions();
