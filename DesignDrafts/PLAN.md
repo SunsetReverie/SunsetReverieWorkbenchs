@@ -556,6 +556,7 @@ export const SettingsSchema = z.object({
 | 10d  | 桌面壳 · **本地服务模式** + 首次启动向导（二选一）                   | 10c              |
 
 > 10a 与 10b 的价值不止于桌面端：前者让前端能连任意后端，后者让「非浏览器客户端」成为可能。
+> **10a~10f 全部完成**（实现要点与实测见 §8.3）—— 桌面端至此可打包分发给他人。
 > 详细约束清单见 [`docs/工程规范与交付.md`](docs/工程规范与交付.md) 第 6 节。
 
 ## 4. 功能模块规划
@@ -1067,6 +1068,40 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
 | ESLint / Stylelint   | 10.10.0 / 17.15.0        | —                                                      |
 
 ### 8.3 待完成
+
+- [x] **桌面端 10e（托盘 + 系统通知）**：已做 —— 托盘常驻（macOS 用模板图，深浅菜单栏自动反色；
+      其余平台用彩色图），菜单为「显示主界面 / 窗口置顶 / 退出」；系统通知由主进程直接发出
+      （无需页面权限）。**计时中关窗口改为收进托盘**（`setKeepAlive`，避免顺手关掉丢番茄钟），
+      无任务时恢复「关窗口即退出」；托盘角标在 macOS 走 dock badge，Windows/Linux 走提示文字
+      （overlay 角标需要额外图标资源，暂不引入）。`packages/platform` 新增桌面适配器
+      （叠加在 Web 能力之上，只替换通知与窗口控制），前端按**桥接可用性**自动选择。
+- [x] **桌面端 10f（安装包）**：已做 —— electron-builder 配 dmg / nsis / AppImage；
+      前端产物与迁移 SQL 走 `extraResources`（`resources/renderer`、`resources/migrations`），
+      路径与主进程 `rendererRoot()` / `migrationsDir()` 的约定一一对应。图标由
+      `scripts/make-icons.mjs` 纯 Node 生成（zlib 手写 PNG，**不引图形库或原生依赖**）。
+      已实测 `pack:dir` 产物：本机形态起内置服务、13 个迁移应用、页面加载完成，
+      退出后内置服务随应用清理。刻意不开代码签名与自动更新（自用场景，签名证书是纯负担）
+- [x] **桌面端 10d（本机形态 + 首次启动向导）**：已做 —— 首次启动在「在这台电脑上使用」与
+      「连接远程服务器」之间二选一；本机形态由主进程用 `utilityProcess` 拉起**独立**的内置服务
+      （`DatabaseSync` 是同步 API，跑在主进程会卡窗口），端口 `0` 交系统分配、真实端口由服务经
+      `parentPort` 回传，`DATA_DIR` 注入 `<userData>/workbench`、迁移目录与仓库根改为**可注入**
+      （打包后 `import.meta.url` 为空，源码位置推算会失效）。内置服务经 esbuild 打成 3.3MB 单文件
+      （`dist/server.cjs`），退出时随主进程清理，无孤儿进程。连接配置扩展为 `mode: local | remote`
+      并兼容旧的单字段配置。已实测：本机形态内置服务起在动态端口、CORS 预检 204、前端调接口 200、
+      13 个迁移应用；远程形态页面加载完成且前端调接口正常；退出后端口释放
+
+- [x] **桌面端 10c（远程模式壳）**：已做 —— 新增 `apps/desktop`（Electron 44）：
+      自定义协议 `app://workbench` 加载本地前端产物（含 SPA fallback 与**路径穿越防护**，
+      安全边界有单测覆盖）、首次启动的连接配置页、连接配置读写、会话 token 经 `safeStorage`
+      加密保管、单实例锁与窗口管理。**不启动任何内置服务** —— 页面来自本地协议，
+      数据与接口全部发往用户配置的远程地址，因此多设备共用同一份数据。
+      前端侧同步适配：请求自动注入 `Authorization: Bearer` 与 `X-Client`，跨源时 `fetch`
+      用 `credentials: 'omit'`（`include` 会被浏览器直接拒绝），入口在挂载前注入凭据。
+      启动：`pnpm dev:desktop`（需先 `pnpm build` 产出前端）。待做：托盘与系统通知、安装包 - 两处「跑起来才发现」的坑已修并记录：① `pnpm-workspace.yaml` 的 `onlyBuiltDependencies`
+      必须放行 `electron`，否则二进制不下载（包装好了但启动时才下载，属假安装状态）；
+      ② axios 的 `withCredentials` 也要按形态切换 —— 桌面端跨源时带凭证会被浏览器直接拒绝
+      （服务端刻意没开 `Allow-Credentials`），而报错文案指向「CORS 没配好」，极易带偏 - 已实测：`--user-data-dir` 起独立实例 → 前端经 `app://workbench` 加载成功、
+      跨源调用远程后台无 CORS 报错、未登录时为 401（预期）；CSP 已注入（`connect-src` 只放行自己的后台）
 
 - [x] **对外部署支持（服务器 / 多设备同一份数据）**：已做 —— 新增 `COOKIE_SECURE` 与
       `TRUST_PROXY` 两个环境变量（默认值与原行为一致：本机 HTTP、不信任转发头）；
