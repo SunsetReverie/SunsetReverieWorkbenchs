@@ -11,7 +11,29 @@ import type { AppFastify } from '../app';
  * （`pnpm --filter @workbench/server start`），按 cwd 解相对路径会指向
  * `apps/server/web/dist` 这种不存在的位置。
  */
-const WEB_DIST = resolve(dirname(fileURLToPath(import.meta.url)), '../../../web/dist');
+/**
+ * 解析前端构建产物目录。
+ *
+ * 两条来源，按可靠性排序：
+ * 1. 环境变量 `WEB_DIST`（打包形态注入绝对路径）；
+ * 2. 由源码位置推算 —— 与 `config/env.ts` 算 REPO_ROOT 同理，**不能按 cwd**：
+ *    `pnpm --filter @workbench/server start` 的工作目录是包目录，
+ *    按 cwd 解相对路径会指向 `apps/server/web/dist` 这种不存在的位置。
+ *
+ * @returns dist 目录绝对路径；无法确定时返回 null
+ */
+function resolveWebDist(): string | null {
+  const injected = process.env.WEB_DIST;
+  if (injected !== undefined && injected !== '') return injected;
+
+  try {
+    return resolve(dirname(fileURLToPath(import.meta.url)), '../../../web/dist');
+  } catch {
+    // 打包成 CJS 后 import.meta.url 为空（桌面端内置服务就是这么跑的）：
+    // 那种形态下前端由桌面端自己提供，这里本就不需要托管，静默退化为「仅 API」
+    return null;
+  }
+}
 
 /** Vite 带内容哈希的产物目录（文件名变了 URL 就变，可以放心长缓存） */
 const HASHED_DIR = `${sep}assets${sep}`;
@@ -32,18 +54,21 @@ const HASHED_MAX_AGE = 31536000;
  * @returns 是否挂载成功（调用方据此决定 404 兜底要不要回落 SPA 入口）
  */
 export function registerStaticSite(app: AppFastify): boolean {
-  const indexHtml = join(WEB_DIST, 'index.html');
+  const webDist = resolveWebDist();
+  if (webDist === null) return false;
+
+  const indexHtml = join(webDist, 'index.html');
 
   if (!existsSync(indexHtml)) {
     app.log.warn(
-      { dir: WEB_DIST },
+      { dir: webDist },
       '未找到前端构建产物，本次仅提供 API —— 需要完整界面请先执行 pnpm build',
     );
     return false;
   }
 
   void app.register(fastifyStatic, {
-    root: WEB_DIST,
+    root: webDist,
 
     /**
      * 缓存策略按「文件名是否带内容哈希」分开：
@@ -61,6 +86,6 @@ export function registerStaticSite(app: AppFastify): boolean {
     },
   });
 
-  app.log.info({ dir: WEB_DIST }, '前端静态站点已挂载 —— 访问根路径即为完整界面');
+  app.log.info({ dir: webDist }, '前端静态站点已挂载 —— 访问根路径即为完整界面');
   return true;
 }

@@ -12,7 +12,29 @@ import { z } from 'zod';
  * 工作目录是**包目录**而不是仓库根，若把 `DATA_DIR=./data` 按 cwd 解析，
  * 数据库会落到 `apps/server/data`，与文档约定（仓库根 `data/`）不一致。
  */
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+/**
+ * 解析仓库根目录。
+ *
+ * 优先读 `WORKBENCH_REPO_ROOT`：**打包后的 CJS 产物里 `import.meta.url` 是空的**
+ * （esbuild 在 CJS 格式下会把 `import.meta` 置空），而桌面端的内置服务正是以
+ * 打包产物运行的 —— 不注入的话这一行会直接抛错，整个服务起不来。
+ *
+ * 回退到源码位置，让 dev 与 Web 形态的行为保持原样、零改动。
+ *
+ * @returns 仓库根绝对路径
+ */
+function resolveRepoRoot(): string {
+  const injected = process.env.WORKBENCH_REPO_ROOT;
+  if (injected !== undefined && injected !== '') return injected;
+
+  try {
+    return resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  } catch {
+    return process.cwd();
+  }
+}
+
+const REPO_ROOT = resolveRepoRoot();
 
 /**
  * 布尔开关（`.env` 里只能写 `true` 或 `false`）。
@@ -41,7 +63,14 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** 只监听本机。绝不监听 0.0.0.0 —— 否则同一网络下任何人都能访问全部数据 */
   HOST: z.string().default('127.0.0.1'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  /**
+   * 监听端口。
+   *
+   * `0` 是合法值：表示**由系统分配一个空闲端口** —— 桌面端的内置服务用它
+   * 避免与用户机器上的其他进程（含另一个开发服务）冲突。
+   * 实际端口由服务启动后回传父进程（见 `index.ts`），父窗口据此加载页面。
+   */
+  PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   /** 运行期数据目录（数据库 / 附件 / 备份 / 日志） */
   DATA_DIR: z.string().default('./data'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
