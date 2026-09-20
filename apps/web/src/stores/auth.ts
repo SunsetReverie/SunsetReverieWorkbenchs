@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { CurrentUser } from '@workbench/shared';
 import { absoluteUrl, api } from '../api/client';
+import { clearDesktopToken, persistDesktopToken } from '../lib/desktop-bridge';
 import { clearPersistedLock } from '../lib/lock-storage';
 
 /**
@@ -76,11 +77,17 @@ export const useAuthStore = defineStore('auth', () => {
     setupPending.value = true;
     error.value = null;
     try {
-      const result = await api.post<{ user: CurrentUser; expiresAt: number }>('/auth/setup', input);
+      const result = await api.post<{
+        user: CurrentUser;
+        expiresAt: number;
+        token?: string;
+      }>('/auth/setup', input);
       setUser(result.user);
       setupRequired.value = false;
       // 新账户不该继承任何锁定态（正常情况下也不存在，见 login 的说明）
       clearPersistedLock();
+      // 桌面端：把会话 token 存进主进程（浏览器端服务端不下发，这里是空操作）
+      await persistDesktopToken(result.token);
       return true;
     } catch (err) {
       error.value = err instanceof Error ? err.message : '初始化失败';
@@ -118,7 +125,11 @@ export const useAuthStore = defineStore('auth', () => {
     pending.value = true;
     error.value = null;
     try {
-      const result = await api.post<{ user: CurrentUser; expiresAt: number }>('/auth/login', {
+      const result = await api.post<{
+        user: CurrentUser;
+        expiresAt: number;
+        token?: string;
+      }>('/auth/login', {
         password,
         rememberMe,
       });
@@ -131,6 +142,8 @@ export const useAuthStore = defineStore('auth', () => {
        * 布局一挂载就被这次旧标记再次锁住，用户会看到「刚输入密码又被要求输入密码」。
        */
       clearPersistedLock();
+      // 桌面端：服务端在响应里下发了 token，存进主进程供后续请求使用
+      await persistDesktopToken(result.token);
       return true;
     } catch (err) {
       error.value = err instanceof Error ? err.message : '登录失败';
@@ -147,6 +160,8 @@ export const useAuthStore = defineStore('auth', () => {
       await api.post('/auth/logout');
     } finally {
       setUser(null);
+      // 桌面端：连同主进程里保存的 token 一起清掉（浏览器端为空操作）
+      await clearDesktopToken();
     }
   }
 

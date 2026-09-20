@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { decodeSse, parseSseData } from '@workbench/core';
 import { SSE_EVENTS, type ChatMessage, type ChatSession, type SseError } from '@workbench/shared';
-import { api, apiUrl } from '../api/client';
+import { api, apiUrl, authHeaders, fetchCredentials } from '../api/client';
 
 /**
  * AI 助手前端状态。
@@ -541,9 +541,9 @@ export const useAiStore = defineStore('ai', () => {
       // 地址经 apiUrl 解析：桌面端远程模式下不能再用相对路径
       const response = await fetch(apiUrl('/ai/chat'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // 会话在 httpOnly Cookie 里；同源请求需要显式带上
-        credentials: 'include',
+        // 浏览器形态靠 Cookie、桌面端形态靠 Bearer，两者都由 client.ts 统一决定
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: fetchCredentials(),
         body: JSON.stringify({
           sessionId,
           content: content || '（重新生成）',
@@ -741,8 +741,8 @@ export const useAiStore = defineStore('ai', () => {
     try {
       const response = await fetch(apiUrl(`/ai/tools/invocations/${id}/confirm`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: fetchCredentials(),
         body: JSON.stringify({ approve }),
         signal: controller.signal,
       });

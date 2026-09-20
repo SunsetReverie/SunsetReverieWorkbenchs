@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { API_PREFIX } from '@workbench/shared';
-import { absoluteUrl, apiUrl, resolveApiOrigin } from './client';
+import {
+  absoluteUrl,
+  apiUrl,
+  authHeaders,
+  configureClientAuth,
+  fetchCredentials,
+  resolveApiOrigin,
+} from './client';
 
 /**
  * API 基址解析。
@@ -64,5 +71,28 @@ describe('absoluteUrl', () => {
 
   it('null 原样返回', () => {
     expect(absoluteUrl(null)).toBeNull();
+  });
+});
+
+describe('桌面端凭据注入', () => {
+  /** 每个用例后复位，避免污染其它用例（模块级状态） */
+  afterEach(() => {
+    configureClientAuth({ token: null, desktop: false });
+  });
+
+  it('浏览器形态：不附加任何头，且 fetch 需要带上 Cookie', () => {
+    expect(authHeaders()).toEqual({});
+    expect(fetchCredentials()).toBe('include');
+  });
+
+  it('桌面端已登录：附加 Bearer 与 X-Client，且 fetch 必须 omit（跨源带 Cookie 会被浏览器拒绝）', () => {
+    configureClientAuth({ token: 'tok-123', desktop: true });
+    expect(authHeaders()).toEqual({ Authorization: 'Bearer tok-123', 'X-Client': 'desktop' });
+    expect(fetchCredentials()).toBe('omit');
+  });
+
+  it('桌面端未登录：仍要带 X-Client —— 否则登录响应不会下发 token', () => {
+    configureClientAuth({ token: null, desktop: true });
+    expect(authHeaders()).toEqual({ 'X-Client': 'desktop' });
   });
 });

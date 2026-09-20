@@ -36,6 +36,15 @@ declare global {
   interface Window {
     /** 由 Electron preload 注入的 API 基址；浏览器下不存在 */
     __WORKBENCH_API_ORIGIN__?: string;
+    /** Electron preload 暴露的桌面端桥接能力；浏览器下不存在 */
+    __WORKBENCH_DESKTOP__?: {
+      /** 读取已保存的会话 token（主进程用 safeStorage 加密保存） */
+      getToken: () => Promise<string | null>;
+      /** 保存会话 token */
+      setToken: (token: string) => Promise<void>;
+      /** 清除会话 token（登出或失效时） */
+      clearToken: () => Promise<void>;
+    };
   }
 }
 
@@ -88,11 +97,110 @@ export function absoluteUrl(url: string | null): string | null {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `${resolveApiOrigin()}${url}`;
 }
 
+/**
+ * 桌面端会话 token。
+ *
+ * 浏览器形态恒为 null —— 那条路走 httpOnly Cookie，脚本读不到 token 才谈得上防护 XSS。
+ * 桌面端连远程后台是跨源，必须用 Bearer（见 PLAN §3.6.2），token 由
+ * `lib/desktop-bridge.ts` 在启动时从主进程的 safeStorage 取回。
+ */
+let authToken: string | null = null;
+
+/** 是否桌面端客户端（决定要不要声明 `X-Client`，让服务端在登录响应里下发 token） */
+let desktopClient = false;
+
+/** token 失效（401）时的回调：桌面端借此清掉主进程里保存的那份 */
+let onAuthExpired: (() => void) | null = null;
+
+/**
+ * 配置客户端凭据（由桌面端桥接在启动时调用；浏览器下从不调用）。
+ *
+ * @param options `token` 为会话 token；`desktop` 标记是否桌面端客户端
+ */
+export function configureClientAuth(options: { token?: string | null; desktop?: boolean }): void {
+  if (options.token !== undefined) authToken = options.token;
+  if (options.desktop !== undefined) desktopClient = options.desktop;
+}
+
+/**
+ * 注册「凭据失效」回调。
+ *
+ * @param handler 401 时调用（清掉主进程保存的 token）
+ */
+export function setAuthExpiredHandler(handler: (() => void) | null): void {
+  onAuthExpired = handler;
+}
+
+/**
+ * 当前需要附加的认证头。
+ *
+ * 导出给不走 axios 的请求复用 —— AI 的流式对话是 `fetch` 直连
+ * （当初为了能自定义请求头与主动中断才没用 EventSource），
+ * 漏掉这里就会出现「桌面端别的功能正常，只有 AI 一直 401」。
+ *
+ * @returns 需要附加的请求头（浏览器形态下为空对象）
+ */
+export function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  if (desktopClient) headers['X-Client'] = 'desktop';
+  return headers;
+}
+
+/**
+ * 当前会话 token（供桌面端桥接做持久化，避免各处各存一份）。
+ *
+ * @returns token；浏览器形态下为 null
+ */
+export function currentAuthToken(): string | null {
+  return authToken;
+}
+
+/**
+ * `fetch` 的 `credentials` 取值。
+ *
+ * - 浏览器形态同源、靠 Cookie ⇒ 必须 `include`；
+ * - 桌面端形态靠 Bearer，而**跨源 + `include` 会被浏览器直接拒绝**
+ *   （要求服务端开 `Allow-Credentials`，而我们刻意没开）
+ *   ⇒ 必须 `omit`，否则 AI 对话与工具确认在桌面端会以网络错误告终。
+ *
+ * @returns fetch 的 credentials 取值
+ */
+export function fetchCredentials(): RequestCredentials {
+  return desktopClient ? 'omit' : 'include';
+}
+
 /** 底层 axios 实例：baseURL 由上面两个函数解析 —— dev 走 Vite proxy，桌面端由 preload 注入 */
 const http: AxiosInstance = axios.create({
   baseURL: apiUrl(''),
   timeout: 30_000,
-  withCredentials: true, // 会话在 httpOnly Cookie 里
+  withCredentials: true, // 会话在 httpOnly Cookie 里（浏览器形态）
+});
+
+/**
+ * 请求拦截器：附加桌面端凭据。
+ *
+ * 用拦截器而不是在每个调用点拼头，是因为调用点有几十处 ——
+ * 漏一处就是「某个功能在桌面端莫名 401」。
+ */
+http.interceptors.request.use((config) => {
+  /**
+   * 凭据模式同样按形态切换。
+   *
+   * 桌面端跨源时**不能**带凭证：服务端刻意没开 `Allow-Credentials`
+   * （Bearer 不需要它，开着反而多一个危险组合），而只要请求是 credentials 模式，
+   * 浏览器就会直接拒绝 —— 报错还是一句指向服务端配置的 CORS 提示，
+   * 排查时很容易被带偏到「后端 CORS 没配好」上去。
+   *
+   * 复用 `fetchCredentials()` 而不是再判断一次 `desktopClient`：
+   * 两处各判一次，早晚会有一处被改漏。
+   */
+  config.withCredentials = fetchCredentials() === 'include';
+
+  for (const [key, value] of Object.entries(authHeaders())) {
+    config.headers.set(key, value);
+  }
+  return config;
 });
 
 /**
@@ -104,6 +212,13 @@ http.interceptors.response.use(
   (error: AxiosError<ApiResponse<unknown>>) => {
     const status = error.response?.status ?? 0;
     const body = error.response?.data;
+
+    // 桌面端 token 失效（过期或已被服务端销毁）：就地清掉，
+    // 免得拿着废 token 反复请求；同时通知主进程删掉持久化那份
+    if (status === 401 && desktopClient && authToken !== null) {
+      authToken = null;
+      onAuthExpired?.();
+    }
 
     if (body && typeof body.code === 'number') {
       const message = body.message || ERROR_MESSAGES[body.code] || '请求失败';
