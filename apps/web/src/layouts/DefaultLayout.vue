@@ -631,7 +631,14 @@ function openPalette(): void {
       </header>
 
       <main class="content">
-        <RouterView />
+        <!--
+          锁定时**不渲染**当前视图（而不是只盖一层遮罩）：
+          数据不再留在 DOM 里，路过的人即便扒开遮罩或查看源码也看不到内容。
+          代价是解锁后视图会重新挂载并拉一次数据 —— 可接受：
+          能触发锁定就意味着已闲置了十几分钟，页面上本就没有在途的编辑
+          （笔记的自动保存是 800ms 防抖，早已落库）。
+        -->
+        <RouterView v-if="!autoLock.locked.value" />
       </main>
     </div>
 

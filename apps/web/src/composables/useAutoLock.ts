@@ -2,6 +2,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError, api } from '../api/client';
 import { ERROR_CODES } from '@workbench/shared';
+import {
+  LOCK_STORAGE_KEY,
+  clearPersistedLock,
+  isLockedPersisted,
+  persistLock,
+} from '../lib/lock-storage';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 
@@ -60,6 +66,19 @@ export function useAutoLock() {
   }
 
   /**
+   * 进入锁定态。
+   *
+   * 收成单一入口是为了「内存 ref 与持久化标记一起改」——
+   * 分开写迟早出现「ref 锁了但没落盘」（刷新即解除）或反之（刷新后莫名锁着）。
+   */
+  function lock(): void {
+    if (locked.value) return;
+    locked.value = true;
+    persistLock();
+    clearTimer();
+  }
+
+  /**
    * 重新安排锁定计时。
    *
    * 锁定期间**不**安排 —— 这是本函数最关键的一行：
@@ -71,8 +90,8 @@ export function useAutoLock() {
     const ms = autoLockMinutes.value * 60_000;
     if (ms <= 0) return; // 0 = 从不锁定
     timer = window.setTimeout(() => {
-      locked.value = true;
       timer = null;
+      lock();
     }, ms);
   }
 
@@ -112,6 +131,7 @@ export function useAutoLock() {
     try {
       await api.post('/auth/unlock', { password });
       locked.value = false;
+      clearPersistedLock();
       sessionExpired.value = false;
       schedule();
       return true;
@@ -135,7 +155,33 @@ export function useAutoLock() {
   async function signOut(): Promise<void> {
     await auth.logout();
     locked.value = false;
+    // 标记必须清掉：否则重新登录后会立刻被上一次的锁定态扣住
+    clearPersistedLock();
     await router.replace({ name: 'login' });
+  }
+
+  /**
+   * 其它标签页改了锁定态 → 本标签同步。
+   *
+   * `storage` 事件只在**其它**标签页写入时触发，正合此用：
+   * 一个标签锁定/解锁后，其余标签不会各自停留在不同状态。
+   *
+   * @param event 存储事件（按 key 过滤，避免响应无关的键）
+   */
+  function onStorage(event: StorageEvent): void {
+    if (event.key !== LOCK_STORAGE_KEY) return;
+
+    if (isLockedPersisted()) {
+      locked.value = true;
+      clearTimer();
+      return;
+    }
+    // 另一个标签解锁了：本标签跟着解锁并重新计时
+    if (locked.value) {
+      locked.value = false;
+      sessionExpired.value = false;
+      schedule();
+    }
   }
 
   // 阈值变化（如用户在设置里改了锁定时长）立即生效
@@ -146,7 +192,20 @@ export function useAutoLock() {
       window.addEventListener(type, onActivity, { passive: true });
     }
     window.addEventListener('mousemove', onMouseMove, { passive: true });
-    schedule();
+    window.addEventListener('storage', onStorage);
+
+    /**
+     * 恢复锁定态。
+     *
+     * 这一步是「刷新不解锁」的关键：锁定标记是持久化的，
+     * 刷新后必须**先看标记**再决定要不要起计时器 ——
+     * 否则刷新等同于一次免费解锁。
+     */
+    if (isLockedPersisted()) {
+      locked.value = true;
+    } else {
+      schedule();
+    }
   });
 
   onBeforeUnmount(() => {
@@ -154,6 +213,7 @@ export function useAutoLock() {
       window.removeEventListener(type, onActivity);
     }
     window.removeEventListener('mousemove', onMouseMove);
+    window.removeEventListener('storage', onStorage);
     clearTimer();
   });
 
