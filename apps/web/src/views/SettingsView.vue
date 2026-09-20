@@ -40,6 +40,7 @@ import {
 } from '@workbench/ui';
 import { api } from '../api/client';
 import { NAV_SOURCE, type NavEntryKey } from '../constants/nav';
+import { useAuthedImage } from '../lib/authed-image';
 import { useSettingsStore } from '../stores/settings';
 import { useAiStore } from '../stores/ai';
 import { useAuthStore } from '../stores/auth';
@@ -51,6 +52,12 @@ const settings = useSettingsStore();
 const ai = useAiStore();
 const theme = useThemeStore();
 const auth = useAuthStore();
+
+/**
+ * 头像地址（经鉴权处理；桌面端的 `<img>` 带不了 token，见 `lib/authed-image.ts`）。
+ * 预览区与列表两处共用同一次加载。
+ */
+const avatarSrc = useAuthedImage(computed(() => auth.user?.avatarUrl ?? null));
 
 /* ==================== 面板导航 ==================== */
 
@@ -1046,7 +1053,7 @@ onMounted(async () => {
             改昵称或换头像时实时变化，不用保存就能确认设置的是什么。
           -->
           <div class="profile-id">
-            <WbAvatar :text="avatarPreview" :src="auth.user?.avatarUrl ?? undefined" :size="52" />
+            <WbAvatar :text="avatarPreview" :src="avatarSrc ?? undefined" :size="52" />
             <div class="profile-id__meta">
               <div class="profile-id__name">
                 {{ profileName.trim() || auth.user?.displayName || '本地用户' }}
@@ -1072,11 +1079,7 @@ onMounted(async () => {
                 aria-label="更换头像图片"
                 @click="pickAvatar"
               >
-                <WbAvatar
-                  :text="avatarPreview"
-                  :src="auth.user?.avatarUrl ?? undefined"
-                  :size="56"
-                />
+                <WbAvatar :text="avatarPreview" :src="avatarSrc ?? undefined" :size="56" />
                 <span class="avatar-edit__mask" aria-hidden="true">
                   <WbIcon :name="hasAvatarImage ? 'image' : 'upload'" :size="13" />
                   {{ hasAvatarImage ? '更换' : '上传' }}

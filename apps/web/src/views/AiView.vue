@@ -15,6 +15,7 @@ import {
 import { useRouter } from 'vue-router';
 import ChatMessageBubble from '../components/ChatMessage.vue';
 import { useAiStore, type ToolCard } from '../stores/ai';
+import { useAuthedImage } from '../lib/authed-image';
 import { useAuthStore } from '../stores/auth';
 import { useNotesStore } from '../stores/notes';
 import { useSettingsStore } from '../stores/settings';
@@ -22,6 +23,9 @@ import { useSettingsStore } from '../stores/settings';
 const ai = useAiStore();
 const settings = useSettingsStore();
 const auth = useAuthStore();
+
+/** 对话里的用户头像（桌面端的 `<img>` 带不了 token，见 `lib/authed-image.ts`） */
+const avatarSrc = useAuthedImage(computed(() => auth.user?.avatarUrl ?? null));
 const notes = useNotesStore();
 const router = useRouter();
 
@@ -601,7 +605,7 @@ const QUICK_CHIPS = [
             :compact-tools="toolCardDisplay === 'compact'"
             :user-name="auth.user?.displayName || auth.user?.username || '本地用户'"
             :user-avatar-text="auth.user?.avatarText"
-            :user-avatar-url="auth.user?.avatarUrl"
+            :user-avatar-url="avatarSrc ?? undefined"
             @regenerate="regenerate"
             @save-note="saveAnswerToNote"
             @confirm-tool="(id: string) => confirmTool(id, true)"

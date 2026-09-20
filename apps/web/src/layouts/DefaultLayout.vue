@@ -25,6 +25,7 @@ import {
 import { api } from '../api/client';
 import { NAV_SOURCE } from '../constants/nav';
 import { NOTIFICATION_ROUTE_OF, NOTIFICATION_TYPE_VISUAL } from '../constants/notification';
+import { useAuthedImage } from '../lib/authed-image';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useTodosStore } from '../stores/todos';
@@ -114,6 +115,15 @@ const route = useRoute();
 const router = useRouter();
 const theme = useThemeStore();
 const auth = useAuthStore();
+
+/**
+ * 头像地址（经鉴权处理）。
+ *
+ * 侧栏与顶栏两处头像是**同一个源**，只在这里处理一次：
+ * 桌面端需要带着 token 把图片取回来（`<img>` 带不了自定义头），
+ * 两处各处理一次就会发两次请求。
+ */
+const avatarSrc = useAuthedImage(computed(() => auth.user?.avatarUrl ?? null));
 const { bp } = useBreakpoint();
 
 /** 配色弹层是否展开 */
@@ -424,11 +434,7 @@ function openPalette(): void {
           @mouseleave="onUserChipLeave"
         >
           <!-- 设计稿 .avatar 统一 36px（md）：sm 的 28px 在顶栏会比 38px 的图标按钮矮一截 -->
-          <WbAvatar
-            :text="auth.user?.avatarText || 'X'"
-            :src="auth.user?.avatarUrl ?? undefined"
-            size="md"
-          />
+          <WbAvatar :text="auth.user?.avatarText || 'X'" :src="avatarSrc ?? undefined" size="md" />
           <div class="user-chip__meta">
             <div class="user-chip__name">{{ auth.user?.displayName || '本地用户' }}</div>
             <div class="user-chip__sub">本地模式</div>
@@ -622,7 +628,7 @@ function openPalette(): void {
               <!-- 与左侧图标按钮（38px）视觉对齐：设计稿 .avatar 为 36px -->
               <WbAvatar
                 :text="auth.user?.avatarText || 'X'"
-                :src="auth.user?.avatarUrl ?? undefined"
+                :src="avatarSrc ?? undefined"
                 size="md"
               />
             </template>
@@ -921,6 +927,34 @@ function openPalette(): void {
 
   padding: 0 @space-2 @space-3;
   min-height: @topbar-h;
+}
+
+/*
+ * 桌面端窗口集成。
+ *
+ * 主窗口用 `titleBarStyle: 'hiddenInset'`（没有系统标题栏），于是有两件事
+ * 只能由页面负责：
+ * 1. **拖动**：没有标题栏就没有系统拖动区，必须给顶栏 `-webkit-app-region: drag`；
+ * 2. **避让窗口按钮**：macOS 的红黄绿三个点浮在内容之上，会盖住顶栏左侧。
+ *
+ * 用 `data-wb-desktop` 而不是媒体查询：同一窗口宽度下，浏览器与桌面端的
+ * 布局需求不同（浏览器没有这三个点，也不该多出一块拖不动或点不动的区域）。
+ */
+html[data-wb-desktop] .topbar {
+  -webkit-app-region: drag;
+
+  /* 可点元素必须排除：落在 drag 区里的按钮点不动，会变成「拖窗口」 */
+  button,
+  a,
+  input,
+  [role='button'] {
+    -webkit-app-region: no-drag;
+  }
+}
+
+/* 交通灯大约占 70px 宽，再留 8px 呼吸空间；其它平台没有这三个点 */
+html[data-wb-platform='darwin'] .topbar {
+  padding-left: 78px;
 }
 
 /* 搜索是**按钮**（命令面板触发器），不是输入框：

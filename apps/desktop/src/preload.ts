@@ -21,6 +21,19 @@ const ORIGIN_FLAG = '--wb-api-origin=';
 const apiOrigin =
   process.argv.find((arg) => arg.startsWith(ORIGIN_FLAG))?.slice(ORIGIN_FLAG.length) ?? '';
 
+/**
+ * 运行平台标识（`darwin` / `win32` / `linux`）。
+ *
+ * 有两件事**只能由页面处理**，主进程做不了：
+ * - 拖动窗口：主窗口是无系统标题栏的（`hiddenInset`），拖动要靠 CSS
+ *   `-webkit-app-region: drag`；
+ * - 避让窗口按钮：macOS 的红黄绿三个点浮在内容上，顶栏得给它留位置。
+ *
+ * 走桥接暴露而不是在这里直接写 DOM：preload 只做「传信息」，怎么用属于
+ * 页面的事（而 desktop 的 tsconfig 也没有 DOM 类型 —— 主进程侧本就不该碰 DOM）。
+ */
+contextBridge.exposeInMainWorld('__WORKBENCH_PLATFORM__', process.platform);
+
 contextBridge.exposeInMainWorld('__WORKBENCH_API_ORIGIN__', apiOrigin);
 
 contextBridge.exposeInMainWorld('__WORKBENCH_DESKTOP__', {

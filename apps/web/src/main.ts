@@ -24,7 +24,26 @@ import { router } from './router';
  * 刻意不用顶层 await：构建目标较低时它会被改写，行为不再是「等完再往下」。
  * 包一层 async 函数语义明确，也不依赖打包器的目标配置。
  */
+/**
+ * 标记运行环境（供样式使用）。
+ *
+ * 桌面端有两个布局差异必须由页面处理：窗口拖动（`-webkit-app-region`）
+ * 与 macOS 交通灯的避让，见 `DefaultLayout.vue` 的 topbar 样式。
+ *
+ * 写成 data 属性而不是 CSS 变量：它描述的是**环境**，不是样式值 ——
+ * 具体留多少像素属于布局决策，应该留在样式文件里。
+ */
+function markRuntime(): void {
+  const platform = (globalThis as { __WORKBENCH_PLATFORM__?: string }).__WORKBENCH_PLATFORM__;
+  if (typeof platform !== 'string' || platform === '') return;
+
+  document.documentElement.dataset.wbDesktop = 'true';
+  document.documentElement.dataset.wbPlatform = platform;
+}
+
 async function bootstrap(): Promise<void> {
+  markRuntime();
+
   // 浏览器形态下这是空操作（不存在 preload 桥接）
   await initDesktopBridge();
 
