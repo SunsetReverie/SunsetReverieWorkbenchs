@@ -1,0 +1,49 @@
+# 桌面端打包配置（electron-builder）。
+#
+# 只覆盖「自用 + 发给别人」这一条路：macOS dmg、Windows nsis、Linux AppImage。
+# 刻意**不开**自动更新与代码签名 —— 自用场景下签名证书是纯负担，
+# 代价是未签名的包在 macOS 上首次打开要右键「打开」（部署文档里已写明）。
+appId: com.workbench.desktop
+productName: Workbench
+
+directories:
+  output: release
+  buildResources: assets
+
+# 打进 app.asar 的内容：
+# - dist/：主进程、preload、以及 esbuild 打好的内置服务单文件
+# - renderer/：首次启动向导页
+# - assets/：应用与托盘图标（托盘在运行时按路径读，必须随包）
+files:
+  - dist/**
+  - renderer/**
+  - assets/**
+  - package.json
+
+# 放到 resources/ 下（**不进 asar**）：
+# - renderer：前端产物。自定义协议按「一个个文件」读它，asar 内的路径
+#   `net.fetch(file://…)` 取不到；且与主进程 `rendererRoot()` 的约定对应。
+# - migrations：内置服务的迁移 SQL。它不是 JS，打不进 server.cjs 的 bundle，
+#   只能随包携带，同样对应 `migrationsDir()` 的约定。
+extraResources:
+  - from: ../web/dist
+    to: renderer
+  - from: ../server/migrations
+    to: migrations
+
+mac:
+  category: public.app-category.productivity
+  icon: assets/icon.png
+  target:
+    - dmg
+
+win:
+  icon: assets/icon.png
+  target:
+    - nsis
+
+linux:
+  icon: assets/icon.png
+  category: Office
+  target:
+    - AppImage

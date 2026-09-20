@@ -13,6 +13,7 @@
     "dev": "pnpm --parallel --filter @workbench/server --filter @workbench/web dev",
     "dev:web": "pnpm --filter @workbench/web dev",
     "dev:server": "pnpm --filter @workbench/server dev",
+    "dev:desktop": "pnpm --filter @workbench/desktop start",
     "build": "pnpm -r build",
     "serve": "pnpm build && pnpm start",
     "start": "pnpm --filter @workbench/server start",

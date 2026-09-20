@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { formatCountdown } from '@workbench/core';
+import { getPlatform } from '@workbench/platform';
 import { FOCUS_MINUTES } from '@workbench/shared';
 import { WbButton, WbCard, WbEmpty, WbIcon, WbSegmented, WbSwitch } from '@workbench/ui';
 import type { Paginated, PomodoroSession, Todo } from '@workbench/shared';
@@ -113,6 +114,32 @@ async function requestNotifyPermission(): Promise<void> {
     // 非安全上下文等情况下会抛错，忽略
   }
 }
+
+/**
+ * 托盘角标数字（剩余分钟；未计时为 0）。
+ *
+ * 取整到分钟而不是直接用秒：秒级变化会让这个 watch 每秒发一次 IPC，
+ * 而托盘提示的价值在「还剩几分钟」，不在「还剩几秒」。
+ */
+const trayMinutes = computed(() => (pomo.running ? Math.ceil(pomo.remaining / 60) : 0));
+
+/**
+ * 桌面端：把计时状态同步给托盘。
+ *
+ * 放在视图层而不是 store：托盘是**桌面端能力**，而 store 要能跑在浏览器与单测里 ——
+ * 那里没有桌面桥接，能力探测会自动降级成 no-op（`available: false`）。
+ *
+ * 两个作用：
+ * - `setKeepAlive`：计时期间关窗口改为收进托盘，避免顺手关掉丢计时；
+ * - `setTrayBadge`：托盘提示显示剩余分钟，收进托盘后也知道还剩多久。
+ *
+ * 「暂停」也算计时中：暂停只是停表，退出进程同样会丢这次会话。
+ */
+watch([() => pomo.running, trayMinutes], ([running, minutes]) => {
+  const platform = getPlatform();
+  void platform.window.setKeepAlive?.(running);
+  void platform.window.setTrayBadge(running ? minutes : 0);
+});
 
 /**
  * 重置当前阶段。

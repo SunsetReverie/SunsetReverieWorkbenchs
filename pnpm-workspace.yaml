@@ -2,10 +2,13 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
-# pnpm 10 默认拦截依赖的 postinstall 脚本。这里显式放行**仅**必要的两个：
+# pnpm 10 默认拦截依赖的 postinstall 脚本。这里显式放行**仅**必要的三个：
 #   - esbuild：平台二进制就位（Vite 与 tsx 都依赖它）
 #   - simple-git-hooks：安装 git 钩子（需仓库已 git init）
+#   - electron：postinstall 负责下载对应平台的运行时二进制；
+#     不放行就会出现「包装了、命令能跑，但启动时才开始下载」的假安装状态
 # 其余一律保持拦截 —— 这也是「原生依赖纪律」的第一道闸门。
 onlyBuiltDependencies:
   - esbuild
   - simple-git-hooks
+  - electron

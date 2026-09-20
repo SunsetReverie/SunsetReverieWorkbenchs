@@ -80,6 +80,15 @@ export interface PlatformAdapter {
      * @param count 角标数字，0 表示清除
      */
     setTrayBadge(count: number): Promise<void>;
+    /**
+     * 标记「有后台任务在跑」：此后关闭窗口改为收进托盘，而不是退出。
+     *
+     * 番茄钟计时期间**必须**置 true —— 否则用户顺手关窗口就把计时丢了。
+     * Web 端没有这个概念（关标签页即中止，浏览器限制），故为可选。
+     *
+     * @param on 是否有需要后台继续的任务
+     */
+    setKeepAlive?(on: boolean): Promise<void>;
   };
 
   /**

@@ -1,6 +1,7 @@
 import type { PlatformAdapter } from './types';
 
 export type { PlatformAdapter, PickedFile } from './types';
+export { createDesktopAdapter, hasDesktopWindowBridge } from './desktop';
 export { createWebAdapter } from './web';
 export { createMockPlatform, type MockPlatform, type MockPlatformLog } from './mock';
 

@@ -1,0 +1,86 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+/**
+ * 渲染进程与主进程的桥接。
+ *
+ * 只暴露**必需的三件事**（最小暴露面）：API 基址、token 读写、保存连接配置。
+ * 渲染进程拿不到任何 Node 能力 —— `contextIsolation: true` + `sandbox: true`
+ * 下这里能做的仅限于此，这正是不把整个 `ipcRenderer` 丢出去的原因。
+ */
+
+/** 主进程通过 `additionalArguments` 传入基址时使用的参数名 */
+const ORIGIN_FLAG = '--wb-api-origin=';
+
+/**
+ * 从启动参数里取 API 基址。
+ *
+ * 用启动参数而不是 IPC：基址必须在**页面脚本执行之前**就绪
+ * （前端首个请求就要带上它），而 IPC 是异步的，赶不上那个时机 ——
+ * 结果会是「打开应用先闪一下登录页，然后才正常」。
+ */
+const apiOrigin =
+  process.argv.find((arg) => arg.startsWith(ORIGIN_FLAG))?.slice(ORIGIN_FLAG.length) ?? '';
+
+contextBridge.exposeInMainWorld('__WORKBENCH_API_ORIGIN__', apiOrigin);
+
+contextBridge.exposeInMainWorld('__WORKBENCH_DESKTOP__', {
+  /**
+   * 读取会话 token。
+   * @returns token；未登录或首次运行时为 null
+   */
+  getToken: (): Promise<string | null> => ipcRenderer.invoke('wb:token:get'),
+
+  /**
+   * 保存会话 token（由主进程用 safeStorage 加密落盘）。
+   * @param token 明文 token
+   */
+  setToken: (token: string): Promise<void> => ipcRenderer.invoke('wb:token:set', token),
+
+  /** 清除会话 token（登出或凭据失效时） */
+  clearToken: (): Promise<void> => ipcRenderer.invoke('wb:token:clear'),
+
+  /** 窗口控制（托盘、置顶、角标） */
+  window: {
+    /**
+     * 设置窗口置顶（专注模式）。
+     * @param on 是否置顶
+     */
+    setAlwaysOnTop: (on: boolean): Promise<void> =>
+      ipcRenderer.invoke('wb:window:set-always-on-top', on),
+
+    /** 收进托盘：窗口隐藏，进程与后台任务继续 */
+    minimizeToTray: (): Promise<void> => ipcRenderer.invoke('wb:window:minimize-to-tray'),
+
+    /**
+     * 设置托盘角标。
+     * @param count 角标数字，0 表示清除
+     */
+    setTrayBadge: (count: number): Promise<void> =>
+      ipcRenderer.invoke('wb:window:set-tray-badge', count),
+
+    /**
+     * 标记「有后台任务在跑」：关窗口改为收进托盘，而不是退出。
+     * @param on 是否有需要后台继续的任务（番茄钟计时中）
+     */
+    setKeepAlive: (on: boolean): Promise<void> =>
+      ipcRenderer.invoke('wb:window:set-keep-alive', on),
+  },
+
+  /**
+   * 发送系统通知（由主进程发出，无需页面权限）。
+   * @param payload 标题与正文
+   */
+  notify: (payload: { title: string; body: string; silent?: boolean }): Promise<void> =>
+    ipcRenderer.invoke('wb:notify', payload),
+});
+
+contextBridge.exposeInMainWorld('__WORKBENCH_SETUP__', {
+  /**
+   * 保存使用方式与地址（仅向导页使用）。
+   *
+   * @param input 形态；远程形态时带上地址
+   * @returns 校验失败时返回错误文案；成功则主进程会切到主窗口，返回 null
+   */
+  save: (input: { mode: 'local' | 'remote'; apiOrigin?: string }): Promise<string | null> =>
+    ipcRenderer.invoke('wb:config:save', input),
+});
