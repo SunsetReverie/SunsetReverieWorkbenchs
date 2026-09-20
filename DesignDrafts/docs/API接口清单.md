@@ -26,18 +26,18 @@
 
 ### 1.2 统一规则
 
-| 项       | 约定                                                                                                 |
-| -------- | ---------------------------------------------------------------------------------------------------- |
-| 时间     | 请求与响应统一 **Unix 毫秒整数**（UTC）；前端负责本地化展示                                          |
-| ID       | ULID 字符串                                                                                          |
-| 分页     | 请求 `?page=1&pageSize=20`（`pageSize` 上限 100），响应 `{ list, total, page, pageSize }`            |
-| 排序     | `?sort=updated_at:desc`，多字段用逗号分隔；未指定则用各模块默认排序                                  |
-| 批量     | 关联标签等小数据用 `tagIds: string[]` 整体替换，不做增量接口                                         |
-| 软删除   | `DELETE` 默认软删除，`?hard=true` 为彻底删除（仅回收站场景使用）                                     |
-| 乐观锁   | 涉及并发编辑的 `PATCH` 可携带 `expectedUpdatedAt`；不匹配返回 `409 / 1004`                           |
-| 幂等     | 创建类接口支持 `Idempotency-Key` 请求头，服务端缓存 10 分钟结果                                      |
-| 鉴权     | 除 `/auth/login`、`/auth/setup`、`/system/health` 外全部需要有效会话 Cookie；未登录返回 `401 / 1001` |
-| 字段裁剪 | `PATCH` 语义为「只更新传入字段」；显式传 `null` 表示清空该字段                                       |
+| 项       | 约定                                                                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 时间     | 请求与响应统一 **Unix 毫秒整数**（UTC）；前端负责本地化展示                                                                                                                                 |
+| ID       | ULID 字符串                                                                                                                                                                                 |
+| 分页     | 请求 `?page=1&pageSize=20`（`pageSize` 上限 100），响应 `{ list, total, page, pageSize }`                                                                                                   |
+| 排序     | `?sort=updated_at:desc`，多字段用逗号分隔；未指定则用各模块默认排序                                                                                                                         |
+| 批量     | 关联标签等小数据用 `tagIds: string[]` 整体替换，不做增量接口                                                                                                                                |
+| 软删除   | `DELETE` 默认软删除，`?hard=true` 为彻底删除（仅回收站场景使用）                                                                                                                            |
+| 乐观锁   | 涉及并发编辑的 `PATCH` 可携带 `expectedUpdatedAt`；不匹配返回 `409 / 1004`                                                                                                                  |
+| 幂等     | 创建类接口支持 `Idempotency-Key` 请求头，服务端缓存 10 分钟结果                                                                                                                             |
+| 鉴权     | 除 `/auth/login`、`/auth/setup`、`/system/health` 外全部需要有效会话。会话有两个通道：**浏览器走 httpOnly Cookie、桌面端走 `Authorization: Bearer`**（见 §2 末尾）；未登录返回 `401 / 1001` |
+| 字段裁剪 | `PATCH` 语义为「只更新传入字段」；显式传 `null` 表示清空该字段                                                                                                                              |
 
 ### 1.3 会话与 Cookie
 
@@ -57,17 +57,17 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 
 ## 2. 认证与设置
 
-| 方法  | 路径             | 说明               | 关键参数 / 响应                                                                                                       |
-| ----- | ---------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| GET   | `/auth/setup`    | 是否已初始化       | → `{ initialized }`；**无鉴权**，前端据此决定要不要进初始化页                                                         |
-| POST  | `/auth/setup`    | 首次初始化建账户   | `{ displayName?, password }` → `{ user, expiresAt }`；**无鉴权，仅零用户时可用**；成功即下发会话 Cookie（免二次登录） |
-| POST  | `/auth/login`    | 登录               | `{ password, rememberMe? }` → `{ user, expiresAt }`                                                                   |
-| POST  | `/auth/logout`   | 退出并销毁当前会话 | —                                                                                                                     |
-| GET   | `/auth/me`       | 当前用户与权限     | → `{ user, settingsSummary }`                                                                                         |
-| POST  | `/auth/unlock`   | 解锁（自动锁定后） | `{ password }`                                                                                                        |
-| PATCH | `/auth/password` | 修改密码           | `{ currentPassword, newPassword }`；成功后**销毁其他所有会话**，仅保留当前                                            |
-| GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                                                                     |
-| PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                                                               |
+| 方法  | 路径             | 说明               | 关键参数 / 响应                                                                                                                                                      |
+| ----- | ---------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET   | `/auth/setup`    | 是否已初始化       | → `{ initialized }`；**无鉴权**，前端据此决定要不要进初始化页                                                                                                        |
+| POST  | `/auth/setup`    | 首次初始化建账户   | `{ displayName?, password }` → `{ user, expiresAt }`；**无鉴权，仅零用户时可用**；成功即下发会话 Cookie（免二次登录）；带 `X-Client: desktop` 时响应体额外含 `token` |
+| POST  | `/auth/login`    | 登录               | `{ password, rememberMe? }` → `{ user, expiresAt }`；带 `X-Client: desktop` 时额外含 `token`（见本节末尾）                                                           |
+| POST  | `/auth/logout`   | 退出并销毁当前会话 | —                                                                                                                                                                    |
+| GET   | `/auth/me`       | 当前用户与权限     | → `{ user, settingsSummary }`                                                                                                                                        |
+| POST  | `/auth/unlock`   | 解锁（自动锁定后） | `{ password }`                                                                                                                                                       |
+| PATCH | `/auth/password` | 修改密码           | `{ currentPassword, newPassword }`；成功后**销毁其他所有会话**，仅保留当前                                                                                           |
+| GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                                                                                                                    |
+| PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                                                                                                              |
 
 > 登录失败连续 5 次后指数退避（1s → 2s → 4s…，上限 60s），失败信息统一为「密码错误」，不区分不存在/错误。
 
@@ -76,6 +76,20 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 > 「先算密码哈希、再进同步临界区（查数 + 插入）」保证**只有一个成功**。
 > 因此暴露到局域网前，请务必先在本机完成初始化 —— 否则会留下
 > 「谁先访问谁当账户」的窗口（本项目默认只监听 `127.0.0.1`）。
+
+**会话的两个通道（浏览器 Cookie / 桌面端 Bearer）**
+
+| 客户端 | 凭据                             | 为什么会这样                                                                                                           |
+| ------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 浏览器 | httpOnly + `SameSite=Lax` Cookie | 同源；httpOnly 让脚本读不到 token，抗 XSS                                                                              |
+| 桌面端 | `Authorization: Bearer <token>`  | 连远程后台是**跨源**：Cookie 要同时满足 `SameSite=None`、CORS 携带凭证与 Electron 三方 Cookie 策略，三处都可能静默失效 |
+
+- 解析顺序：**先看 `Authorization`，命中就不再读 Cookie**。不回退是刻意的 ——
+  两种凭据混用时，「这条请求以谁的身份通过」会变得难以复现。
+- 明文 token 只在请求头带 `X-Client: desktop` 时随登录响应下发；**浏览器端永不返回**。
+- 跨源访问需服务端显式开启 `CORS_ORIGINS`（默认关闭，见 `.env.example`），
+  且**不需要** `Allow-Credentials`（token 在请求头里，不走 Cookie）。
+- 决策的完整论证见 [`PLAN.md`](../PLAN.md) §3.6.2。
 
 ---
 
