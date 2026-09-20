@@ -26,18 +26,18 @@
 
 ### 1.2 统一规则
 
-| 项       | 约定                                                                                      |
-| -------- | ----------------------------------------------------------------------------------------- |
-| 时间     | 请求与响应统一 **Unix 毫秒整数**（UTC）；前端负责本地化展示                               |
-| ID       | ULID 字符串                                                                               |
-| 分页     | 请求 `?page=1&pageSize=20`（`pageSize` 上限 100），响应 `{ list, total, page, pageSize }` |
-| 排序     | `?sort=updated_at:desc`，多字段用逗号分隔；未指定则用各模块默认排序                       |
-| 批量     | 关联标签等小数据用 `tagIds: string[]` 整体替换，不做增量接口                              |
-| 软删除   | `DELETE` 默认软删除，`?hard=true` 为彻底删除（仅回收站场景使用）                          |
-| 乐观锁   | 涉及并发编辑的 `PATCH` 可携带 `expectedUpdatedAt`；不匹配返回 `409 / 1004`                |
-| 幂等     | 创建类接口支持 `Idempotency-Key` 请求头，服务端缓存 10 分钟结果                           |
-| 鉴权     | 除 `/auth/login`、`/system/health` 外全部需要有效会话 Cookie；未登录返回 `401 / 1001`     |
-| 字段裁剪 | `PATCH` 语义为「只更新传入字段」；显式传 `null` 表示清空该字段                            |
+| 项       | 约定                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| 时间     | 请求与响应统一 **Unix 毫秒整数**（UTC）；前端负责本地化展示                                          |
+| ID       | ULID 字符串                                                                                          |
+| 分页     | 请求 `?page=1&pageSize=20`（`pageSize` 上限 100），响应 `{ list, total, page, pageSize }`            |
+| 排序     | `?sort=updated_at:desc`，多字段用逗号分隔；未指定则用各模块默认排序                                  |
+| 批量     | 关联标签等小数据用 `tagIds: string[]` 整体替换，不做增量接口                                         |
+| 软删除   | `DELETE` 默认软删除，`?hard=true` 为彻底删除（仅回收站场景使用）                                     |
+| 乐观锁   | 涉及并发编辑的 `PATCH` 可携带 `expectedUpdatedAt`；不匹配返回 `409 / 1004`                           |
+| 幂等     | 创建类接口支持 `Idempotency-Key` 请求头，服务端缓存 10 分钟结果                                      |
+| 鉴权     | 除 `/auth/login`、`/auth/setup`、`/system/health` 外全部需要有效会话 Cookie；未登录返回 `401 / 1001` |
+| 字段裁剪 | `PATCH` 语义为「只更新传入字段」；显式传 `null` 表示清空该字段                                       |
 
 ### 1.3 会话与 Cookie
 
@@ -49,22 +49,33 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 - 「记住我」勾选时 `Max-Age` 取 `settings.security.sessionDays`（7 / 30 / 0=浏览器会话）。
 - **不设置 `Secure`**：本地运行是 `http://localhost`，加了会导致 Cookie 完全不生效。**桌面端同样走 127.0.0.1，保持此策略。**
 - 「自动锁定」是**前端行为**（遮罩 + 需重新输入密码），复用 `POST /auth/unlock` 校验，不销毁会话。
+  锁定态持久化在 `localStorage`（`wb.locked`）：**刷新页面、新标签页都不会解除**，
+  多标签间用 `storage` 事件同步；解锁、登出、重新登录时清除。
+  锁定期间当前视图会从 DOM 中卸载（不只是加一层遮罩）。
 
 ---
 
 ## 2. 认证与设置
 
-| 方法  | 路径             | 说明               | 关键参数 / 响应                                                            |
-| ----- | ---------------- | ------------------ | -------------------------------------------------------------------------- |
-| POST  | `/auth/login`    | 登录               | `{ password, rememberMe? }` → `{ user, expiresAt }`                        |
-| POST  | `/auth/logout`   | 退出并销毁当前会话 | —                                                                          |
-| GET   | `/auth/me`       | 当前用户与权限     | → `{ user, settingsSummary }`                                              |
-| POST  | `/auth/unlock`   | 解锁（自动锁定后） | `{ password }`                                                             |
-| PATCH | `/auth/password` | 修改密码           | `{ currentPassword, newPassword }`；成功后**销毁其他所有会话**，仅保留当前 |
-| GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                          |
-| PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                    |
+| 方法  | 路径             | 说明               | 关键参数 / 响应                                                                                                       |
+| ----- | ---------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| GET   | `/auth/setup`    | 是否已初始化       | → `{ initialized }`；**无鉴权**，前端据此决定要不要进初始化页                                                         |
+| POST  | `/auth/setup`    | 首次初始化建账户   | `{ displayName?, password }` → `{ user, expiresAt }`；**无鉴权，仅零用户时可用**；成功即下发会话 Cookie（免二次登录） |
+| POST  | `/auth/login`    | 登录               | `{ password, rememberMe? }` → `{ user, expiresAt }`                                                                   |
+| POST  | `/auth/logout`   | 退出并销毁当前会话 | —                                                                                                                     |
+| GET   | `/auth/me`       | 当前用户与权限     | → `{ user, settingsSummary }`                                                                                         |
+| POST  | `/auth/unlock`   | 解锁（自动锁定后） | `{ password }`                                                                                                        |
+| PATCH | `/auth/password` | 修改密码           | `{ currentPassword, newPassword }`；成功后**销毁其他所有会话**，仅保留当前                                            |
+| GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                                                                     |
+| PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                                                               |
 
 > 登录失败连续 5 次后指数退避（1s → 2s → 4s…，上限 60s），失败信息统一为「密码错误」，不区分不存在/错误。
+
+> **初始化接口的安全约束（`POST /auth/setup`）**：只在 `users` 表为空时可用，
+> 账户一旦存在即永久失效（重复调用返回 `409 / 1004`）；并发请求由
+> 「先算密码哈希、再进同步临界区（查数 + 插入）」保证**只有一个成功**。
+> 因此暴露到局域网前，请务必先在本机完成初始化 —— 否则会留下
+> 「谁先访问谁当账户」的窗口（本项目默认只监听 `127.0.0.1`）。
 
 ---
 
