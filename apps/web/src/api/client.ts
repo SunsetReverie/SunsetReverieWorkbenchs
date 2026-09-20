@@ -230,8 +230,20 @@ http.interceptors.response.use(
       return Promise.reject(new ApiError(ERROR_CODES.DATABASE_ERROR, '请求超时，请重试', status));
     }
     if (status === 0) {
+      /**
+       * 带上**目标地址**，并覆盖两种可能。
+       *
+       * `fetch` 区分不了「后端没起来」与「跨源被拦」（都是 Failed to fetch），
+       * 而桌面端连自建后台时，常见原因恰恰是后者 —— 只问「后端启动了吗」
+       * 会让人反复检查一个其实活得好好的服务。
+       */
+      const origin = resolveApiOrigin();
       return Promise.reject(
-        new ApiError(ERROR_CODES.DATABASE_ERROR, '无法连接本地服务，请确认后端已启动', 0),
+        new ApiError(
+          ERROR_CODES.DATABASE_ERROR,
+          `无法连接后端（${origin === '' ? '同源' : origin}）：请确认服务已启动、地址正确`,
+          0,
+        ),
       );
     }
     return Promise.reject(new ApiError(ERROR_CODES.DATABASE_ERROR, error.message, status));

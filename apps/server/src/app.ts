@@ -122,30 +122,41 @@ export function buildApp(env: Env): AppFastify {
   void app.register(cookie);
 
   /**
-   * CORS：仅当 `CORS_ORIGINS` 配了来源时才启用。
+   * CORS：`DESKTOP_ORIGIN` **始终放行**，其余来源由 `CORS_ORIGINS` 追加。
    *
-   * 需要它的只有「桌面端连远程后台」——Electron 以自定义协议加载前端，
-   * 请求远程域名即为跨源。浏览器形态同源，开着只会多一个攻击面，
-   * 因此**默认不启用**。
+   * 为什么桌面端来源不用配：桌面端连自建后台是官方支持的用法（PLAN §3.6 远程形态），
+   * 要求使用者额外配一个环境变量才能登录，等于把内部约定变成使用门槛 ——
+   * 而漏配的表现只是一句笼统的「无法连接」，排查成本很高。
+   *
+   * 放行它是安全的：`app://` 是本机 Electron 应用注册的自定义协议，
+   * **网页无法把 Origin 伪造成它**（浏览器不允许页面自定义 Origin），
+   * 因此这条规则只对本机的桌面端生效 —— 而那台机器本来就能直连这个服务，
+   * 没有引入新的暴露面。
    *
    * 刻意不开凭证模式（`credentials: false`）：桌面端把 token 放在
    * `Authorization` 头里，不依赖 Cookie —— 也就避开了
    * 「任意来源 + Allow-Credentials」这个经典的危险组合。
    */
-  const corsOrigins = env.CORS_ORIGINS.split(',')
-    .map((item) => item.trim())
-    .filter((item) => item !== '');
+  /** 桌面端的固定来源；与 `apps/desktop/src/main.ts` 的 `APP_ORIGIN` 是同一个值 */
+  const DESKTOP_ORIGIN = 'app://workbench';
 
-  if (corsOrigins.length > 0) {
-    void app.register(cors, {
-      origin: corsOrigins,
-      credentials: false,
-      // X-Client 是桌面端的显式声明（决定要不要下发 token），必须放行
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client'],
-      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    });
-    app.log.info({ origins: corsOrigins }, '已按 CORS_ORIGINS 开放跨源访问');
-  }
+  const corsOrigins = [
+    ...new Set([
+      DESKTOP_ORIGIN,
+      ...env.CORS_ORIGINS.split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== ''),
+    ]),
+  ];
+
+  void app.register(cors, {
+    origin: corsOrigins,
+    credentials: false,
+    // X-Client 是桌面端的显式声明（决定要不要下发 token），必须放行
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Client'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
+  app.log.info({ origins: corsOrigins }, '已开放跨源访问（含桌面端来源）');
 
   /**
    * multipart 必须**注册为插件**，否则 `request.parts()` 不存在、
