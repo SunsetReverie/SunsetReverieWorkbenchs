@@ -284,6 +284,104 @@ export interface LoginOutput {
   user: CurrentUser;
 }
 
+/** 未填写显示名称时的默认名（与 `pnpm init-user` 保持一致） */
+const DEFAULT_DISPLAY_NAME = '本地用户';
+
+/**
+ * 是否已完成初始化（是否已存在本地账户）。
+ *
+ * @returns true 表示可以正常登录；false 表示前端应先引导用户到初始化页
+ */
+export function isInitialized(): boolean {
+  return userRepo.countUsers() > 0;
+}
+
+/**
+ * 建立会话并组出登录产物。
+ *
+ * 由「登录」与「首次初始化后自动登录」两处共用 —— 会话有效期策略必须同源，
+ * 否则会出现「初始化进来是 30 天、手动登录只有 1 天」这种说不清的行为差异。
+ *
+ * @param user 用户行
+ * @param meta 会话元信息（UA / IP）
+ * @param rememberMe 是否记住我（决定有效期与是否写 Max-Age）
+ * @returns 明文 token、过期时间与用户信息
+ */
+function createSession(
+  user: userRepo.UserRow,
+  meta: { userAgent?: string | null; ip?: string | null },
+  rememberMe: boolean,
+): LoginOutput {
+  // 会话有效期：记住我走设置里的天数，否则固定 1 天且不写 Max-Age（关浏览器即失效）
+  const sessionDays = getSettings()['security.sessionDays'];
+  const ttlDays = rememberMe ? (sessionDays === 0 ? 365 : sessionDays) : 1;
+  const now = Date.now();
+  const expiresAt = now + ttlDays * DAY_MS;
+
+  const token = generateToken();
+  sessionRepo.create({
+    userId: user.id,
+    tokenHash: hashToken(token),
+    expiresAt,
+    rememberMe,
+    userAgent: meta.userAgent ?? null,
+    ip: meta.ip ?? null,
+  });
+
+  userRepo.updateLastLoginAt(user.id, now);
+
+  return {
+    token,
+    expiresAt,
+    maxAgeSeconds: rememberMe ? ttlDays * 86_400 : null,
+    user: toCurrentUser({ ...user, lastLoginAt: now }),
+  };
+}
+
+/**
+ * 首次初始化：创建本地账户并**直接登录**。
+ *
+ * 这是**无鉴权**接口，因此有一条不能动摇的约束：
+ * **只在零用户时可用** —— 若允许「已初始化后继续创建」，任何能访问本机端口的人
+ * 都能把自己加成账户（本项目只监听 127.0.0.1，但约束仍必须写在后端，
+ * 不能依赖「反正别人访问不到」）。
+ *
+ * 并发处理：密码哈希（scrypt）是异步的，若把「查数量」放在 `await` 之前，
+ * 两个并发请求会双双通过检查、创建出两个账户 —— 而单用户模型下
+ * `findByUsername('local')` 的结果将不再确定。所以顺序刻意是：
+ * **先把最慢的哈希算完，再进入纯同步的「查数 + 插入」临界区**。
+ *
+ * @param input 初始化入参（显示名称与密码，已过契约校验）
+ * @param meta 会话元信息（UA / IP），用于初始化后那一次自动登录
+ * @returns 与登录一致的会话产物（前端拿到即可直接进主界面）
+ * @throws AppError(CONFLICT) 已存在账户（含并发请求抢先完成的情况）
+ */
+export async function createInitialUser(
+  input: { displayName: string; password: string },
+  meta: { userAgent?: string | null; ip?: string | null } = {},
+): Promise<LoginOutput> {
+  const hashed = await hashPassword(input.password);
+
+  if (userRepo.countUsers() > 0) {
+    throw new AppError(ERROR_CODES.CONFLICT, '本地账户已存在，请直接登录');
+  }
+
+  const displayName = input.displayName.trim() || DEFAULT_DISPLAY_NAME;
+  const user = userRepo.create({
+    username: 'local',
+    passwordHash: hashed.hash,
+    passwordSalt: hashed.salt,
+    passwordAlgo: hashed.algo,
+    passwordParams: JSON.stringify(hashed.params),
+    displayName,
+    // 头像占位文字取显示名首字（设计稿为单字母）
+    avatarText: displayName.slice(0, 1).toUpperCase(),
+  });
+
+  // 刚设完密码不该立刻又被要求登录，这里按「记住我」建立会话
+  return createSession(user, meta, true);
+}
+
 /**
  * 登录。
  *
@@ -303,7 +401,10 @@ export async function login(input: LoginInput): Promise<LoginOutput> {
   assertNotThrottled(throttleKey);
 
   if (userRepo.countUsers() === 0) {
-    throw new AppError(ERROR_CODES.NOT_FOUND, '尚未创建账户，请先在项目目录执行 pnpm init-user');
+    // 正常路径下前端会先探测初始化状态并引导到初始化页，走到这里多半是
+    // 「开着登录页的标签，账户却在另一个标签里刚被建好/清空」这类时序问题 ——
+    // 指引文案因此指向刷新而不是命令行（命令行方式仍然保留）。
+    throw new AppError(ERROR_CODES.NOT_FOUND, '尚未初始化本地账户，请刷新页面完成初始化');
   }
 
   const user = userRepo.findByUsername('local');
@@ -327,30 +428,7 @@ export async function login(input: LoginInput): Promise<LoginOutput> {
 
   clearFailures(throttleKey);
 
-  // 会话有效期：记住我走设置里的天数，否则固定 1 天且不写 Max-Age（关浏览器即失效）
-  const sessionDays = getSettings()['security.sessionDays'];
-  const ttlDays = input.rememberMe ? (sessionDays === 0 ? 365 : sessionDays) : 1;
-  const now = Date.now();
-  const expiresAt = now + ttlDays * DAY_MS;
-
-  const token = generateToken();
-  sessionRepo.create({
-    userId: user.id,
-    tokenHash: hashToken(token),
-    expiresAt,
-    rememberMe: input.rememberMe,
-    userAgent: input.userAgent ?? null,
-    ip: input.ip ?? null,
-  });
-
-  userRepo.updateLastLoginAt(user.id, now);
-
-  return {
-    token,
-    expiresAt,
-    maxAgeSeconds: input.rememberMe ? ttlDays * 86_400 : null,
-    user: toCurrentUser({ ...user, lastLoginAt: now }),
-  };
+  return createSession(user, { userAgent: input.userAgent, ip: input.ip }, input.rememberMe);
 }
 
 /** 会话校验结果 */

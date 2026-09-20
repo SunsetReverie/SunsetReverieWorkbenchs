@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { CurrentUser } from '@workbench/shared';
 import { api } from '../api/client';
+import { clearPersistedLock } from '../lib/lock-storage';
 
 /**
  * 登录态。
@@ -19,9 +20,61 @@ export const useAuthStore = defineStore('auth', () => {
   const pending = ref(false);
   /** 最近一次登录错误信息 */
   const error = ref<string | null>(null);
+  /**
+   * 是否尚未初始化本地账户（无用户）。
+   * `null` = 还没探测过 —— 守卫据此决定要不要先探一次。
+   */
+  const setupRequired = ref<boolean | null>(null);
+  /** 正在提交初始化 */
+  const setupPending = ref(false);
 
   /** 是否已登录 */
   const isAuthenticated = computed(() => user.value !== null);
+
+  /**
+   * 探测初始化状态。
+   *
+   * 必须与 `fetchMe` 分开、且在它**之前**调用：空库时 `/auth/me` 必然 401，
+   * 只看登录态的话用户会被送到登录页，然后对着「密码怎么都不对」发懵 ——
+   * 而真正该做的是先创建一个账户。
+   *
+   * @returns 是否需要先完成初始化
+   */
+  async function fetchSetupStatus(): Promise<boolean> {
+    try {
+      const status = await api.get<{ initialized: boolean }>('/auth/setup');
+      setupRequired.value = !status.initialized;
+    } catch {
+      // 探测失败按「已初始化」处理：一次网络抖动不该把人永远锁在初始化页
+      setupRequired.value = false;
+    }
+    return setupRequired.value;
+  }
+
+  /**
+   * 完成首次初始化（创建账户，成功后即为登录态）。
+   *
+   * @param input 显示名称与密码
+   * @returns 是否成功；失败原因见 `error`
+   */
+  async function setup(input: { displayName: string; password: string }): Promise<boolean> {
+    setupPending.value = true;
+    error.value = null;
+    try {
+      const result = await api.post<{ user: CurrentUser; expiresAt: number }>('/auth/setup', input);
+      user.value = result.user;
+      setupRequired.value = false;
+      // 新账户不该继承任何锁定态（正常情况下也不存在，见 login 的说明）
+      clearPersistedLock();
+      return true;
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '初始化失败';
+      return false;
+    } finally {
+      setupPending.value = false;
+      ready.value = true;
+    }
+  }
 
   /**
    * 探测当前登录态（应用启动与路由跳转时调用）。
@@ -55,6 +108,14 @@ export const useAuthStore = defineStore('auth', () => {
         rememberMe,
       });
       user.value = result.user;
+      /**
+       * 登录成功 = 用户刚刚亲自证明了身份，此时**必须**清掉持久化的锁定标记。
+       *
+       * 不清的话有一条很难发现的路径：锁定中会话过期 → 刷新 → 回登录页
+       * （此时锁屏组件已卸载，标记却还留在 localStorage）→ 登录成功 →
+       * 布局一挂载就被这次旧标记再次锁住，用户会看到「刚输入密码又被要求输入密码」。
+       */
+      clearPersistedLock();
       return true;
     } catch (err) {
       error.value = err instanceof Error ? err.message : '登录失败';
@@ -108,7 +169,11 @@ export const useAuthStore = defineStore('auth', () => {
     ready,
     pending,
     error,
+    setupRequired,
+    setupPending,
     isAuthenticated,
+    fetchSetupStatus,
+    setup,
     fetchMe,
     login,
     logout,

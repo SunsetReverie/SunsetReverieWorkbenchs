@@ -10,6 +10,18 @@ import { useSettingsStore } from '../stores/settings';
  */
 const routes: RouteRecordRaw[] = [
   {
+    /**
+     * 首次使用引导（创建本地账户）。
+     *
+     * public：此时库里一个用户都没有，要求登录才能进是自相矛盾的。
+     * 未初始化时守卫会把**所有**其他路由都重定向到这里。
+     */
+    path: '/setup',
+    name: 'setup',
+    component: () => import('../views/SetupView.vue'),
+    meta: { public: true, title: '初始化' },
+  },
+  {
     path: '/login',
     name: 'login',
     component: () => import('../views/LoginView.vue'),
@@ -111,19 +123,36 @@ export const router = createRouter({
 });
 
 /**
- * 全局前置守卫：拦截未登录访问。
+ * 全局前置守卫：初始化引导 → 拦截未登录访问。
  *
- * 只探一次登录态（`ready` 标记），避免每次跳转都打一次 `/auth/me`；
- * 登录成功后再拉一次服务端设置，用它的外观覆盖本地默认值。
- *
- * 顺序很重要：**先确认登录态，再拉设置** —— 抢跑会拿到 401。
+ * 顺序很重要，共三层：
+ * 1. **先探初始化状态**：空库时 `/auth/me` 必然 401，若直接按登录态判断，
+ *    用户会被送到登录页对着「密码怎么都不对」发懵，而真正该做的是先建账户；
+ * 2. 再探登录态（`ready` 标记只探一次，避免每次跳转都打一次 `/auth/me`）；
+ * 3. 最后拉设置 —— 抢跑会拿到 401。
  */
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
   const settings = useSettingsStore();
 
+  if (auth.setupRequired === null) {
+    await auth.fetchSetupStatus();
+  }
+
+  // 未初始化：除初始化页外一律引导过去（含 /dev/ui —— 首次使用的第一件事就是建账户）
+  if (auth.setupRequired) {
+    return to.name === 'setup' ? true : { name: 'setup' };
+  }
+
+  // 已初始化：登录态必须在处理 /setup 重定向**之前**探明，
+  // 否则「已登录用户访问 /setup」会因为 ready 还是 false 而被误送到登录页
   if (!auth.ready) {
     await auth.fetchMe();
+  }
+
+  // 已初始化后再访问初始化页没有意义：按登录态送到首页或登录页
+  if (to.name === 'setup') {
+    return auth.isAuthenticated ? { name: 'dashboard' } : { name: 'login' };
   }
 
   if (!to.meta.public && !auth.isAuthenticated) {

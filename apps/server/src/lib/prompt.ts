@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@workbench/shared';
 
 /**
  * 终端交互工具（仅供 scripts/ 下的运维脚本使用）。
@@ -111,14 +112,16 @@ export async function promptConfirm(label: string): Promise<boolean> {
 /**
  * 校验密码复杂度。
  *
- * 规则与 `ChangePasswordInput` 保持一致：至少 8 位且同时包含字母与数字。
+ * 规则**必须**与 `PasswordRule`（contracts/auth.ts）、初始化页三处一致：
+ * 分叉会出现「页面上能设的密码，CLI 偏偏拒绝」这种自相矛盾。
+ * 这里按 CLI 的逐条提示口吻返回原因，但阈值取自同一份常量。
  *
  * @param password 待校验的密码
  * @returns 通过时返回 null，否则返回错误说明
  */
 export function validatePassword(password: string): string | null {
-  if (password.length < 8) return '密码至少 8 位';
-  if (password.length > 200) return '密码过长';
+  if (password.length < PASSWORD_MIN_LENGTH) return `密码至少 ${PASSWORD_MIN_LENGTH} 位`;
+  if (password.length > PASSWORD_MAX_LENGTH) return '密码过长';
   if (!/[a-zA-Z]/.test(password)) return '密码需包含字母';
   if (!/\d/.test(password)) return '密码需包含数字';
   return null;

@@ -1,5 +1,32 @@
 import { z } from 'zod';
 
+/** 密码最小长度 */
+export const PASSWORD_MIN_LENGTH = 8;
+
+/** 密码长度上限（防止超长输入拖慢 scrypt） */
+export const PASSWORD_MAX_LENGTH = 200;
+
+/**
+ * 密码强度要求的提示文案。
+ *
+ * 与下面的 `PasswordRule` 是**同一份规则的两种呈现**：
+ * 前端把它显示在输入框下方，后端用它生成校验错误。
+ * 抽成常量而不是各处手写，避免「提示说 8 位、实际校验 10 位」这类分叉。
+ */
+export const PASSWORD_RULE_HINT = '至少 8 位，且同时包含字母与数字';
+
+/**
+ * 密码强度规则（初始化设置密码 / 修改密码共用）。
+ *
+ * 三处（初始化、改密、CLI 脚本）必须一致：规则一旦分叉，
+ * 会出现「初始化能设的密码，改密时反被拒绝」这种自相矛盾的体验。
+ */
+const PasswordRule = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH, `密码至少 ${PASSWORD_MIN_LENGTH} 位`)
+  .max(PASSWORD_MAX_LENGTH, '密码过长')
+  .refine((v) => /[a-zA-Z]/.test(v) && /\d/.test(v), '密码需同时包含字母与数字');
+
 /** 登录入参 */
 export const LoginInput = z.object({
   /** 单用户模式，只有密码 */
@@ -12,13 +39,29 @@ export type LoginInput = z.infer<typeof LoginInput>;
 /** 修改密码入参 */
 export const ChangePasswordInput = z.object({
   currentPassword: z.string().min(1, '请输入当前密码'),
-  newPassword: z
-    .string()
-    .min(8, '新密码至少 8 位')
-    .max(200)
-    .refine((v) => /[a-zA-Z]/.test(v) && /\d/.test(v), '新密码需同时包含字母与数字'),
+  newPassword: PasswordRule,
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordInput>;
+
+/**
+ * 首次初始化入参。
+ *
+ * 单用户模式：登录只用密码，因此这里收的是**显示名称**（界面上显示的名字）
+ * 与密码本身。用户名由服务端固定为 `local`，不需要用户填 ——
+ * 收一个登录时根本不用的字段只会让人困惑。
+ */
+export const SetupInput = z.object({
+  displayName: z.string().trim().max(20, '名称最多 20 个字').default('本地用户'),
+  password: PasswordRule,
+});
+export type SetupInput = z.infer<typeof SetupInput>;
+
+/** 初始化状态（前端启动时探测：是否需要先进初始化页） */
+export const SetupStatus = z.object({
+  /** 是否已存在本地账户；false 表示需要先完成初始化 */
+  initialized: z.boolean(),
+});
+export type SetupStatus = z.infer<typeof SetupStatus>;
 
 /** 解锁入参（自动锁定后重新输入密码） */
 export const UnlockInput = z.object({
