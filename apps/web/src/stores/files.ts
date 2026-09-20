@@ -11,7 +11,7 @@ import {
   type UpdateFileInput,
   type UploadResult,
 } from '@workbench/shared';
-import { api } from '../api/client';
+import { api, apiUrl } from '../api/client';
 
 /**
  * 文件前端状态。
@@ -224,7 +224,8 @@ export const useFilesStore = defineStore('files', () => {
   /**
    * 构造可预览的地址。
    *
-   * 走同源相对路径，浏览器自动带上会话 Cookie ——
+   * 地址经 `apiUrl()` 解析：浏览器下是同源相对路径（自动带上会话 Cookie），
+   * 桌面端远程模式下会补上远程后台的 origin。
    * 因此不需要（也不应该）把文件读成 blob 再拼 URL。
    *
    * @param id 文件 id
@@ -232,7 +233,7 @@ export const useFilesStore = defineStore('files', () => {
    * @returns 可直接用于 img/a 的地址
    */
   function rawUrl(id: string, inline = false): string {
-    return `/api/v1/files/${id}/raw?disposition=${inline ? 'inline' : 'attachment'}`;
+    return apiUrl(`/files/${id}/raw?disposition=${inline ? 'inline' : 'attachment'}`);
   }
 
   /**

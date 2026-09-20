@@ -16,8 +16,8 @@ import {
   type MenuItem,
   type Tone,
 } from '@workbench/ui';
-import { API_PREFIX, type Note, type NoteImportResult } from '@workbench/shared';
-import { api } from '../api/client';
+import { type Note, type NoteImportResult } from '@workbench/shared';
+import { api, apiUrl } from '../api/client';
 import TagPicker from '../components/TagPicker.vue';
 import { renderMarkdown } from '../lib/markdown';
 import { useCodeCopy } from '../lib/useCodeCopy';
@@ -289,7 +289,7 @@ async function onTagsChange(tagIds: string[]): Promise<void> {
  */
 function exportNote(note: Note): void {
   const anchor = document.createElement('a');
-  anchor.href = `${API_PREFIX}/notes/${note.id}/export`;
+  anchor.href = apiUrl(`/notes/${note.id}/export`);
   anchor.download = '';
   anchor.click();
 }

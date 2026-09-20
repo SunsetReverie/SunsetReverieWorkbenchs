@@ -1,14 +1,8 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { decodeSse, parseSseData } from '@workbench/core';
-import {
-  API_PREFIX,
-  SSE_EVENTS,
-  type ChatMessage,
-  type ChatSession,
-  type SseError,
-} from '@workbench/shared';
-import { api } from '../api/client';
+import { SSE_EVENTS, type ChatMessage, type ChatSession, type SseError } from '@workbench/shared';
+import { api, apiUrl } from '../api/client';
 
 /**
  * AI 助手前端状态。
@@ -544,7 +538,8 @@ export const useAiStore = defineStore('ai', () => {
     }
 
     try {
-      const response = await fetch(`${API_PREFIX}/ai/chat`, {
+      // 地址经 apiUrl 解析：桌面端远程模式下不能再用相对路径
+      const response = await fetch(apiUrl('/ai/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // 会话在 httpOnly Cookie 里；同源请求需要显式带上
@@ -744,7 +739,7 @@ export const useAiStore = defineStore('ai', () => {
     controller = new AbortController();
 
     try {
-      const response = await fetch(API_PREFIX + '/ai/tools/invocations/' + id + '/confirm', {
+      const response = await fetch(apiUrl(`/ai/tools/invocations/${id}/confirm`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

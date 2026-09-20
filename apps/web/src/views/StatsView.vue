@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import {
-  API_PREFIX,
   type StatsFocusDaily,
   type StatsFocusHeatmap,
   type StatsOverview,
@@ -13,7 +12,7 @@ import { WbCard, WbEmpty, toast } from '@workbench/ui';
 import StatBars from '../components/stats/StatBars.vue';
 import StatHeatmap from '../components/stats/StatHeatmap.vue';
 import StatRing from '../components/stats/StatRing.vue';
-import { api } from '../api/client';
+import { api, apiUrl } from '../api/client';
 
 /**
  * 数据看板。
@@ -233,8 +232,8 @@ const RANGES: Array<{ key: StatsOverviewRange; label: string }> = [
   { key: 'year', label: '近一年' },
 ];
 
-/** 导出链接（带 cookie 直接下载，与文件模块的做法一致） */
-const exportHref = computed(() => `${API_PREFIX}/stats/export.csv?range=${range.value}`);
+/** 导出链接（带 cookie 直接下载，与文件模块的做法一致；地址经 apiUrl 解析） */
+const exportHref = computed(() => apiUrl(`/stats/export.csv?range=${range.value}`));
 </script>
 
 <template>

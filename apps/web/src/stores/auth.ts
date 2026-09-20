@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { CurrentUser } from '@workbench/shared';
-import { api } from '../api/client';
+import { absoluteUrl, api } from '../api/client';
 import { clearPersistedLock } from '../lib/lock-storage';
 
 /**
@@ -30,6 +30,21 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 是否已登录 */
   const isAuthenticated = computed(() => user.value !== null);
+
+  /**
+   * 写入当前用户（所有赋值都走这里）。
+   *
+   * 存在的理由：后端返回的 `avatarUrl` 是**根相对地址**（`/api/v1/auth/avatar?v=…`）。
+   * 浏览器下同源可直接用；而桌面端「远程服务」形态下必须先补上远程 origin，
+   * 否则头像会去请求本机。收成单一入口就不必让每个使用处各补一次 ——
+   * 分散补的地方一多，新增一处忘了补就会表现为「桌面端头像莫名其妙不显示」。
+   *
+   * @param next 用户信息；null 表示未登录
+   */
+  function setUser(next: CurrentUser | null): void {
+    user.value =
+      next && next.avatarUrl ? { ...next, avatarUrl: absoluteUrl(next.avatarUrl) } : next;
+  }
 
   /**
    * 探测初始化状态。
@@ -62,7 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null;
     try {
       const result = await api.post<{ user: CurrentUser; expiresAt: number }>('/auth/setup', input);
-      user.value = result.user;
+      setUser(result.user);
       setupRequired.value = false;
       // 新账户不该继承任何锁定态（正常情况下也不存在，见 login 的说明）
       clearPersistedLock();
@@ -84,9 +99,9 @@ export const useAuthStore = defineStore('auth', () => {
    */
   async function fetchMe(): Promise<void> {
     try {
-      user.value = await api.get<CurrentUser>('/auth/me');
+      setUser(await api.get<CurrentUser>('/auth/me'));
     } catch {
-      user.value = null;
+      setUser(null);
     } finally {
       ready.value = true;
     }
@@ -107,7 +122,7 @@ export const useAuthStore = defineStore('auth', () => {
         password,
         rememberMe,
       });
-      user.value = result.user;
+      setUser(result.user);
       /**
        * 登录成功 = 用户刚刚亲自证明了身份，此时**必须**清掉持久化的锁定标记。
        *
@@ -131,7 +146,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await api.post('/auth/logout');
     } finally {
-      user.value = null;
+      setUser(null);
     }
   }
 
@@ -143,7 +158,7 @@ export const useAuthStore = defineStore('auth', () => {
    * @param input 昵称与头像字符
    */
   async function updateProfile(input: { displayName: string; avatarText: string }): Promise<void> {
-    user.value = await api.patch<CurrentUser>('/auth/profile', input);
+    setUser(await api.patch<CurrentUser>('/auth/profile', input));
   }
 
   /**
@@ -156,12 +171,12 @@ export const useAuthStore = defineStore('auth', () => {
   async function uploadAvatar(file: File): Promise<void> {
     const form = new FormData();
     form.append('avatar', file);
-    user.value = await api.postForm<CurrentUser>('/auth/avatar', form);
+    setUser(await api.postForm<CurrentUser>('/auth/avatar', form));
   }
 
   /** 移除图片头像（回退到字符头像），同样即时生效 */
   async function removeAvatar(): Promise<void> {
-    user.value = await api.delete<CurrentUser>('/auth/avatar');
+    setUser(await api.delete<CurrentUser>('/auth/avatar'));
   }
 
   return {

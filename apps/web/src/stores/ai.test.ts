@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeSseEvent, encodeSseComment } from '@workbench/core';
 import type { ChatMessage } from '@workbench/shared';
+// 仅用于给 importOriginal 提供类型（运行时仍走下面的动态 import，避免提升顺序问题）
+import type * as ApiClientModule from '../api/client';
 
 /**
  * AI store 的流式测试。
@@ -18,14 +20,21 @@ import type { ChatMessage } from '@workbench/shared';
  * 未验证的只剩「真实上游的响应格式」。
  */
 
-vi.mock('../api/client', () => ({
-  api: {
-    get: vi.fn(async () => []),
-    post: vi.fn(async () => ({})),
-    patch: vi.fn(async () => ({})),
-    delete: vi.fn(async () => ({})),
-  },
-}));
+vi.mock('../api/client', async (importOriginal) => {
+  // 只用真实模块里的 apiUrl（纯函数，且被流式请求的地址拼接依赖），
+  // 把 axios 请求整体换成 stub —— 不要整包替换：那样新增导出会变成 undefined，
+  // 表现是「流式请求全部失败」，而报错指向的却是网络层。
+  const actual = await importOriginal<typeof ApiClientModule>();
+  return {
+    ...actual,
+    api: {
+      get: vi.fn(async () => []),
+      post: vi.fn(async () => ({})),
+      patch: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    },
+  };
+});
 
 const { api } = await import('../api/client');
 const { useAiStore } = await import('./ai');
