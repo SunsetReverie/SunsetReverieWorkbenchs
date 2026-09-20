@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyError } from 'fastify';
 import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import {
@@ -119,6 +120,32 @@ export function buildApp(env: Env): AppFastify {
   });
 
   void app.register(cookie);
+
+  /**
+   * CORS：仅当 `CORS_ORIGINS` 配了来源时才启用。
+   *
+   * 需要它的只有「桌面端连远程后台」——Electron 以自定义协议加载前端，
+   * 请求远程域名即为跨源。浏览器形态同源，开着只会多一个攻击面，
+   * 因此**默认不启用**。
+   *
+   * 刻意不开凭证模式（`credentials: false`）：桌面端把 token 放在
+   * `Authorization` 头里，不依赖 Cookie —— 也就避开了
+   * 「任意来源 + Allow-Credentials」这个经典的危险组合。
+   */
+  const corsOrigins = env.CORS_ORIGINS.split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+
+  if (corsOrigins.length > 0) {
+    void app.register(cors, {
+      origin: corsOrigins,
+      credentials: false,
+      // X-Client 是桌面端的显式声明（决定要不要下发 token），必须放行
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Client'],
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    });
+    app.log.info({ origins: corsOrigins }, '已按 CORS_ORIGINS 开放跨源访问');
+  }
 
   /**
    * multipart 必须**注册为插件**，否则 `request.parts()` 不存在、

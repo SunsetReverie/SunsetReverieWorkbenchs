@@ -34,6 +34,8 @@ export interface TestContext {
   app: FastifyInstance;
   /** 可直接放进请求头的会话 Cookie */
   cookie: string;
+  /** 会话 token 明文（用于验证桌面端的 Bearer 通道） */
+  token: string;
   /** 临时数据目录绝对路径 */
   dataDir: string;
   /** 关闭并删除临时目录 */
@@ -105,6 +107,7 @@ export async function createTestContext(): Promise<TestContext> {
   return {
     app,
     cookie: `wb_session=${token}`,
+    token,
     dataDir,
     cleanup: async () => {
       await app.close();
@@ -134,13 +137,18 @@ export async function request(
     payload?: unknown;
     /** 是否不带会话（用于验证鉴权拦截） */
     anonymous?: boolean;
+    /** 额外请求头（如桌面端的 `x-client`、`authorization`） */
+    headers?: Record<string, string>;
   },
 ): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
   return context.app.inject({
     method: options.method,
     url: `${API_PREFIX}${options.url}`,
     ...(options.payload === undefined ? {} : { payload: options.payload as object }),
-    headers: options.anonymous ? {} : { cookie: context.cookie },
+    headers: {
+      ...(options.anonymous ? {} : { cookie: context.cookie }),
+      ...options.headers,
+    },
   });
 }
 

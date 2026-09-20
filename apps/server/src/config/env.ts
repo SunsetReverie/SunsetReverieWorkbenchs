@@ -69,6 +69,17 @@ const EnvSchema = z.object({
    */
   TRUST_PROXY: boolFlag('false'),
 
+  /**
+   * 允许跨源访问的来源，逗号分隔；**默认空 = 不启用 CORS**。
+   *
+   * 只有「桌面端连远程后台」需要它：Electron 以自定义协议（如 `app://`）加载前端，
+   * 请求远程域名即为跨源。浏览器形态同源，永远不用开。
+   *
+   * 填**具体来源**而不是 `*`：虽然 Bearer 方案不需要凭证模式，
+   * 但也没有理由让任意站点能读取接口响应。
+   */
+  CORS_ORIGINS: z.string().default(''),
+
   // ---- AI（Key 只存服务端，前端永不接触）----
   AI_PROVIDER: z.enum(AI_PROVIDER_KEYS).default('deepseek'),
   AI_API_KEY: z.string().default(''),

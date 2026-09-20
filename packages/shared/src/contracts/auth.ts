@@ -105,5 +105,17 @@ export const LoginResult = z.object({
   user: CurrentUser,
   /** 会话过期时间（Unix 毫秒），前端用于提示「登录状态即将失效」 */
   expiresAt: z.number().int(),
+  /**
+   * 会话 token —— **仅桌面端下发**。
+   *
+   * 浏览器端永远不返回：token 只走 httpOnly Cookie，脚本读不到才谈得上防护 XSS。
+   * 只有请求头带 `X-Client: desktop` 时才把它放进响应体；桌面端随后存进
+   * Electron 的 `safeStorage`，并以 `Authorization: Bearer` 使用。
+   *
+   * 为什么桌面端要另走一套：连远程后台时是**跨源**，Cookie 方案要同时满足
+   * `SameSite=None`、CORS 携带凭证与三方 Cookie 策略，三处都可能静默失效
+   * （决策与理由见 PLAN §3.6.2）。
+   */
+  token: z.string().optional(),
 });
 export type LoginResult = z.infer<typeof LoginResult>;

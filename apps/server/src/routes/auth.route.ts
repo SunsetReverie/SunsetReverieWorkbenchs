@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
   ChangePasswordInput,
   ERROR_CODES,
@@ -8,6 +8,7 @@ import {
   SetupInput,
   UnlockInput,
   UpdateProfileInput,
+  type CurrentUser,
 } from '@workbench/shared';
 import type { AppFastify } from '../app';
 import { getEnv } from '../config/env';
@@ -43,10 +44,42 @@ function applySessionCookie(reply: FastifyReply, result: authService.LoginOutput
 }
 
 /**
+ * 是否为桌面端客户端（决定要不要在响应体里下发 token）。
+ *
+ * 用**显式请求头**而不是猜 User-Agent：UA 里出现 "Electron" 并不能证明什么，
+ * 而这本质上是一个安全开关，必须由客户端自己声明。
+ *
+ * @param request Fastify 请求
+ * @returns 是否为桌面端
+ */
+function isDesktopClient(request: FastifyRequest): boolean {
+  return request.headers['x-client'] === 'desktop';
+}
+
+/**
+ * 组出登录响应体。
+ *
+ * @param result 登录产物
+ * @param includeToken 是否把明文 token 放进响应体（仅桌面端为 true）
+ * @returns 响应体；浏览器端不含 token 字段
+ */
+function loginPayload(
+  result: authService.LoginOutput,
+  includeToken: boolean,
+): { user: CurrentUser; expiresAt: number; token?: string } {
+  const base = { user: result.user, expiresAt: result.expiresAt };
+  return includeToken ? { ...base, token: result.token } : base;
+}
+
+/**
  * 认证相关路由。
  *
- * 会话 token 只通过 httpOnly Cookie 传递，**响应体里绝不返回 token** ——
- * 前端拿不到它，也就不存在「不小心写进 localStorage 或日志」的风险。
+ * 会话 token 的传递分两个通道（决策与理由见 PLAN §3.6.2）：
+ * - **浏览器：只走 httpOnly Cookie**，响应体里绝不返回 token ——
+ *   脚本读不到它，也就不存在「不小心写进 localStorage 或日志」的风险；
+ * - **桌面端：响应体 + `Authorization: Bearer`**，且仅当请求头带
+ *   `X-Client: desktop` 时才下发。跨源场景下 Cookie 要同时满足
+ *   `SameSite=None`、CORS 携带凭证与三方 Cookie 策略，三处都可能静默失效。
  *
  * @param app Fastify 实例（已挂载 /api/v1 前缀）
  */
@@ -75,7 +108,7 @@ export async function authRoutes(app: AppFastify): Promise<void> {
     applySessionCookie(reply, result);
     authService.cleanupExpiredSessions();
 
-    return ok({ user: result.user, expiresAt: result.expiresAt });
+    return ok(loginPayload(result, isDesktopClient(request)));
   });
 
   /** 登录 */
@@ -92,7 +125,7 @@ export async function authRoutes(app: AppFastify): Promise<void> {
     // 顺手清理过期会话，避免表随时间无限增长
     authService.cleanupExpiredSessions();
 
-    return ok({ user: result.user, expiresAt: result.expiresAt });
+    return ok(loginPayload(result, isDesktopClient(request)));
   });
 
   /** 登出 */
