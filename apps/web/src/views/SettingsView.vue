@@ -38,6 +38,7 @@ import {
   toast,
   useThemeStore,
 } from '@workbench/ui';
+import AppLogo from '../components/AppLogo.vue';
 import { api } from '../api/client';
 import { NAV_SOURCE, type NavEntryKey } from '../constants/nav';
 import { useAuthedImage } from '../lib/authed-image';
@@ -840,6 +841,90 @@ async function changePassword(): Promise<void> {
   }
 }
 
+/* ---------- 恢复码（忘记密码时「保留数据」的重置路径） ---------- */
+
+/** 恢复码状态；null 表示尚未取得（拉取失败也不阻塞页面） */
+const recovery = ref<{ enabled: boolean; createdAt: number | null } | null>(null);
+/** 正在生成 / 撤销 */
+const recoveryPending = ref(false);
+/** 刚生成的恢复码明文：只存在内存里，关掉弹窗即丢弃 */
+const issuedRecoveryCode = ref<string | null>(null);
+
+/** 拉取恢复码状态 */
+async function loadRecoveryStatus(): Promise<void> {
+  try {
+    recovery.value = await api.get<{ enabled: boolean; createdAt: number | null }>(
+      '/auth/recovery-code',
+    );
+  } catch {
+    recovery.value = null;
+  }
+}
+
+/**
+ * 生成恢复码。
+ *
+ * 明文只出现这一次（库里只有 scrypt 哈希），因此拿到后立刻弹窗展示，
+ * 并把「关掉就再也取不出来」写进弹窗文案 —— 这是用户必须当场抄写的原因。
+ */
+async function generateRecovery(): Promise<void> {
+  recoveryPending.value = true;
+  try {
+    const result = await api.post<{ code: string; createdAt: number }>('/auth/recovery-code');
+    issuedRecoveryCode.value = result.code;
+    recovery.value = { enabled: true, createdAt: result.createdAt };
+    toast.success('恢复码已生成');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '生成恢复码失败');
+  } finally {
+    recoveryPending.value = false;
+  }
+}
+
+/** 撤销恢复码：关掉这条重置路径（例如抄件丢失，担心泄露） */
+async function revokeRecovery(): Promise<void> {
+  const confirmed = await confirmDialog({
+    title: '撤销恢复码？',
+    description: '撤销后忘记密码只能在本机重置（会清空数据），确定继续？',
+    confirmText: '撤销',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  recoveryPending.value = true;
+  try {
+    await api.delete('/auth/recovery-code');
+    recovery.value = { enabled: false, createdAt: null };
+    toast.success('恢复码已撤销');
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '撤销恢复码失败');
+  } finally {
+    recoveryPending.value = false;
+  }
+}
+
+/** 复制恢复码到剪贴板（抄写之外的第二条路） */
+async function copyRecoveryCode(): Promise<void> {
+  if (!issuedRecoveryCode.value) return;
+  try {
+    await navigator.clipboard.writeText(issuedRecoveryCode.value);
+    toast.success('已复制到剪贴板');
+  } catch {
+    // 剪贴板在无权限/非安全上下文下会抛错，此时只能回到手抄
+    toast.warning('复制失败，请手动抄写');
+  }
+}
+
+// 进入「账户与安全」时拉一次状态：既不想在启动时就多发一个请求，
+// 也不能等用户点开才发现状态是空的
+watch(
+  active,
+  (panel) => {
+    if (panel === 'security') void loadRecoveryStatus();
+  },
+  { immediate: true },
+);
+
 /* ==================== 通知 ==================== */
 
 /** 浏览器通知权限 */
@@ -1288,6 +1373,38 @@ onMounted(async () => {
               >
                 更新密码
               </WbButton>
+            </div>
+          </SettingRow>
+
+          <!--
+            恢复码：忘记密码时**唯一能保留数据**的重置路径。
+            服务端只存哈希，因此生成时必须当场抄写（见上方 generateRecovery）。
+          -->
+          <SettingRow
+            label="恢复码"
+            desc="忘记密码时凭它重置，笔记与待办完整保留；服务端只存哈希，读不出明文"
+          >
+            <div class="recovery-form">
+              <p class="recovery-state" :class="{ 'is-warning': !recovery?.enabled }">
+                <template v-if="recovery?.enabled">
+                  已设置 · 生成于 {{ formatRelativeTime(recovery.createdAt ?? 0) }}
+                </template>
+                <template v-else>未设置 —— 忘记密码将只能清空数据后重来</template>
+              </p>
+              <div class="recovery-actions">
+                <WbButton size="sm" :loading="recoveryPending" @click="generateRecovery">
+                  {{ recovery?.enabled ? '重新生成' : '生成恢复码' }}
+                </WbButton>
+                <WbButton
+                  v-if="recovery?.enabled"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="recoveryPending"
+                  @click="revokeRecovery"
+                >
+                  撤销
+                </WbButton>
+              </div>
             </div>
           </SettingRow>
 
@@ -1831,7 +1948,7 @@ onMounted(async () => {
                笔记 / 待办 / 收藏的总数需要为四个数字发四个分页请求，
                不如在后端加一个汇总接口 —— 不拿假数字凑数。 -->
           <div class="about-brand">
-            <div class="about-logo"><WbIcon name="note-text" :size="26" /></div>
+            <div class="about-logo"><AppLogo :size="30" tone="on-brand" /></div>
             <div class="about-name">我的工作台</div>
             <div class="about-sub">版本 0.1.0（Phase 1）· 本地单用户 · 数据不出本机</div>
             <div class="about-tags">
@@ -1873,6 +1990,28 @@ onMounted(async () => {
         </WbCard>
       </div>
     </div>
+
+    <!--
+      ==================== 恢复码明文 ====================
+      只在这一刻存在：关掉弹窗即丢弃，服务端也读不出来。
+    -->
+    <WbModal
+      :model-value="issuedRecoveryCode !== null"
+      title="请抄写恢复码"
+      size="sm"
+      @update:model-value="(visible: boolean) => !visible && (issuedRecoveryCode = null)"
+    >
+      <p class="confirm-text">
+        这串字符<strong>只显示这一次</strong>：服务端只保存哈希，关闭后我们无法再为你取出。
+        请抄写到纸上，或存进密码管理器。
+      </p>
+      <div class="recovery-code">{{ issuedRecoveryCode }}</div>
+
+      <template #footer="{ close }">
+        <WbButton variant="ghost" size="sm" @click="copyRecoveryCode">复制</WbButton>
+        <WbButton size="sm" @click="close">我已抄好</WbButton>
+      </template>
+    </WbModal>
 
     <!-- ==================== 清空确认 ==================== -->
     <WbModal
@@ -2683,6 +2822,52 @@ onMounted(async () => {
 
 .password-submit {
   width: 100%;
+}
+
+/* ---------- 恢复码 ---------- */
+.recovery-form {
+  display: flex;
+  flex-direction: column;
+  gap: @space-2;
+
+  /* 与修改密码表单同宽（290px），两张卡片右边缘对齐 */
+  width: 290px;
+  max-width: 100%;
+}
+
+.recovery-state {
+  margin: 0;
+  font-size: 12px;
+  color: var(--wb-color-text-3);
+
+  /* 未设置是「有风险」状态：用警示色区别于已设置，而不是同级灰字 */
+  &.is-warning {
+    color: var(--wb-color-warning);
+  }
+}
+
+.recovery-actions {
+  display: flex;
+  gap: @space-2;
+}
+
+/* 明文展示：等宽 + 加字距，抄写时不易看串行 */
+.recovery-code {
+  padding: @space-3 @space-4;
+  border: 1px dashed var(--wb-glass-border-soft);
+  border-radius: @radius-md;
+
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-align: center;
+  color: var(--wb-color-text-1);
+
+  /* 整段可选中：一次拖选就能复制全码 */
+  user-select: all;
+
+  background: var(--wb-glass-lo);
 }
 
 /* ---- AI Key ---- */

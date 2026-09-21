@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { CurrentUser } from '@workbench/shared';
-import { absoluteUrl, api } from '../api/client';
+import { absoluteUrl, api, ApiError } from '../api/client';
 import { clearDesktopToken, persistDesktopToken } from '../lib/desktop-bridge';
 import { clearPersistedLock } from '../lib/lock-storage';
 
@@ -26,6 +26,13 @@ export const useAuthStore = defineStore('auth', () => {
    * `null` = 还没探测过 —— 守卫据此决定要不要先探一次。
    */
   const setupRequired = ref<boolean | null>(null);
+  /**
+   * 后端不可达（探测或请求时连不上服务）。
+   *
+   * 与「未初始化」「密码错误」是三码事：服务没起来时页面必须把原因
+   * 说在明面上，而不是让用户对着登录框猜密码。
+   */
+  const backendUnreachable = ref(false);
   /** 正在提交初始化 */
   const setupPending = ref(false);
 
@@ -60,8 +67,12 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const status = await api.get<{ initialized: boolean }>('/auth/setup');
       setupRequired.value = !status.initialized;
-    } catch {
-      // 探测失败按「已初始化」处理：一次网络抖动不该把人永远锁在初始化页
+      backendUnreachable.value = false;
+    } catch (err) {
+      // 探测失败按「已初始化」处理：一次网络抖动不该把人永远锁在初始化页。
+      // 但「服务根本连不上」必须显式标出来 —— 静默降级到登录页的话，
+      // 用户只会对着「密码怎么都不对」发懵，而真实原因是服务没起来。
+      backendUnreachable.value = err instanceof ApiError && err.status === 0;
       setupRequired.value = false;
     }
     return setupRequired.value;
@@ -203,6 +214,7 @@ export const useAuthStore = defineStore('auth', () => {
     setupPending,
     isAuthenticated,
     fetchSetupStatus,
+    backendUnreachable,
     setup,
     fetchMe,
     login,

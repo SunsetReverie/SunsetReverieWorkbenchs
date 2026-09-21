@@ -58,6 +58,9 @@ useCodeCopy(mdViewRef);
 
 /** 本地搜索词（防抖后交给 store） */
 const keywordInput = ref('');
+
+/** 左侧文章列表折叠态：收起后编辑区占满整行（仅宽屏生效，窄屏本就上下堆叠） */
+const listCollapsed = ref(false);
 let keywordTimer: number | null = null;
 
 /**
@@ -563,6 +566,12 @@ function formatWords(count: number): string {
         <p class="page-sub">Markdown 编辑 · 全文搜索 · 标签管理</p>
       </div>
       <div class="page-head__actions">
+        <WbIconButton
+          :icon="listCollapsed ? 'chevron-right' : 'chevron-left'"
+          :label="listCollapsed ? '展开文章列表' : '折叠文章列表'"
+          :tooltip="listCollapsed ? '展开文章列表' : '折叠文章列表'"
+          @click="listCollapsed = !listCollapsed"
+        />
         <WbButton variant="ghost" :disabled="importing" @click="pickImport">
           <template #icon><WbIcon name="upload" :size="15" /></template>
           {{ importing ? '导入中…' : '导入 .md' }}
@@ -587,7 +596,7 @@ function formatWords(count: number): string {
       />
     </header>
 
-    <div class="notes__grid">
+    <div class="notes__grid" :class="{ 'is-list-collapsed': listCollapsed }">
       <!-- ==================== 左：列表 ==================== -->
       <WbCard class="notes__side" flush>
         <div class="side-search">
@@ -602,7 +611,7 @@ function formatWords(count: number): string {
         </div>
 
         <!-- 列表（右键菜单见 onListContextmenu：事件委托，整列表共用一个菜单实例） -->
-        <div class="side-list" @contextmenu="onListContextmenu">
+        <div class="side-list no-scrollbar" @contextmenu="onListContextmenu">
           <WbSkeleton
             v-if="store.loading && store.list.length === 0"
             variant="rect"
@@ -885,6 +894,19 @@ function formatWords(count: number): string {
   grid-template-columns: 300px minmax(0, 1fr);
   gap: var(--wb-content-gap);
   align-items: start;
+
+  /*
+   * 列表折叠动画：grid 列宽与列间 gap 都可过渡（Chromium 107+）。
+   * 折叠时两者一起归零，编辑区平滑占满整行，而不是硬切跳变。
+   */
+  transition:
+    grid-template-columns 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    gap 260ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.is-list-collapsed {
+    grid-template-columns: 0px minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 .notes__side {
@@ -892,6 +914,17 @@ function formatWords(count: number): string {
   // 列表与编辑器各自内部滚动，整页不滚 —— 长列表下这样定位更稳
   height: calc(100vh - 210px);
   min-height: 420px;
+
+  // 折叠时列宽归零：不裁剪的话搜索框等内容会从 0 宽卡片里溢出来
+  min-width: 0;
+  overflow: hidden;
+
+  // 折叠时整卡淡出，避免 0 宽下边框挤出一条残影线
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 200ms ease,
+    visibility 200ms;
 
   /*
    * WbCard 的默认插槽内容包在 .wb-card__body 里 —— 卡片根元素的直接子元素
@@ -907,6 +940,13 @@ function formatWords(count: number): string {
     height: 100%;
     min-height: 0;
   }
+}
+
+/* 折叠态：列表卡片整体退场（is-list-collapsed 挂在 .notes__grid 上） */
+.notes__grid.is-list-collapsed .notes__side {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .notes__main {
@@ -1243,6 +1283,18 @@ function formatWords(count: number): string {
 @media (max-width: 1023px) {
   .notes__grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 窄屏本就上下堆叠，折叠无意义：强制恢复可见，避免按钮点了没反应的困惑 */
+  .notes__grid.is-list-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--wb-content-gap);
+  }
+
+  .notes__grid.is-list-collapsed .notes__side {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
   }
 
   .notes__side,

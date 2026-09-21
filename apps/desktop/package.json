@@ -11,6 +11,9 @@
     "start": "pnpm build && electron dist/main.js",
     "pack": "pnpm --filter @workbench/web build && pnpm build && electron-builder",
     "pack:dir": "pnpm --filter @workbench/web build && pnpm build && electron-builder --dir",
+    "pack:mac": "pnpm --filter @workbench/web build && pnpm build && electron-builder --mac",
+    "pack:win": "pnpm --filter @workbench/web build && pnpm build && electron-builder --win",
+    "pack:all": "pnpm --filter @workbench/web build && pnpm build && electron-builder --mac --win",
     "icons": "node scripts/make-icons.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"

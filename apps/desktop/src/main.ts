@@ -1,5 +1,17 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { fork } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { get as httpGet } from 'node:http';
+import { connect as netConnect, createServer } from 'node:net';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   BrowserWindow,
@@ -13,9 +25,9 @@ import {
   net,
   protocol,
   safeStorage,
-  utilityProcess,
+  session,
 } from 'electron';
-import type { UtilityProcess } from 'electron';
+import type { MenuItemConstructorOptions } from 'electron';
 import { resolveAssetPath } from './app-protocol';
 import {
   LOCAL_CONFIG,
@@ -26,11 +38,11 @@ import {
 } from './config';
 
 /**
- * 桌面端主进程 —— **远程模式**。
+ * 桌面端主进程。
  *
- * 只做四件事：加载本地前端资源（自定义协议）、注入连接信息、
- * 保管会话 token、管理窗口。**不启动任何内置服务** ——
- * 数据与接口都在用户配置的远程后台后面（形态对比见 PLAN §3.6）。
+ * 职责：加载本地前端资源（自定义协议）、注入连接信息、保管会话 token、
+ * 管理窗口；**本机形态**下还要拉起并看护内置服务（远程形态则直连用户配置的
+ * 后台，数据与接口都在远端 —— 形态对比见 PLAN §3.6）。
  *
  * 为什么前端资源走自定义协议而不是 `file://`：后者的 Origin 是 `null`，
  * 既进不了 CORS 白名单，`localStorage` 等 Web API 也受限。
@@ -237,6 +249,9 @@ function createMainWindow(apiOrigin: string): BrowserWindow {
     backgroundColor: '#eef1ff',
     show: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Windows/Linux 默认隐藏应用菜单栏（按 Alt 可呼出）：应用没有任何菜单功能，
+    // 一排 File/Edit/View 挂在标题栏下面只会显得像没写完
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       // 渲染进程只加载本地资源，不需要任何 Node 能力
@@ -300,6 +315,7 @@ function createSetupWindow(): BrowserWindow {
     resizable: false,
     backgroundColor: '#eef1ff',
     show: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -482,6 +498,106 @@ function refreshTrayMenu(alwaysOnTop: boolean): void {
 }
 
 /**
+ * 让回环地址永远直连（不走系统代理）。
+ *
+ * Windows 上一种典型的「连不上本机服务」：系统代理或 Proxifier 这类强制代理
+ * 软件，把页面发往 `127.0.0.1` 的请求也交给了代理 —— 服务是好的，坏的是这条路
+ * （表现为服务日志一切正常，但主进程探活与页面请求双双失败）。
+ * 这里显式声明回环地址绕过代理。
+ *
+ * 只影响回环：远程形态的服务器地址该走代理还是走代理。
+ */
+function configureLoopbackBypass(): void {
+  void session.defaultSession
+    .setProxy({ proxyBypassRules: '127.0.0.1,localhost,[::1]' })
+    .catch((error: unknown) => {
+      logMain(`设置回环直连失败：${error instanceof Error ? error.message : String(error)}`);
+    });
+}
+
+/**
+ * 安装中文应用菜单。
+ *
+ * 默认菜单是 Electron 内置的英文模板（File / Edit / View / Window），
+ * 与界面语言不一致，因此启动时整体替换成中文模板。
+ *
+ * 菜单项一律用 `role` 而不是手写 `click`：role 会把标准快捷键一并绑好 ——
+ * macOS 的 ⌘C/⌘V/⌘Q 完全依赖菜单角色，删掉菜单等于删掉快捷键。
+ *
+ * 关于**样式**：Windows/Linux 的菜单栏是系统原生控件，颜色、字体、圆角
+ * 全由操作系统绘制，无法套用应用自己的玻璃拟态皮肤（这是平台限制，
+ * 不是没写样式）。窗口开了 `autoHideMenuBar`，日常看不到它，按 `Alt` 才呼出；
+ * 若哪天要它常驻且视觉统一，只能走「隐藏原生菜单 + 自绘标题栏」这条路。
+ */
+function installAppMenu(): void {
+  const isMac = process.platform === 'darwin';
+  const appName = app.name;
+
+  /** macOS 专属：应用菜单（Windows/Linux 上不建，否则多一个空菜单项） */
+  const appMenu: MenuItemConstructorOptions = {
+    label: appName,
+    submenu: [
+      { role: 'about', label: `关于 ${appName}` },
+      { type: 'separator' },
+      { role: 'services', label: '服务' },
+      { type: 'separator' },
+      { role: 'hide', label: `隐藏 ${appName}` },
+      { role: 'hideOthers', label: '隐藏其他' },
+      { role: 'unhide', label: '全部显示' },
+      { type: 'separator' },
+      { role: 'quit', label: `退出 ${appName}` },
+    ],
+  };
+
+  const editMenu: MenuItemConstructorOptions = {
+    label: '编辑',
+    submenu: [
+      { role: 'undo', label: '撤销' },
+      { role: 'redo', label: '重做' },
+      { type: 'separator' },
+      { role: 'cut', label: '剪切' },
+      { role: 'copy', label: '复制' },
+      { role: 'paste', label: '粘贴' },
+      { role: 'selectAll', label: '全选' },
+    ],
+  };
+
+  const viewMenu: MenuItemConstructorOptions = {
+    label: '视图',
+    submenu: [
+      { role: 'reload', label: '重新加载' },
+      { role: 'forceReload', label: '强制重新加载' },
+      { role: 'toggleDevTools', label: '开发者工具' },
+      { type: 'separator' },
+      { role: 'resetZoom', label: '实际大小' },
+      { role: 'zoomIn', label: '放大' },
+      { role: 'zoomOut', label: '缩小' },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: '全屏' },
+    ],
+  };
+
+  const windowMenu: MenuItemConstructorOptions = {
+    label: '窗口',
+    submenu: isMac
+      ? [
+          { role: 'minimize', label: '最小化' },
+          { role: 'zoom', label: '缩放' },
+          { type: 'separator' },
+          { role: 'front', label: '前置全部窗口' },
+        ]
+      : [
+          { role: 'minimize', label: '最小化' },
+          { role: 'close', label: '关闭' },
+        ],
+  };
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([...(isMac ? [appMenu] : []), editMenu, viewMenu, windowMenu]),
+  );
+}
+
+/**
  * 创建托盘。
  *
  * 应用启动即常驻：番茄钟要在窗口收起来后继续跑，托盘是它唯一的可见入口。
@@ -502,7 +618,18 @@ function createTray(): void {
 }
 
 /** 内置服务进程（仅本机形态） */
-let serverProcess: UtilityProcess | null = null;
+let serverProcess: ChildProcess | null = null;
+
+/**
+ * 「正在切换使用形态」标记（见 `wb:config:save`）。
+ *
+ * 换形态时有一段无窗口的中间态：旧窗口已经关掉、新窗口还在等内置服务起来。
+ * 这段间隙里 `window-all-closed` 会触发，但该事件的含义是「用户关掉了应用」——
+ * 若照常 quit，`will-quit` 会顺手 kill 掉刚 fork 的内置服务，服务以 SIGTERM
+ * 优雅退出（退出码 0），`startLocalServer` 的等待随即被 reject，用户看到的是
+ * 「内置服务意外退出（代码 0）」——一件本不该发生的弹窗。
+ */
+let isSwitchingMode = false;
 
 /**
  * 内置服务的迁移目录。
@@ -518,57 +645,464 @@ function migrationsDir(): string {
 }
 
 /**
- * 启动内置服务（本机形态），返回它的地址。
+ * 内置服务脚本（esbuild 打好的单文件）。
+ *
+ * 打包后必须指向 resources 下的**真实文件**：它以普通 Node 进程运行
+ * （`child_process.fork`），asar 内的路径对它不是可执行文件。
+ * 对应 electron-builder.yml 中 `extraResources` 的 `dist/server.cjs → server.cjs`。
+ *
+ * @returns server.cjs 的绝对路径
+ */
+function serverScriptPath(): string {
+  if (app.isPackaged) return join(process.resourcesPath, 'server.cjs');
+  return join(__dirname, 'server.cjs');
+}
+
+/** 内置服务日志文件路径（放在用户数据目录，文件管理器里能直接找到） */
+function serverLogFile(): string {
+  return join(app.getPath('userData'), 'logs', 'server.log');
+}
+
+/**
+ * 日志超过 5MB 时清空重来。
+ *
+ * 这是诊断日志而不是审计日志：保留历史的价值抵不过「无限膨胀」的代价，
+ * 每次启动内置服务前判断一次就够了。
+ */
+function rotateServerLog(): void {
+  try {
+    if (statSync(serverLogFile()).size > 5 * 1024 * 1024) {
+      rmSync(serverLogFile(), { force: true });
+    }
+  } catch {
+    // 文件还不存在属于首次运行，不是错误
+  }
+}
+
+/**
+ * 把内置服务的输出写入日志文件，并尽力带到开发期控制台。
+ *
+ * Windows 打包版是 GUI 子系统、没有 stdout —— 文件是**唯一**可靠的出口；
+ * 不落盘的话，「内置服务为什么起不来」在用户的机器上就成了无头案。
+ *
+ * @param chunk 服务进程输出的一段字节（stdout 与 stderr 共用此入口）
+ */
+function captureServerOutput(chunk: Buffer): void {
+  const text = chunk.toString();
+  try {
+    mkdirSync(dirname(serverLogFile()), { recursive: true });
+    appendFileSync(serverLogFile(), text);
+  } catch {
+    // 日志写失败（磁盘满、权限）不影响主流程：它只是诊断手段
+  }
+  try {
+    process.stdout?.write(text);
+  } catch {
+    // 打包版没有控制台，写入失败直接忽略
+  }
+}
+
+/**
+ * 往内置服务日志里追加一行主进程侧的事件。
+ *
+ * 与服务的输出写进同一个文件，排查时能直接对照时间线
+ * （例如「探活失败」紧跟在「Server listening」后面说明服务起来了但连不上）。
+ *
+ * @param message 事件描述（自动补 `[workbench]` 前缀与换行）
+ */
+function logMain(message: string): void {
+  captureServerOutput(Buffer.from(`[workbench] ${message}\n`));
+}
+
+/**
+ * 单次 TCP 连通性探测（**纯 Node**，不经 Chromium 网络栈）。
+ *
+ * 为什么不用 fetch 探活：Electron 主进程的 `fetch` 走 Chromium 网络栈，
+ * 会继承系统代理设置 —— 用户机器上开着代理（尤其 Proxifier 这类强制代理
+ * 软件）时，连 `127.0.0.1` 也会被塞给代理，探活必然失败，而服务其实好端端
+ * 地听着。`node:net` 不经代理，能反映「服务到底可不可达」这个事实。
+ *
+ * 超时用自己兜的定时器而不是 `socket.setTimeout`：后者管的是**连接建立之后**
+ * 的空闲，SYN 石沉大海时它不会触发（会一直等到系统 TCP 超时，约 21 秒）。
+ *
+ * @param host 目标地址（`127.0.0.1` 或 `::1`）
+ * @param port 目标端口
+ * @returns `ok` 表示连接建立；否则返回错误码（如 `ECONNREFUSED`、`ETIMEDOUT`）
+ */
+function probeTcp(host: string, port: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = netConnect({ host, port });
+    let settled = false;
+    let hardTimer: NodeJS.Timeout | null = null;
+
+    const finish = (result: string): void => {
+      if (settled) return;
+      settled = true;
+      if (hardTimer) clearTimeout(hardTimer);
+      socket.destroy();
+      resolve(result);
+    };
+
+    hardTimer = setTimeout(() => finish('ETIMEDOUT'), 1200);
+    socket.once('connect', () => finish('ok'));
+    socket.once('error', (error: Error) =>
+      finish((error as NodeJS.ErrnoException).code ?? '未知错误'),
+    );
+  });
+}
+
+/**
+ * 单次 HTTP 健康检查（**纯 Node**，不经 Chromium 网络栈）。
+ *
+ * @param origin 内置服务地址
+ * @returns `HTTP 200` 表示就绪；否则返回状态码或错误码
+ */
+function probeHttp(origin: string): Promise<string> {
+  return new Promise((resolve) => {
+    const request = httpGet(`${origin}/api/v1/system/health`, { timeout: 1500 }, (response) => {
+      response.resume();
+      resolve(`HTTP ${response.statusCode ?? '未知'}`);
+    });
+    request.once('timeout', () => {
+      request.destroy();
+      resolve('HTTP 超时');
+    });
+    request.once('error', (error: Error) =>
+      resolve(`HTTP ${(error as NodeJS.ErrnoException).code ?? error.message}`),
+    );
+  });
+}
+
+/**
+ * 本机回环自检：主进程自己监听一个临时端口，再自己连上去。
+ *
+ * 用来把「连不上」分成两类 —— 这是排查时最容易走弯路的地方：
+ * - 自检**也**超时：这台机器的回环通信本身有问题（安全软件的网络过滤驱动、
+ *   回环接口异常），与内置服务、与进程模型都无关；
+ * - 自检正常：回环是通的，问题出在「服务进程的监听对外不可达」。
+ *
+ * @returns `ok` 表示自检通过；否则是失败原因
+ */
+function probeLoopbackSelf(): Promise<string> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once('error', (error: Error) =>
+      resolve(`无法监听（${(error as NodeJS.ErrnoException).code ?? error.message}）`),
+    );
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      void probeTcp('127.0.0.1', port).then((result) => {
+        server.close();
+        resolve(result);
+      });
+    });
+  });
+}
+
+/**
+ * 等待内置服务真正可访问（TCP 连通 + HTTP 健康检查都通过）。
+ *
+ * 失败时的错误信息**必须带上 TCP 与 HTTP 两次探测的结果**：
+ * 「端口回传了但连不上」有几种截然不同的原因 —— 服务自身没起来（TCP 被拒）、
+ * 监听对外不可达（TCP 超时）、或服务正常但应用层异常（TCP 通、HTTP 非 200）。
+ * 不区分的话，用户只能反复试，而我们在远端永远看不出是哪一种。
+ *
+ * @param origin 内置服务地址（如 `http://127.0.0.1:51234`）
+ * @param timeoutMs 等待上限（首次绑定给足时间，回退尝试可以短一些）
+ * @returns 就绪时 resolve
+ * @throws Error 超时仍不可访问（错误信息带探测结果与日志路径）
+ */
+async function waitForServerReady(origin: string, timeoutMs: number): Promise<void> {
+  const url = new URL(origin);
+  // URL 里 IPv6 主机带方括号（http://[::1]:8080），连它时要摘掉
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const port = Number(url.port);
+  const deadline = Date.now() + timeoutMs;
+  let tcpResult = '未探测';
+  let httpResult = '未探测';
+
+  while (Date.now() < deadline) {
+    tcpResult = await probeTcp(host, port);
+    if (tcpResult === 'ok') {
+      httpResult = await probeHttp(origin);
+      if (httpResult === 'HTTP 200') {
+        logMain(`内置服务探活通过（${origin}）`);
+        return;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  logMain(`内置服务探活失败：origin=${origin} TCP=${tcpResult} HTTP=${httpResult}`);
+  throw new Error(`端口已回传（${origin}）但连不上：TCP=${tcpResult}，HTTP=${httpResult}`);
+}
+
+/** 停掉当前登记的内置服务进程（主动停止，不触发「意外退出」告警） */
+function stopServerProcess(): void {
+  const child = serverProcess;
+  // 先解除登记再 kill：exit 事件是异步的，靠「是否仍是当前进程」来区分
+  // 主动停止与意外崩溃（见 launchServerOnce 里的 exit 监听）
+  serverProcess = null;
+  child?.kill();
+}
+
+/**
+ * 内置服务的候选绑定方式（按优先级）。
+ *
+ * 正常情况第一条就够（只监听回环，局域网里的其他设备碰不到）。
+ * 后面两条是**兜底自愈**：Windows 上出现过「服务 bind 成功、迁移跑完、
+ * 日志一切正常，但从外面连它一律超时」的情况（某些安全软件的网络过滤驱动
+ * 只拦其中一条绑定路径），换一条路径往往就通了 —— 与其让用户对着
+ * 「起不来」束手无策，不如自己把几条路都试完再报错。
+ */
+const LOOPBACK_BINDINGS: ReadonlyArray<{
+  /** 注入服务的 `HOST` */
+  host: string;
+  /** 主进程与页面访问用的 origin（绑定地址与访问地址不必相同） */
+  origin: (port: number) => string;
+}> = [
+  { host: '127.0.0.1', origin: (port) => `http://127.0.0.1:${port}` },
+  // IPv6 回环：IPv4 回环被拦而 IPv6 通的情况真实存在
+  { host: '::1', origin: (port) => `http://[::1]:${port}` },
+  // 全部接口：前两种都不通时的最后一搏（服务仍有鉴权，且仅本机形态启用）
+  { host: '0.0.0.0', origin: (port) => `http://127.0.0.1:${port}` },
+];
+
+/**
+ * 以内置服务方式启动一次，等它报出端口并探活通过。
  *
  * 服务跑在**独立进程**里而不是主进程内：`node:sqlite` 是同步 API，
- * 一次大查询就会卡住窗口（见工程规范 §6.2）。
+ * 一次大查询就会卡住窗口（见工程规范 §6.2）。端口用 `0` 由系统分配，
+ * 避免与用户机器上的其他进程冲突；真实端口靠服务回传，而不是解析日志文本。
  *
- * 端口用 `0` 由系统分配，避免与用户机器上的其他进程（含另一个开发服务）冲突；
- * 实际端口靠服务启动后回传，而不是解析日志文本 —— 后者一改日志格式就断。
- *
- * @returns 内置服务的 origin，如 `http://127.0.0.1:51234`
- * @throws Error 启动失败或超时
+ * @param dataDir 数据目录（注入 `DATA_DIR`）
+ * @param binding 本次使用的绑定方式
+ * @param probeMs 探活等待上限（毫秒）
+ * @returns 可访问的 origin，如 `http://127.0.0.1:51234`
+ * @throws Error 启动失败、超时或探活未通过（错误信息带原因，不含日志路径）
  */
-async function startLocalServer(): Promise<string> {
-  const dataDir = join(app.getPath('userData'), 'workbench');
-  mkdirSync(dataDir, { recursive: true });
-
-  const child = utilityProcess.fork(join(__dirname, 'server.cjs'), [], {
+async function launchServerOnce(
+  dataDir: string,
+  binding: (typeof LOOPBACK_BINDINGS)[number],
+  probeMs: number,
+): Promise<string> {
+  /*
+   * 用 `child_process.fork` 起一个**普通 Node 进程**，而不是 Electron 的
+   * `utilityProcess`：后者在 Windows 上运行于受限的应用容器中，它监听的回环
+   * 端口会被系统网络隔离静默丢弃（服务日志一切正常却谁都连不上）。
+   * `ELECTRON_RUN_AS_NODE` 让 Electron 二进制以纯 Node 模式运行；
+   * `execArgv: []` 是必要的，否则 Electron 自己的启动参数会漏给子进程。
+   */
+  const child = fork(serverScriptPath(), [], {
     env: {
       ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: 'production',
-      // 只监听回环：内置服务不该被局域网里的其他设备访问到
-      HOST: '127.0.0.1',
+      HOST: binding.host,
       PORT: '0',
       DATA_DIR: dataDir,
       MIGRATIONS_DIR: migrationsDir(),
       // 页面来自 app://workbench（自定义协议），对内置服务而言是跨源
       CORS_ORIGINS: APP_ORIGIN,
     },
-    stdio: 'pipe',
+    execArgv: [],
+    // 第 4 条 'ipc' 是 fork 的默认值，显式写出来是为了标明端口回传走这条通道
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
 
   serverProcess = child;
   // 把内置服务的日志带出来：出问题时用户和我们都需要看到它
-  child.stdout?.on('data', (chunk: Buffer) => process.stdout.write(`[server] ${chunk.toString()}`));
-  child.stderr?.on('data', (chunk: Buffer) => process.stderr.write(`[server] ${chunk.toString()}`));
+  child.stdout?.on('data', (chunk: Buffer) => captureServerOutput(chunk));
+  child.stderr?.on('data', (chunk: Buffer) => captureServerOutput(chunk));
 
-  return await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('内置服务启动超时（20 秒）')), 20_000);
+  const origin = await new Promise<string>((resolve, reject) => {
+    // Windows 上首次启动要过杀毒软件的实时扫描，冷启动明显慢于 macOS，
+    // 20 秒在低端机上贴着失败线，放宽到 30 秒
+    const timer = setTimeout(() => reject(new Error(`服务启动超时（30 秒）`)), 30_000);
 
-    child.on('message', (message: { type?: string; port?: number }) => {
+    let settled = false;
+    child.on('message', (raw) => {
+      const message = raw as { type?: string; port?: number };
       if (message.type !== 'listening' || typeof message.port !== 'number') return;
+      settled = true;
       clearTimeout(timer);
-      resolve(`http://127.0.0.1:${message.port}`);
+      resolve(binding.origin(message.port));
     });
 
     child.on('exit', (code) => {
       clearTimeout(timer);
-      serverProcess = null;
-      // 已经 resolve 过的 promise 会忽略这次 reject，这里不会误报
-      reject(new Error(`内置服务意外退出（代码 ${code ?? '未知'}）`));
+      // 已 resolve 过的 promise 会忽略这次 reject；进程登记与告警统一交给下面的监听器
+      if (!settled) {
+        reject(new Error(`服务意外退出（代码 ${code ?? '未知'}）`));
+      }
     });
   });
+
+  await waitForServerReady(origin, probeMs);
+
+  /*
+   * 就绪后继续盯着进程：内置服务若在运行中崩溃，页面只会笼统地报
+   * 「无法连接后端」，主进程是唯一知道真相的一方 —— 明确告知并给出
+   * 日志位置，而不是让用户对着一句网络错误猜。
+   */
+  child.on('exit', (code) => {
+    // 主动停止（切换形态 / 退出应用 / 换绑定方式重试）会先把 serverProcess 置空 ——
+    // 那种退出不是故障。判据用「是否仍是当前登记的服务进程」，而不是
+    // isSwitchingMode 这类瞬时标志：被 kill 的进程，exit 事件完全可能晚于
+    // 标志复位（macOS 上「切到远程服务器」后弹出的误报就是这么来的）。
+    if (serverProcess !== child) return;
+    serverProcess = null;
+    if (isQuitting) return;
+    dialog.showErrorBox(
+      '内置服务已停止',
+      `后台服务意外退出（代码 ${code ?? '未知'}），页面将暂时无法读写数据。\n` +
+        `请重启应用；反复出现请把日志发给维护者：\n${serverLogFile()}`,
+    );
+  });
+
+  return origin;
+}
+
+/**
+ * 启动内置服务（本机形态），返回它的地址。
+ *
+ * 依次尝试 `LOOPBACK_BINDINGS` 里的绑定方式，第一个能访问的胜出 ——
+ * 这样「只有某一条回环路径被系统或安全软件拦住」的机器能自己恢复，
+ * 不需要用户先理解发生了什么。
+ *
+ * 全部失败时再做一次**主进程回环自检**，把结论写进错误信息：
+ * 自检不通说明是这台机器的系统级问题（别再去折腾应用），
+ * 自检通过则说明是服务进程的监听被拦。少了这一步，
+ * 「连不上」永远只能靠猜。
+ *
+ * @returns 内置服务的 origin，如 `http://127.0.0.1:51234`
+ * @throws Error 所有绑定方式都不可访问（错误信息带每种方式的结果与自检结论）
+ */
+async function startLocalServer(): Promise<string> {
+  const dataDir = join(app.getPath('userData'), 'workbench');
+  mkdirSync(dataDir, { recursive: true });
+  rotateServerLog();
+
+  const failures: string[] = [];
+
+  for (const binding of LOOPBACK_BINDINGS) {
+    // 停掉上一次尝试留下的进程。清理放在**循环开头**而不是失败分支里：
+    // 全部失败时要留住最后一个进程，好让用户能在错误框还开着时用浏览器验证它
+    stopServerProcess();
+    try {
+      // 首次绑定给足时间（杀毒软件冷扫描），回退尝试可以短一些
+      const origin = await launchServerOnce(
+        dataDir,
+        binding,
+        failures.length === 0 ? 15_000 : 8_000,
+      );
+      if (failures.length > 0) {
+        logMain(`内置服务已改用 ${binding.host} 绑定（前 ${failures.length} 种方式不可达）`);
+      }
+      return origin;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      failures.push(`${binding.host}：${detail}`);
+      logMain(`内置服务以 ${binding.host} 绑定失败：${detail}`);
+    }
+  }
+
+  const selfCheck = await probeLoopbackSelf();
+  logMain(`内置服务全部绑定方式均不可达；主进程回环自检：${selfCheck}`);
+
+  throw new Error(
+    `内置服务无法访问（已尝试 ${LOOPBACK_BINDINGS.length} 种绑定方式）：\n` +
+      failures.map((item) => `· ${item}`).join('\n') +
+      `\n主进程回环自检：${selfCheck}\n` +
+      (selfCheck === 'ok'
+        ? '（回环正常，说明是服务进程的监听被拦 —— 请检查安全软件的网络防护）\n'
+        : '（回环本身不通，属于这台机器的系统级问题 —— 请检查安全软件 / 网络驱动）\n') +
+      '诊断用：最后一个服务进程仍保持运行。可在浏览器打开上面出现过的\n' +
+      '127.0.0.1 地址（路径加 /api/v1/system/health）—— 能打开说明服务可达、\n' +
+      '问题在应用侧；打不开说明这台机器的回环连接被阻断。\n' +
+      `日志：${serverLogFile()}`,
+  );
+}
+
+/**
+ * 以救援模式跑一次内置服务（备份 + 清空数据库），等它退出。
+ *
+ * 复用同一个 `server.cjs` 而不是在主进程里直接删库：数据目录的布局、
+ * WAL 的三个文件、迁移链都归服务侧管，主进程多知道一份就等于多一份会过期的知识。
+ *
+ * @returns 救援进程正常结束时 resolve；非 0 退出时 reject
+ */
+function runRescueProcess(): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = fork(serverScriptPath(), [], {
+      env: {
+        ...process.env,
+        // 与内置服务同样的启动方式（普通 Node 进程），见 startLocalServer 的说明
+        ELECTRON_RUN_AS_NODE: '1',
+        NODE_ENV: 'production',
+        DATA_DIR: join(app.getPath('userData'), 'workbench'),
+        MIGRATIONS_DIR: migrationsDir(),
+        RESCUE_RESET: 'true',
+      },
+      execArgv: [],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+
+    child.stdout?.on('data', (chunk: Buffer) => captureServerOutput(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => captureServerOutput(chunk));
+
+    child.on('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`救援进程异常退出（代码 ${code ?? '未知'}）`));
+    });
+  });
+}
+
+/**
+ * 本机重置账户（桌面端兜底救援，登录页入口）。
+ *
+ * 二次确认走**系统对话框**：它不依赖页面状态，也无法被页面脚本绕过 ——
+ * 这是把破坏性操作的确认权收敛在主进程的原因。
+ *
+ * 流程：确认 → 停服务 → 救援进程（备份 + 清库）→ 重启服务 → 重载窗口
+ * （前端重新探测到「未初始化」，自动进入创建账户流程）。
+ *
+ * @returns 是否执行了重置；用户取消或非本机形态时返回 false
+ */
+async function resetLocalAccount(): Promise<boolean> {
+  const config = loadConfig(configFile());
+  // 远程形态的数据在服务器上，本机没有可重置的账户
+  if (config?.mode !== 'local') {
+    dialog.showErrorBox('无法重置', '当前使用的是远程服务，本机没有可重置的账户。');
+    return false;
+  }
+
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['取消', '重置账户'],
+    defaultId: 0,
+    cancelId: 0,
+    title: '本机重置账户',
+    message: '将清空本地账户与全部数据',
+    detail:
+      '重置后会回到初始化向导，需要重新创建账户。\n' +
+      '执行前会自动备份一次，备份保留在数据目录的 backups/ 里。\n\n' +
+      '如果还留有用设置页生成的恢复码，请改用「忘记密码」——那条路不会丢数据。',
+  });
+  if (response !== 1) return false;
+
+  // 救援进程要独占数据目录，先停掉正在跑的内置服务
+  stopServerProcess();
+
+  await runRescueProcess();
+
+  // 库已清空：连同主进程里保存的旧 token 一起清掉（它指向的会话已不存在）
+  clearTokenFile();
+
+  activeApiOrigin = await startLocalServer();
+  mainWindow?.webContents.reload();
+  return true;
 }
 
 /**
@@ -596,6 +1130,15 @@ async function openInitialWindow(): Promise<void> {
     }
     mainWindow = createMainWindow(activeApiOrigin);
   } catch (error) {
+    /*
+     * 应用正在退出时（用户关窗、换形态重启），服务被 will-quit 里的 kill
+     * 带走属于正常路径 —— 此时弹「意外退出」只会让人以为出了故障。
+     */
+    if (isQuitting) {
+      console.log('[workbench] 退出流程中，忽略服务启动中断');
+      return;
+    }
+
     const message = error instanceof Error ? error.message : String(error);
     // 先落日志再弹窗：对话框是模态的、内容也贴不出堆栈，
     // 排查时真正有用的是这行输出
@@ -614,6 +1157,23 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('wb:token:clear', () => clearTokenFile());
+
+  /**
+   * 本机重置账户（登录页的兜底入口）。
+   *
+   * 实际动作全部在主进程完成 —— 渲染进程只拿到「成功 / 取消」，
+   * 因此页面被注入脚本也伪造不出一次重置。
+   */
+  ipcMain.handle('wb:account:reset-local', async (): Promise<boolean> => {
+    try {
+      return await resetLocalAccount();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('[workbench] 本机重置失败：', message);
+      dialog.showErrorBox('重置失败', message);
+      return false;
+    }
+  });
 
   // ---- 窗口与托盘 ----
   ipcMain.handle('wb:window:set-always-on-top', (_event, on: unknown) => {
@@ -669,8 +1229,14 @@ function registerIpc(): void {
     saveConfig(configFile(), config);
 
     // 换形态等于换数据源：先停掉当前的内置服务（若有），再按新配置开窗口
-    serverProcess?.kill();
-    serverProcess = null;
+    stopServerProcess();
+
+    /*
+     * 先置位再关窗：关掉旧窗口到新窗口挂上之间是无窗口状态，
+     * window-all-closed 会在那里触发 —— 没有这个标记，app 会当场退出，
+     * 连带 kill 掉正在启动的内置服务（见标志声明的注释）。
+     */
+    isSwitchingMode = true;
 
     // 用 forceClose 而不是 close：计时中普通关闭会走「收进托盘」分支，
     // 窗口留下来、引用却被清空，之后又会新建一个 —— 变成看不见的重复窗口
@@ -679,7 +1245,12 @@ function registerIpc(): void {
     forceClose(mainWindow);
     mainWindow = null;
 
-    await openInitialWindow();
+    try {
+      await openInitialWindow();
+    } finally {
+      // 无论成功还是走了错误弹窗，都要复位：留着会让之后「关窗即退出」失效
+      isSwitchingMode = false;
+    }
     return null;
   });
 }
@@ -701,6 +1272,10 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     registerProtocolHandler();
     registerIpc();
+    // 回环直连必须早于任何页面加载：它改的是默认会话的代理行为
+    configureLoopbackBypass();
+    // 菜单在窗口之前装好：Windows 上菜单栏是窗口的一部分，后设会闪一下
+    installAppMenu();
     // 托盘先于窗口创建：番茄钟需要在窗口收起来之后仍有可见入口
     createTray();
     void openInitialWindow();
@@ -719,8 +1294,7 @@ if (!app.requestSingleInstanceLock()) {
  * 排查方向会被引到「数据库被锁」上，而真实原因只是上一次没退干净。
  */
 app.on('will-quit', () => {
-  serverProcess?.kill();
-  serverProcess = null;
+  stopServerProcess();
 });
 
 /**
@@ -730,6 +1304,9 @@ app.on('will-quit', () => {
  * 留着一个什么也不做的进程，只会让人怀疑「是不是还在后台跑」。
  */
 app.on('window-all-closed', () => {
+  // 换形态的空档（旧窗已关、新窗未起）不是「用户关闭了应用」，放行
+  if (isSwitchingMode) return;
+
   app.quit();
 });
 

@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { ACCENT_DESCRIPTORS, type AccentKey } from '@workbench/shared';
 import { WbIcon, WbIconButton, useClickOutside, useThemeStore } from '@workbench/ui';
+import AppLogo from './AppLogo.vue';
 
 /**
  * 认证舞台：登录页与首次初始化页共用的外壳。
@@ -84,7 +85,7 @@ function selectAccent(key: AccentKey): void {
 
     <div class="auth-card wb-glass">
       <div class="auth-logo">
-        <WbIcon name="note-text" :size="30" />
+        <AppLogo :size="34" tone="on-brand" />
       </div>
 
       <h1 class="auth-title">{{ title }}</h1>

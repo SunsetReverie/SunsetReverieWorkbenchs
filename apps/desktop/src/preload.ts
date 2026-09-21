@@ -85,6 +85,19 @@ contextBridge.exposeInMainWorld('__WORKBENCH_DESKTOP__', {
    */
   notify: (payload: { title: string; body: string; silent?: boolean }): Promise<void> =>
     ipcRenderer.invoke('wb:notify', payload),
+
+  /** 账户救援（忘记密码且没有恢复码时的兜底） */
+  account: {
+    /**
+     * 清空本地账户与数据，退回初始化向导。
+     *
+     * 二次确认由主进程弹**系统**对话框完成 —— 页面里的任何状态都绕不过它。
+     * 重置前主进程会先自动备份一次，数据目录里的 backups/ 仍是可回退的。
+     *
+     * @returns 是否执行了重置（用户取消时为 false）
+     */
+    resetLocal: (): Promise<boolean> => ipcRenderer.invoke('wb:account:reset-local'),
+  },
 });
 
 contextBridge.exposeInMainWorld('__WORKBENCH_SETUP__', {

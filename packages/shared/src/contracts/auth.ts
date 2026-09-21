@@ -63,6 +63,61 @@ export const SetupStatus = z.object({
 });
 export type SetupStatus = z.infer<typeof SetupStatus>;
 
+/**
+ * 恢复码长度（字符数）。
+ *
+ * 字符表 32 个（去掉了易混的 0/O/1/I/L），每位约 5 bit，20 位 ≈ 100 bit ——
+ * 暴力猜中的概率可以忽略，不必再加位；再长则抄写与核对成本陡增。
+ */
+export const RECOVERY_CODE_LENGTH = 20;
+
+/** 恢复码展示分组：4 组 5 位，便于抄写与核对 */
+export const RECOVERY_CODE_GROUP = 5;
+
+/**
+ * 恢复码提示文案。
+ *
+ * 设置页与登录页共用同一份：两处说法一旦分叉，会出现
+ * 「一处说仅显示一次、另一处说可再次查看」这种自相矛盾的指引。
+ */
+export const RECOVERY_CODE_HINT = '仅显示一次，请抄写后离线保存；忘记密码时用它重置';
+
+/** 恢复码状态（设置页展示：是否已设置、何时生成） */
+export const RecoveryCodeStatus = z.object({
+  /** 是否已设置恢复码 */
+  enabled: z.boolean(),
+  /** 生成时间（Unix 毫秒）；未设置时为 null */
+  createdAt: z.number().int().nullable(),
+});
+export type RecoveryCodeStatus = z.infer<typeof RecoveryCodeStatus>;
+
+/**
+ * 新生成的恢复码。
+ *
+ * 明文**只在这一刻返回一次**：库里存的是 scrypt 哈希（与密码同一套结构），
+ * 之后任何接口都无法再读出它 —— 这正是它比「密保问题」可靠的地方。
+ */
+export const RecoveryCodeIssued = z.object({
+  /** 明文恢复码（已按 4×5 分组，便于展示） */
+  code: z.string(),
+  /** 生成时间（Unix 毫秒） */
+  createdAt: z.number().int(),
+});
+export type RecoveryCodeIssued = z.infer<typeof RecoveryCodeIssued>;
+
+/**
+ * 凭恢复码重置密码的入参（**无需登录**）。
+ *
+ * 忘记密码时唯一的「保留数据」路径；恢复码用后即废（一次性）。
+ */
+export const RecoveryResetInput = z.object({
+  /** 用户抄写的恢复码（大小写、连字符、空格都由服务端规范化后再校验） */
+  recoveryCode: z.string().trim().min(1, '请输入恢复码').max(64),
+  /** 新密码（与初始化、改密同一套强度规则） */
+  newPassword: PasswordRule,
+});
+export type RecoveryResetInput = z.infer<typeof RecoveryResetInput>;
+
 /** 解锁入参（自动锁定后重新输入密码） */
 export const UnlockInput = z.object({
   password: z.string().min(1),

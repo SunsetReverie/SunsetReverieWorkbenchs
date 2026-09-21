@@ -11,11 +11,14 @@ directories:
   buildResources: assets
 
 # 打进 app.asar 的内容：
-# - dist/：主进程、preload、以及 esbuild 打好的内置服务单文件
+# - dist/：主进程与 preload（server.cjs 除外，见 extraResources 的说明）
 # - renderer/：首次启动向导页
 # - assets/：应用与托盘图标（托盘在运行时按路径读，必须随包）
 files:
   - dist/**
+  # 内置服务脚本不进 asar：它由 child_process.fork 以普通 Node 进程启动，
+  # 需要一条真实存在的文件路径（asar 内的路径对它不是文件）
+  - '!dist/server.cjs'
   - renderer/**
   - assets/**
   - package.json
@@ -25,11 +28,15 @@ files:
 #   `net.fetch(file://…)` 取不到；且与主进程 `rendererRoot()` 的约定对应。
 # - migrations：内置服务的迁移 SQL。它不是 JS，打不进 server.cjs 的 bundle，
 #   只能随包携带，同样对应 `migrationsDir()` 的约定。
+# - server.cjs：内置服务单文件。走 `child_process.fork` 启动（Windows 上
+#   utilityProcess 的端口会被应用容器隔离），因此必须是 asar 外的真实文件。
 extraResources:
   - from: ../web/dist
     to: renderer
   - from: ../server/migrations
     to: migrations
+  - from: dist/server.cjs
+    to: server.cjs
 
 mac:
   category: public.app-category.productivity
@@ -37,10 +44,58 @@ mac:
   target:
     - dmg
 
+# dmg 安装窗口：打开后是「应用图标 → 应用程序文件夹」的拖拽界面。
+#
+# 只跑 `--dir`（pack:dir）不会产出 dmg —— 那得到的是可直接双击运行的绿色版；
+# 要分发给别人应使用 `pnpm pack`（不带 --dir）。
+dmg:
+  # 无签名时给出明确的打开指引，而不是让用户对着「已损坏」发呆
+  # （未签名的包在 macOS 上首次打开需要右键 →「打开」）
+  title: Workbench ${version}
+  icon: assets/icon.png
+  background: assets/dmg-bg.png
+  window:
+    width: 660
+    height: 400
+  # 图标位置与背景图里的箭头对齐（中心 y=200），改动需同步 dmg-bg.svg
+  contents:
+    - x: 180
+      y: 200
+      type: file
+    - x: 480
+      y: 200
+      type: link
+      path: /Applications
+
+# Windows：NSIS 安装包。
+#
+# 注意 electron-builder **默认只构建当前平台** ——
+# 在 macOS 上必须显式传 `--win`（见 package.json 的 pack:win / pack:all），
+# 否则 release/ 里永远只有 mac 产物。
+#
+# 本项目零原生模块（SQLite 走 Node 内置 node:sqlite），因此在 macOS 上交叉
+# 构建 Windows 包不需要 wine；electron-builder 会自动下载 NSIS 与 winCodeSign。
 win:
   icon: assets/icon.png
   target:
-    - nsis
+    # 显式钉在 x64：electron-builder 默认按「当前机器架构」出包，
+    # 在 Apple Silicon 的 Mac 上会得到 arm64 exe —— 普通 x64 Windows 电脑装不上。
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  # 向导式安装（可改安装目录），而不是默认的一键静默安装：
+  # 这个应用是给自己与朋友用的，让人看清装到哪里更合适
+  oneClick: false
+  # 按用户安装，不要求管理员权限
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Workbench
+  # 装完直接启动一次，省掉「装好了吗」的疑问
+  runAfterFinish: true
 
 linux:
   icon: assets/icon.png

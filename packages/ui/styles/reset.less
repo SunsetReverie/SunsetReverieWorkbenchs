@@ -93,6 +93,33 @@ img {
   background: transparent;
 }
 
+/*
+ * 主视口（html）不显示滚动条：页面内容超屏时右侧不再出现一条灰条，
+ * 滚轮 / 触控板 / 键盘滚动不受影响。内部滚动容器（列表、下拉等）
+ * 不受此规则影响 —— 它们匹配的是上面的全局细滚动条。
+ */
+html {
+  scrollbar-width: none; /* Firefox */
+
+  &::-webkit-scrollbar {
+    display: none; /* Chromium / WebKit（Electron 同源） */
+  }
+}
+
+/*
+ * 工具类：隐藏自身滚动条。模板里已有多处挂 .no-scrollbar
+ * （AI 历史列表、消息区等），此前只有同名 mixin、没有 class 输出，
+ * class 一直是「死」的 —— 这里补上唯一的全局定义，与 mixin 保持同步。
+ */
+.no-scrollbar {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* 旧 Edge */
+
+  &::-webkit-scrollbar {
+    display: none; /* Chromium / WebKit */
+  }
+}
+
 /* 键盘可达性：设计稿的 button { outline: none } 会让键盘用户完全失去焦点指示 */
 :focus-visible {
   outline: 2px solid var(--wb-color-primary);

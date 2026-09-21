@@ -1,0 +1,83 @@
+<svg width="660" height="660" viewBox="0 -130 660 660" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    dmg 安装窗口背景。
+
+    设计尺寸是 660×400（与 electron-builder.yml 的 dmg.window 一致），
+    但画布刻意做成 660×660、viewBox 上移 130px：
+    qlmanage（渲染这一步用的工具）只输出正方形缩略图且内容顶部对齐，
+    在正方形画布里把内容摆在正中，之后的 `sips -c 400 660` 居中裁剪
+    才能正好切到设计区域（详见 assets/README 的图标与背景生成步骤）。
+
+    设计意图：窗口里只有两个图标（应用本身 / 应用程序文件夹），
+    背景的职责是「不抢戏地指出方向」—— 极淡的品牌渐变 + 一条引导箭头，
+    文案压在最下方。
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FAFAFE" />
+      <stop offset="1" stop-color="#F1ECFC" />
+    </linearGradient>
+
+    <!-- 两团极淡的品牌光斑，呼应应用内的玻璃拟态背景 -->
+    <radialGradient id="glowA" cx="0.12" cy="0.08" r="0.7">
+      <stop offset="0" stop-color="#6366F1" stop-opacity="0.16" />
+      <stop offset="1" stop-color="#6366F1" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.92" cy="0.96" r="0.7">
+      <stop offset="0" stop-color="#EC4899" stop-opacity="0.14" />
+      <stop offset="1" stop-color="#EC4899" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8B5CF6" stop-opacity="0.15" />
+      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0.55" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="-130" width="660" height="660" fill="url(#bg)" />
+  <rect x="0" y="-130" width="660" height="660" fill="url(#glowA)" />
+  <rect x="0" y="-130" width="660" height="660" fill="url(#glowB)" />
+
+  <!--
+    引导箭头：两个图标中心在 y=200（见 dmg.contents），
+    从应用图标右侧（约 x=262）指向应用程序文件夹左侧（约 x=398）。
+  -->
+  <path
+    d="M266 200 H374"
+    fill="none"
+    stroke="url(#arrow)"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-dasharray="1 11"
+  />
+  <path
+    d="M378 189 L392 200 L378 211"
+    fill="none"
+    stroke="#8B5CF6"
+    stroke-opacity="0.6"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <text
+    x="330"
+    y="322"
+    text-anchor="middle"
+    font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif"
+    font-size="15"
+    fill="#5B5670"
+  >
+    把左侧图标拖到「应用程序」文件夹即可完成安装
+  </text>
+  <text
+    x="330"
+    y="348"
+    text-anchor="middle"
+    font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif"
+    font-size="11.5"
+    fill="#9C97AD"
+  >
+    Workbench · 数据全部保存在本机
+  </text>
+</svg>

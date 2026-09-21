@@ -536,8 +536,11 @@ export const SettingsSchema = z.object({
 
 #### 3.6.6 进程模型（沿用原方案）
 
-- **本地服务模式**：`utilityProcess.fork` 起内置服务（**不跑在主进程**：`DatabaseSync` 是同步 API，
-  大查询会卡住窗口），`port: 0` 动态分配，`DATA_DIR` 注入 `<userData>/workbench`；
+- **本地服务模式**：`child_process.fork`（`ELECTRON_RUN_AS_NODE`）起内置服务
+  （**不跑在主进程**：`DatabaseSync` 是同步 API，大查询会卡住窗口），`port: 0` 动态分配，
+  `DATA_DIR` 注入 `<userData>/workbench`。**不用 `utilityProcess`**：Windows 上它运行在受限的
+  应用容器里，服务监听的**回环端口被系统网络隔离静默丢弃** —— 服务日志一切正常却谁都连不上
+  （TCP 超时而非连接被拒）；普通 Node 进程没有这层隔离，两端行为一致；
 - **远程服务模式**：**不起内置服务**，窗口指向内置前端资源，请求发往远程；
 - 两种模式都**必须用 `http://` 或自定义协议加载，不能用 `file://`**
   （`file://` 下 Origin 为 `null`，Cookie 与部分 Web API 不可用）。
@@ -1081,11 +1084,14 @@ v0.1 的 M5 规划过「自定义图表工具」（数据集管理 + CSV 导入 
       路径与主进程 `rendererRoot()` / `migrationsDir()` 的约定一一对应。图标由
       `scripts/make-icons.mjs` 纯 Node 生成（zlib 手写 PNG，**不引图形库或原生依赖**）。
       已实测 `pack:dir` 产物：本机形态起内置服务、13 个迁移应用、页面加载完成，
-      退出后内置服务随应用清理。刻意不开代码签名与自动更新（自用场景，签名证书是纯负担）
+      退出后内置服务随应用清理；dmg 与 Windows exe（macOS 交叉构建：Apple Silicon
+      需一次性装 Rosetta 2，工具下载超时挂 npmmirror 镜像）均已实测产出。
+      刻意不开代码签名与自动更新（自用场景，签名证书是纯负担）
 - [x] **桌面端 10d（本机形态 + 首次启动向导）**：已做 —— 首次启动在「在这台电脑上使用」与
-      「连接远程服务器」之间二选一；本机形态由主进程用 `utilityProcess` 拉起**独立**的内置服务
-      （`DatabaseSync` 是同步 API，跑在主进程会卡窗口），端口 `0` 交系统分配、真实端口由服务经
-      `parentPort` 回传，`DATA_DIR` 注入 `<userData>/workbench`、迁移目录与仓库根改为**可注入**
+      「连接远程服务器」之间二选一；本机形态由主进程用 `child_process.fork`（`ELECTRON_RUN_AS_NODE`）
+      拉起**独立**的内置服务（`DatabaseSync` 是同步 API，跑在主进程会卡窗口），端口 `0` 交系统分配、
+      真实端口由服务经 IPC 回传（**不用 `utilityProcess`**：Windows 上其回环端口被应用容器隔离，
+      服务日志正常却连不上），`DATA_DIR` 注入 `<userData>/workbench`、迁移目录与仓库根改为**可注入**
       （打包后 `import.meta.url` 为空，源码位置推算会失效）。内置服务经 esbuild 打成 3.3MB 单文件
       （`dist/server.cjs`），退出时随主进程清理，无孤儿进程。连接配置扩展为 `mode: local | remote`
       并兼容旧的单字段配置。已实测：本机形态内置服务起在动态端口、CORS 预检 204、前端调接口 200、

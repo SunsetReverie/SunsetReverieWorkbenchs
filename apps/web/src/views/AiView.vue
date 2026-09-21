@@ -101,6 +101,9 @@ const groupedSessions = computed<Array<{ label: string; sessions: ChatSession[] 
 /* ==================== 输入 ==================== */
 
 const draft = ref('');
+
+/** 左侧历史列表折叠态：收起后对话区占满整行（仅宽屏生效，窄屏本就单列） */
+const historyCollapsed = ref(false);
 /** 输入框高度自增的上限（超过就内部滚动，避免把消息区挤没） */
 const COMPOSER_MAX_HEIGHT = 140;
 
@@ -482,7 +485,7 @@ const QUICK_CHIPS = [
 </script>
 
 <template>
-  <div class="ai">
+  <div class="ai" :class="{ 'is-history-collapsed': historyCollapsed }">
     <!-- ==================== 会话侧栏 ==================== -->
     <aside class="ai-side wb-glass">
       <div class="ai-side__head">
@@ -565,6 +568,14 @@ const QUICK_CHIPS = [
         </div>
 
         <div class="ai-main__tools">
+          <!-- 折叠历史列表：紧贴模型切换器左侧，收起后对话区占满整行 -->
+          <WbIconButton
+            class="ai-main__toggle"
+            :icon="historyCollapsed ? 'chevron-right' : 'chevron-left'"
+            :label="historyCollapsed ? '展开历史列表' : '折叠历史列表'"
+            :tooltip="historyCollapsed ? '展开历史列表' : '折叠历史列表'"
+            @click="historyCollapsed = !historyCollapsed"
+          />
           <!-- 模型切换：设置里的档案列表；切换立即生效，下一条消息就用新配置 -->
           <span class="ai-main__model">
             <WbSelect
@@ -740,6 +751,19 @@ const QUICK_CHIPS = [
   /* 固定高度而不是随内容增长：对话区要自己滚，整页不该跟着滚 */
   height: calc(100vh - @topbar-h - @space-4 * 2 - 8px);
   min-height: 520px;
+
+  /*
+   * 历史折叠动画：与笔记页同一套节奏 —— 列宽与 gap 一起归零，
+   * 对话区平滑占满整行。
+   */
+  transition:
+    grid-template-columns 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    gap 260ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.is-history-collapsed {
+    grid-template-columns: 0px minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 /* ---- 会话侧栏（.ai-history）---- */
@@ -751,6 +775,21 @@ const QUICK_CHIPS = [
   padding: 16px 12px 12px;
   border-radius: @radius-lg;
   overflow: hidden;
+
+  // 折叠时列宽归零，overflow:hidden 已有；补淡出避免边框残影
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 200ms ease,
+    visibility 200ms;
+}
+
+/* 折叠态：历史侧栏整体退场（is-history-collapsed 挂在 .ai 上） */
+.ai.is-history-collapsed .ai-side {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .ai-side__head {
@@ -1137,6 +1176,18 @@ const QUICK_CHIPS = [
     height: auto;
   }
 
+  /* 窄屏本就单列堆叠，折叠无意义：强制恢复可见 */
+  .ai.is-history-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--wb-content-gap);
+  }
+
+  .ai.is-history-collapsed .ai-side {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
   .ai-side {
     max-height: 320px;
   }
@@ -1147,6 +1198,11 @@ const QUICK_CHIPS = [
   }
 
   .ai-main__model {
+    display: none;
+  }
+
+  /* 窄屏单列堆叠，折叠已强制失效：按钮一并隐藏，避免点了没反应 */
+  .ai-main__toggle {
     display: none;
   }
 });

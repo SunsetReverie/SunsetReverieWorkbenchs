@@ -12,6 +12,11 @@ import {
 import { AppError } from '../lib/errors';
 import { drain } from '../lib/multipart';
 import { hashPassword, parsePasswordParams, verifyPassword } from '../lib/password';
+import {
+  formatRecoveryCode,
+  generateRecoveryCode,
+  normalizeRecoveryCode,
+} from '../lib/recovery-code';
 import * as sessionRepo from '../repositories/session.repo';
 import * as userRepo from '../repositories/user.repo';
 import { commitFile, removeStoredFile, resolveStoragePath, saveToTemp } from '../lib/storage';
@@ -522,6 +527,120 @@ export async function changePassword(params: {
   userRepo.updatePassword(params.userId, hashed);
 
   return sessionRepo.deleteOthers(params.userId, params.sessionId);
+}
+
+/**
+ * 生成（或重新生成）恢复码。
+ *
+ * 返回的明文**只有这一次机会**：库里存的是 scrypt 哈希，之后任何接口都读不出来。
+ * 重新生成会覆盖旧码 —— 后者立即失效，避免「多枚同时有效的恢复码」扩大攻击面。
+ *
+ * @param userId 用户 id
+ * @returns 明文恢复码（已按 5 位分组）与生成时间
+ */
+export async function issueRecoveryCode(
+  userId: string,
+): Promise<{ code: string; createdAt: number }> {
+  const raw = generateRecoveryCode();
+  const hashed = await hashPassword(raw);
+  userRepo.updateRecoveryCode(userId, hashed);
+  return { code: formatRecoveryCode(raw), createdAt: Date.now() };
+}
+
+/**
+ * 恢复码状态（设置页展示：是否已设置、何时生成）。
+ *
+ * 只回是/否与时间，**不回**恢复码本身 —— 明文没有任何途径能再取出。
+ *
+ * @param userId 用户 id
+ * @returns 是否已设置与生成时间
+ */
+export function recoveryCodeStatus(userId: string): { enabled: boolean; createdAt: number | null } {
+  const user = userRepo.findById(userId);
+  return {
+    enabled: Boolean(user?.recoveryHash),
+    createdAt: user?.recoveryCreatedAt ?? null,
+  };
+}
+
+/**
+ * 撤销恢复码。
+ *
+ * 用户主动关闭这条重置路径（例如打印件丢失、担心泄露）。
+ *
+ * @param userId 用户 id
+ */
+export function revokeRecoveryCode(userId: string): void {
+  userRepo.updateRecoveryCode(userId, null);
+}
+
+/**
+ * 凭恢复码重置密码（**无鉴权**接口，因此与登录共用一套退避）。
+ *
+ * 成功后三件事缺一不可：换密码、**作废恢复码**（一次性）、销毁全部会话 ——
+ * 少任何一件都意味着「用过一次的凭据继续有效」。
+ *
+ * @param input 恢复码、新密码与来源 IP（退避键）
+ * @throws AppError(INVALID_RECOVERY_CODE) 恢复码不正确，或账户未设置恢复码
+ * @throws AppError(TOO_MANY_REQUESTS) 处于退避期
+ */
+export async function resetPasswordWithRecovery(input: {
+  recoveryCode: string;
+  newPassword: string;
+  ip?: string | null;
+}): Promise<void> {
+  // 键带前缀：与登录失败互不牵连（密码输错几次不该连累恢复码这条路）
+  const throttleKey = `recovery:${input.ip ?? 'local'}`;
+  assertNotThrottled(throttleKey);
+
+  const user = userRepo.findByUsername('local');
+  const stored = user
+    ? {
+        hash: user.recoveryHash,
+        salt: user.recoverySalt,
+        algo: user.recoveryAlgo,
+        params: user.recoveryParams,
+      }
+    : null;
+
+  /*
+   * 未设置恢复码时给出**可执行的下一步**（本机重置），而不是含糊的
+   * 「恢复码不正确」—— 后者会让人反复核对一个根本不存在的码。
+   */
+  if (
+    !user ||
+    !stored ||
+    stored.hash === null ||
+    stored.salt === null ||
+    stored.algo === null ||
+    stored.params === null
+  ) {
+    throw new AppError(
+      ERROR_CODES.INVALID_RECOVERY_CODE,
+      '当前账户未设置恢复码，请在桌面端使用「本机重置账户」，或执行 pnpm reset-password',
+    );
+  }
+
+  const matched = await verifyPassword(normalizeRecoveryCode(input.recoveryCode), {
+    hash: stored.hash,
+    salt: stored.salt,
+    algo: stored.algo,
+    params: parsePasswordParams(stored.params),
+  });
+
+  if (!matched) {
+    recordFailure(throttleKey);
+    throw new AppError(ERROR_CODES.INVALID_RECOVERY_CODE, '恢复码不正确，请核对后重试');
+  }
+
+  clearFailures(throttleKey);
+
+  const hashed = await hashPassword(input.newPassword);
+  userRepo.updatePassword(user.id, hashed);
+  // 一次性：用过的恢复码立即作废，不让它长期充当「第二把钥匙」
+  userRepo.updateRecoveryCode(user.id, null);
+  // 密码都换了，旧会话不应继续有效
+  sessionRepo.deleteByUserId(user.id);
 }
 
 /**

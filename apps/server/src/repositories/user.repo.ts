@@ -23,6 +23,13 @@ export interface UserRow {
   avatarText: string | null;
   /** 图片头像的存储相对路径（相对 uploads）；null 表示未设置 */
   avatarUrl: string | null;
+  /** 恢复码哈希三件套（与密码同结构）；未设置时为 null */
+  recoveryHash: string | null;
+  recoverySalt: string | null;
+  recoveryAlgo: string | null;
+  recoveryParams: string | null;
+  /** 恢复码生成时间（Unix 毫秒）；未设置时为 null */
+  recoveryCreatedAt: number | null;
   lastLoginAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -94,6 +101,11 @@ export function create(input: CreateUserInput): UserRow {
     displayName: input.displayName ?? null,
     avatarText: input.avatarText ?? null,
     avatarUrl: input.avatarUrl ?? null,
+    recoveryHash: null,
+    recoverySalt: null,
+    recoveryAlgo: null,
+    recoveryParams: null,
+    recoveryCreatedAt: null,
     lastLoginAt: null,
     createdAt: now,
     updatedAt: now,
@@ -131,6 +143,34 @@ export function updatePassword(
       passwordSalt: password.salt,
       passwordAlgo: password.algo,
       passwordParams: JSON.stringify(password.params),
+      updatedAt: now,
+    })
+    .where(eq(users.id, id))
+    .run();
+}
+
+/**
+ * 写入或清除恢复码。
+ *
+ * 一个方法承担「设置」与「清除」两种语义：传哈希即设置，传 null 即清除
+ * （重置密码成功后调用）—— 分成两个方法会让「忘记清除」这类疏漏更容易发生。
+ *
+ * @param id 用户 id
+ * @param code 新的恢复码哈希；null 表示清除（一次性使用后）
+ */
+export function updateRecoveryCode(
+  id: string,
+  code: { hash: string; salt: string; algo: string; params: unknown } | null,
+): void {
+  const now = Date.now();
+  getDb()
+    .update(users)
+    .set({
+      recoveryHash: code?.hash ?? null,
+      recoverySalt: code?.salt ?? null,
+      recoveryAlgo: code?.algo ?? null,
+      recoveryParams: code ? JSON.stringify(code.params) : null,
+      recoveryCreatedAt: code ? now : null,
       updatedAt: now,
     })
     .where(eq(users.id, id))

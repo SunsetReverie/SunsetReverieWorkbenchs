@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>我的工作台</title>
+    <!--
+      Favicon：与桌面端应用图标同源（apps/desktop/assets/icon.svg）。
+      Chromium/Electron 走 SVG（任意缩放清晰）；png 32 兜底给不支持
+      SVG 图标的环境。public/ 由 Vite 原样拷贝到 dist 根目录。
+    -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <script>
       /*
        * 首屏防闪烁（FOUC）：必须在任何样式与组件渲染之前同步写入 data-* 属性。

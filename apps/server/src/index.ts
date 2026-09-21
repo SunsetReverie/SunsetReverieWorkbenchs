@@ -1,9 +1,11 @@
+import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { buildApp } from './app';
-import { describeEnv, getEnv } from './config/env';
-import { closeDatabase, openDatabase } from './db/client';
+import { describeEnv, getEnv, type Env } from './config/env';
+import { closeDatabase, databasePath, openDatabase } from './db/client';
 import { migrate } from './db/migrate';
+import { createBackup } from './services/backup.service';
 import { startBackupScheduler, stopBackupScheduler } from './services/backup-scheduler';
 import {
   startNotificationScheduler,
@@ -17,12 +19,28 @@ import * as authService from './services/auth.service';
  *
  * 只在作为「桌面端内置服务」启动时存在；普通的 `pnpm start` 下是 undefined。
  * 这里用结构化类型而不是引 electron 的类型：server 不该依赖 Electron。
+ *
+ * 桌面端现在改用 `child_process.fork` 拉起服务（Windows 上 utilityProcess 的回环
+ * 端口会被应用容器静默隔离，见 desktop/src/main.ts 的说明），那条通道是
+ * `process.send` —— 两种都由 `notifyParent` 兜底。
  */
 const parentPort = (
   process as NodeJS.Process & {
     parentPort?: { postMessage: (message: unknown) => void };
   }
 ).parentPort;
+
+/**
+ * 把消息回传给父进程（桌面端内置服务形态）。
+ *
+ * 服务侧不该关心自己是被哪种方式拉起来的：两种通道存在哪个就用哪个。
+ *
+ * @param message 要回传的消息（当前只有 listening 一种）
+ */
+function notifyParent(message: unknown): void {
+  if (parentPort) parentPort.postMessage(message);
+  else process.send?.(message);
+}
 
 /**
  * 解析迁移目录。
@@ -51,6 +69,17 @@ function resolveMigrationsDir(): string {
  */
 async function main(): Promise<void> {
   const env = getEnv();
+
+  /*
+   * 救援模式（桌面端「本机重置账户」）：只把库清回未初始化状态，然后退出。
+   *
+   * 刻意不并入正常启动流程：救援的唯一任务是重置数据，起 HTTP 服务
+   * 只会与主进程的启动编排抢端口和数据目录这两个独占资源。
+   */
+  if (env.RESCUE_RESET) {
+    await runRescueReset(env);
+    return;
+  }
 
   const db = openDatabase(env.DATA_DIR);
   const executed = migrate(db, resolveMigrationsDir());
@@ -110,7 +139,7 @@ async function main(): Promise<void> {
      */
     const address = app.server.address();
     const actualPort = typeof address === 'object' && address !== null ? address.port : env.PORT;
-    parentPort?.postMessage({ type: 'listening', port: actualPort });
+    notifyParent({ type: 'listening', port: actualPort });
 
     /**
      * 首次使用没有账户：把「接下来该做什么」直接说在日志里。
@@ -133,6 +162,43 @@ async function main(): Promise<void> {
     closeDatabase();
     process.exit(1);
   }
+}
+
+/**
+ * 救援重置：备份 → 清空数据库 → 重建空库 → 退出。
+ *
+ * 几个刻意的选择：
+ * - **先备份**（`VACUUM INTO`，落在数据目录的 backups/）：这是用户唯一的退路，
+ *   而救援入口的文案已经讲明「会清空数据」，不做备份就是把这句话变成事实上的灾难；
+ * - **删库重建而不是只删 users 行**：业务数据都挂在原用户 id 上，只删账户会让
+ *   它们变成永远访问不到的孤儿行，白占空间又让后续排查困惑；
+ * - 删除时必须带上 `-wal` / `-shm`：WAL 模式下只删主文件，残留的 WAL 会在
+ *   下次打开时把「已删除」的页面重新挂回去。
+ *
+ * @param env 已校验的环境变量
+ */
+async function runRescueReset(env: Env): Promise<void> {
+  const db = openDatabase(env.DATA_DIR);
+  migrate(db, resolveMigrationsDir());
+
+  console.log('[rescue] 正在备份当前数据…');
+  const entry = await createBackup();
+  console.log(`[rescue] 已备份：${entry.name}`);
+
+  closeDatabase();
+
+  const path = databasePath(env.DATA_DIR);
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(`${path}${suffix}`, { force: true });
+  }
+
+  // 立刻重建并迁移：确认「空库也能正常启动」，而不是把问题留给下一次启动
+  const fresh = openDatabase(env.DATA_DIR);
+  migrate(fresh, resolveMigrationsDir());
+  closeDatabase();
+
+  console.log('[rescue] 重置完成：账户与数据已清空，下次启动进入初始化流程');
+  process.exit(0);
 }
 
 void main();

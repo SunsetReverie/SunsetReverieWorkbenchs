@@ -34,11 +34,19 @@ import {
   type WeeklyFocus,
 } from '@workbench/shared';
 import { api } from '../api/client';
+import { useAuthedImage } from '../lib/authed-image';
 import { useAuthStore } from '../stores/auth';
 import { useSettingsStore } from '../stores/settings';
 import { useRouter } from 'vue-router';
 
 const auth = useAuthStore();
+
+/**
+ * 头像地址。桌面端 `<img>` 带不了 Authorization 头，必须经 useAuthedImage
+ * 带 token 取回二进制再转 object URL；加载中/失败为 null，
+ * WbAvatar 会自动回退到字符头像。
+ */
+const avatarSrc = useAuthedImage(computed(() => auth.user?.avatarUrl ?? null));
 const router = useRouter();
 
 /* ==================== 时间 ==================== */
@@ -643,7 +651,12 @@ onBeforeUnmount(() => {
     <WbCard class="dash__hero">
       <div class="hero">
         <!-- 设计稿 hero 用 52px 大头像（.avatar.lg），比通用 lg 档（44px）更大 -->
-        <WbAvatar :text="auth.user?.avatarText || 'X'" :size="52" />
+        <WbAvatar
+          :src="avatarSrc ?? undefined"
+          :text="auth.user?.avatarText || 'X'"
+          :size="52"
+          :label="auth.user?.displayName || '本地用户'"
+        />
 
         <div class="hero__text">
           <div class="hero__greet">

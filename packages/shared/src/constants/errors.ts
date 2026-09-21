@@ -16,6 +16,8 @@ export const ERROR_CODES = {
   UNAUTHORIZED: 1001,
   /** 密码不正确（登录 / 解锁 / 修改密码时校验当前密码失败） */
   INVALID_PASSWORD: 1006,
+  /** 恢复码不正确（凭恢复码重置密码时校验失败） */
+  INVALID_RECOVERY_CODE: 1007,
   /** 无权限 */
   FORBIDDEN: 1002,
   /** 资源不存在（或已软删除） */
@@ -67,6 +69,7 @@ export const ERROR_MESSAGES: Readonly<Record<number, string>> = {
   [ERROR_CODES.VALIDATION_FAILED]: '请求参数不合法',
   [ERROR_CODES.UNAUTHORIZED]: '登录状态已失效，请重新登录',
   [ERROR_CODES.INVALID_PASSWORD]: '密码不正确',
+  [ERROR_CODES.INVALID_RECOVERY_CODE]: '恢复码不正确',
   [ERROR_CODES.FORBIDDEN]: '没有权限执行该操作',
   [ERROR_CODES.NOT_FOUND]: '请求的资源不存在',
   [ERROR_CODES.CONFLICT]: '数据已被修改，请刷新后重试',
@@ -91,6 +94,7 @@ export const ERROR_HTTP_STATUS: Readonly<Record<number, number>> = {
   [ERROR_CODES.VALIDATION_FAILED]: 400,
   [ERROR_CODES.UNAUTHORIZED]: 401,
   [ERROR_CODES.INVALID_PASSWORD]: 401,
+  [ERROR_CODES.INVALID_RECOVERY_CODE]: 401,
   [ERROR_CODES.FORBIDDEN]: 403,
   [ERROR_CODES.NOT_FOUND]: 404,
   [ERROR_CODES.CONFLICT]: 409,

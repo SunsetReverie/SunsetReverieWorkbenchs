@@ -40,6 +40,19 @@ export const users = sqliteTable('users', {
   avatarText: text('avatar_text'),
   /** 图片头像的存储相对路径（相对 uploads，如 avatars/<ulid>.png）；null 表示未设置 */
   avatarUrl: text('avatar_url'),
+  /*
+   * 恢复码（忘记密码时凭它重置，保留全部数据）。
+   *
+   * 与密码同一套 scrypt 结构、同样只存哈希 —— 库里没有任何地方能还原出
+   * 明文恢复码，这正是它比「密保问题」可靠的地方。
+   * 重置成功后整组置空（一次性）；未设置时全为 null。
+   */
+  recoveryHash: text('recovery_hash'),
+  recoverySalt: text('recovery_salt'),
+  recoveryAlgo: text('recovery_algo'),
+  recoveryParams: text('recovery_params'),
+  /** 恢复码生成时间（Unix 毫秒）；null 表示未设置 */
+  recoveryCreatedAt: integer('recovery_created_at'),
   lastLoginAt: integer('last_login_at'),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

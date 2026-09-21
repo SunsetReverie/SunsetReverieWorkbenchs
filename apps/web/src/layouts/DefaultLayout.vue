@@ -38,6 +38,7 @@ import { useTagsStore } from '../stores/tags';
 import { usePomodoroStore } from '../stores/pomodoro';
 
 import { useAutoLock } from '../composables/useAutoLock';
+import AppLogo from '../components/AppLogo.vue';
 import LockOverlay from '../components/LockOverlay.vue';
 import CommandPalette from '../components/CommandPalette.vue';
 
@@ -386,6 +387,12 @@ function openPalette(): void {
 
 <template>
   <div class="shell">
+    <!--
+      顶部拖动条：darwin 下 .shell 顶部让出了交通灯带（一条空白背景），
+      这条带不属于任何拖动容器 —— 不补的话，用户抓着窗口顶边（最本能的
+      位置）会拖不动窗口。非桌面端或非 darwin 高度为 0，不占位。
+    -->
+    <div class="drag-strip" aria-hidden="true"></div>
     <!-- ================= 侧栏 ================= -->
     <!--
       宽度由 --wb-sidebar-width 驱动（设置页外观 → 侧栏宽度）。
@@ -398,8 +405,8 @@ function openPalette(): void {
     >
       <div class="brand">
         <div class="brand-logo">
-          <!-- note-text：圆角卡片 + 文字行 + 句点，取自设计稿 brand-logo 的图标 -->
-          <WbIcon name="note-text" :size="20" />
+          <!-- 品牌 Logo：容器本身是渐变底，图标走 on-brand（白）档 -->
+          <AppLogo :size="23" tone="on-brand" />
         </div>
         <div>
           <div class="brand-name">我的工作台</div>
@@ -655,6 +662,7 @@ function openPalette(): void {
     <LockOverlay
       v-if="autoLock.locked.value"
       :username="auth.user?.displayName || auth.user?.username"
+      :avatar-src="avatarSrc"
       :pending="autoLock.unlocking.value"
       :error-message="autoLock.unlockError.value"
       :session-expired="autoLock.sessionExpired.value"
@@ -934,27 +942,99 @@ function openPalette(): void {
  *
  * 主窗口用 `titleBarStyle: 'hiddenInset'`（没有系统标题栏），于是有两件事
  * 只能由页面负责：
- * 1. **拖动**：没有标题栏就没有系统拖动区，必须给顶栏 `-webkit-app-region: drag`；
- * 2. **避让窗口按钮**：macOS 的红黄绿三个点浮在内容之上，会盖住顶栏左侧。
+ * 1. **拖动**：没有标题栏就没有系统拖动区，必须由页面声明 `-webkit-app-region: drag`；
+ * 2. **避让窗口按钮**：macOS 的红黄绿三个点浮在内容之上，会盖住窗口左上角。
  *
  * 用 `data-wb-desktop` 而不是媒体查询：同一窗口宽度下，浏览器与桌面端的
  * 布局需求不同（浏览器没有这三个点，也不该多出一块拖不动或点不动的区域）。
  */
-html[data-wb-desktop] .topbar {
+
+/*
+ * 拖动区 = 顶栏 + 侧栏品牌区。
+ *
+ * 无系统标题栏后，「标题栏」的职责由这两处共同承担：宽屏时窗口左上是
+ * 品牌区、右上是顶栏；只给顶栏 drag 的话，抓着品牌区照样拖不动窗口。
+ *
+ * 可点元素必须排除：落在 drag 区里的按钮点不动，会变成「拖窗口」。
+ */
+html[data-wb-desktop] .topbar,
+html[data-wb-desktop] .brand {
   -webkit-app-region: drag;
 
-  /* 可点元素必须排除：落在 drag 区里的按钮点不动，会变成「拖窗口」 */
-  button,
-  a,
-  input,
-  [role='button'] {
+  /*
+   * 可点元素必须排除：落在 drag 区里的元素收不到鼠标事件 ——
+   * 表现为「鼠标移入没反应、点击变成拖窗口」。
+   *
+   * 这里**必须用 `:deep()`**：顶栏的按钮几乎都由子组件（WbIconButton 等）渲染，
+   * 普通 scoped 选择器会带上本组件的属性选择器，只匹配得到本模板里的元素 ——
+   * 子组件内部的 `<button>` 一个都匹配不到，于是全留在拖动区里点不动。
+   */
+  :deep(button),
+  :deep(a),
+  :deep(input),
+  :deep([role='button']) {
     -webkit-app-region: no-drag;
   }
 }
 
-/* 交通灯大约占 70px 宽，再留 8px 呼吸空间；其它平台没有这三个点 */
-html[data-wb-platform='darwin'] .topbar {
-  padding-left: 78px;
+/*
+ * 交互区域整体退出拖动区。
+ *
+ * 与上面的元素级兜底是两层保险：容器级不依赖「子组件内部渲染成什么元素」，
+ * 新增一个头像 / 弹层 / 胶囊都不会再掉进同一个坑（`.topbar-actions` 里
+ * 就装着头像、通知、配色与番茄胶囊，其中头像根本不是 button）。
+ */
+html[data-wb-desktop] .topbar-actions,
+html[data-wb-desktop] .topbar-search,
+html[data-wb-desktop] .brand-close {
+  -webkit-app-region: no-drag;
+}
+
+/*
+ * 顶部拖动条：覆盖交通灯所在的窗口顶边空白带。
+ * `.shell` 的 padding 区不属于任何 drag 容器 —— 不补这一条，抓着窗口
+ * 顶边就拖不动窗口。仅 darwin 有高度（= 交通灯带）；侧栏与顶栏卡片
+ * 从 52px 起不会与它重叠，抽屉态的全高侧栏靠 z-index 盖过它。
+ */
+html[data-wb-desktop] .drag-strip {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 0;
+  height: 0;
+  -webkit-app-region: drag;
+}
+
+html[data-wb-platform='darwin'] .drag-strip {
+  height: @traffic-light-space;
+}
+
+/*
+ * 交通灯避让（darwin）。
+ *
+ * 红黄绿三个点占窗口左上约 78×38px，且浮在一切内容之上。只把品牌区
+ * 文字下移是不够的 —— 侧栏玻璃卡片本身顶部还在 y=16px，灯照样压在
+ * 卡片顶边上。正确做法是让 `.shell` 顶部整体让出这条带：侧栏与顶栏
+ * 两块卡片一起下移到灯的下方，三个点悬浮在窗口背景上，不压任何内容。
+ */
+@traffic-light-space: 52px; /* 灯底 ~38px + 14px 呼吸 */
+
+html[data-wb-platform='darwin'] .shell {
+  padding-top: @traffic-light-space;
+}
+
+html[data-wb-platform='darwin'] .sidebar {
+  /* 抽屉态（<md）侧栏是 fixed 全屏面板，不吃 shell 的 padding，单独让位：
+     灯压在抽屉玻璃上，但内容从灯的下方开始 */
+  padding-top: @traffic-light-space;
+
+  .bp-md({
+    /* 宽屏常驻侧栏随 shell 下移后，sticky 停靠位与高度必须同步修正：
+       不改 top，滚动时侧栏会顶回交通灯下面；
+       不改 height，底部会溢出窗口（顶部多让出的 36px） */
+    top: @traffic-light-space;
+    height: calc(100vh - @traffic-light-space - @space-4);
+    padding-top: 20px;
+  });
 }
 
 /* 搜索是**按钮**（命令面板触发器），不是输入框：

@@ -88,6 +88,15 @@ const EnvSchema = z.object({
   COOKIE_SECURE: boolFlag('false'),
 
   /**
+   * 桌面端救援标记。
+   *
+   * 为 `true` 时服务**不监听端口**，只做一件事：备份当前数据 → 清空数据库 → 退出。
+   * 由主进程在「本机重置账户」时注入，与 DATA_DIR / MIGRATIONS_DIR 走同一通道，
+   * 免得为一次性动作再引入一套参数解析。
+   */
+  RESCUE_RESET: boolFlag('false'),
+
+  /**
    * 是否信任反向代理传来的客户端地址（`X-Forwarded-For`）。
    *
    * 默认 `false`：直连场景下开启等于**允许客户端随便伪造 IP** ——

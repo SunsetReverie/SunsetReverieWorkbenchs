@@ -44,6 +44,16 @@ declare global {
       setToken: (token: string) => Promise<void>;
       /** 清除会话 token（登出或失效时） */
       clearToken: () => Promise<void>;
+      /**
+       * 账户救援（仅桌面端）：清空本地账户与数据，退回初始化向导。
+       *
+       * 二次确认在主进程用**系统对话框**完成，页面状态绕不过去 ——
+       * 破坏性操作的确认权因此收敛在主进程，渲染进程只负责发起。
+       */
+      account: {
+        /** @returns 是否执行了重置（用户取消时为 false） */
+        resetLocal: () => Promise<boolean>;
+      };
     };
   }
 }

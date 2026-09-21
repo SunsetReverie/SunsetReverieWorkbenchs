@@ -121,6 +121,18 @@ function handleClick(event: MouseEvent): void {
     inset 0 1px 0 rgb(255 255 255 / 35%);
 }
 
+/*
+ * 选中态悬停时保持图标为 on-primary（白）。
+ *
+ * 不写这条的话，`:hover` 的 `color` 会赢 —— 它的特异性是
+ * `.wb-icon-button:not(:disabled):hover`（三个类级别），高于
+ * `.wb-icon-button--active`（一个类级别），于是鼠标一移上去，
+ * 图标就从白色掉回主题色，在渐变底上等于看不清。
+ */
+.wb-icon-button--active:not(:disabled):hover {
+  color: var(--wb-color-on-primary);
+}
+
 .wb-icon-button--sm {
   width: 32px;
   height: 32px;

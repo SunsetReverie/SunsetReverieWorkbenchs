@@ -25,10 +25,23 @@ let db: DatabaseSync | null = null;
  * @param dataDir 数据目录（开发期为 ./data，桌面端为 <userData>/workbench）
  * @returns SQLite 连接
  */
+/**
+ * 数据库文件的绝对路径。
+ *
+ * 单独导出是因为「救援重置」要整组删除 `app.db` / `-wal` / `-shm` 三个文件 ——
+ * 在别处再写一遍 `join(dataDir, 'app.db')`，迟早会与这里分叉。
+ *
+ * @param dataDir 数据目录
+ * @returns 数据库文件绝对路径
+ */
+export function databasePath(dataDir: string): string {
+  return resolve(join(dataDir, 'app.db'));
+}
+
 export function openDatabase(dataDir: string): DatabaseSync {
   if (db) return db;
 
-  const dbPath = resolve(join(dataDir, 'app.db'));
+  const dbPath = databasePath(dataDir);
   mkdirSync(dirname(dbPath), { recursive: true });
 
   db = new DatabaseSync(dbPath);

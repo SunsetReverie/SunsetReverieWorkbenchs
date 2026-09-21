@@ -7,6 +7,11 @@ defineOptions({ name: 'LockOverlay' });
 interface Props {
   /** 显示的用户名（锁屏要让用户知道「这是谁的会话」） */
   username?: string;
+  /**
+   * 头像地址（useAuthedImage 解析后的 object URL）。
+   * 未设置或解析失败时为 null —— 回退到字符头像。
+   */
+  avatarSrc?: string | null;
   /** 正在校验密码 */
   pending?: boolean;
   /** 解锁失败原因 */
@@ -17,6 +22,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   username: '',
+  avatarSrc: null,
   pending: false,
   errorMessage: null,
   sessionExpired: false,
@@ -61,7 +67,12 @@ function submit(): void {
     <div class="lock__mask" />
 
     <div ref="cardRef" class="lock__card wb-glass">
-      <WbAvatar :text="username.slice(0, 1) || '我'" size="lg" :label="username || '当前用户'" />
+      <WbAvatar
+        :src="avatarSrc ?? undefined"
+        :text="username.slice(0, 1) || '我'"
+        size="lg"
+        :label="username || '当前用户'"
+      />
 
       <h1 class="lock__title">已锁定</h1>
       <p class="lock__sub">

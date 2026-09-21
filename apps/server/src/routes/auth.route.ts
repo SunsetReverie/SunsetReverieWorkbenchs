@@ -4,6 +4,7 @@ import {
   ChangePasswordInput,
   ERROR_CODES,
   LoginInput,
+  RecoveryResetInput,
   SESSION_COOKIE,
   SetupInput,
   UnlockInput,
@@ -223,6 +224,46 @@ export async function authRoutes(app: AppFastify): Promise<void> {
         newPassword: request.body.newPassword,
       });
       return ok({ revokedSessions: revoked });
+    },
+  );
+
+  /** 恢复码状态（设置页展示：是否已设置、何时生成） */
+  app.get('/auth/recovery-code', { preHandler: requireAuth }, (request) => {
+    return ok(authService.recoveryCodeStatus(getAuthContext(request).user.id));
+  });
+
+  /**
+   * 生成恢复码（需登录）。
+   *
+   * 明文只在这次响应里出现一次；重新生成会让旧码立刻失效。
+   * 界面必须提示用户当场抄写 —— 之后没有任何接口能再取出它。
+   */
+  app.post('/auth/recovery-code', { preHandler: requireAuth }, async (request) => {
+    return ok(await authService.issueRecoveryCode(getAuthContext(request).user.id));
+  });
+
+  /** 撤销恢复码（关闭这条重置路径） */
+  app.delete('/auth/recovery-code', { preHandler: requireAuth }, (request) => {
+    authService.revokeRecoveryCode(getAuthContext(request).user.id);
+    return okEmpty();
+  });
+
+  /**
+   * 凭恢复码重置密码（**无鉴权**：忘记密码时本来就没有会话可用）。
+   *
+   * 退避与错误码统一在服务层处理：失败计数、指数退避与登录共用同一套机制，
+   * 只是键带 `recovery:` 前缀，两条路径的失败互不牵连。
+   */
+  app.post(
+    '/auth/reset-with-recovery',
+    { schema: { body: RecoveryResetInput } },
+    async (request) => {
+      await authService.resetPasswordWithRecovery({
+        recoveryCode: request.body.recoveryCode,
+        newPassword: request.body.newPassword,
+        ip: request.ip,
+      });
+      return okEmpty();
     },
   );
 }
