@@ -101,5 +101,10 @@ nsis:
 linux:
   icon: assets/icon.png
   category: Office
+  # electron-builder 会从包名 @workbench/desktop 推导出 @workbenchdesktop，
+  # 其中的 @ 不能用于 AppImage 的可执行文件路径。这里显式给出合法名称，
+  # 同时固定产物名，避免各平台 CI 从 package name 派生出不同文件名。
+  executableName: SunsetReverieWorkbenchs
+  artifactName: SunsetReverieWorkbenchs-${version}-${arch}.${ext}
   target:
     - AppImage

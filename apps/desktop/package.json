@@ -4,6 +4,7 @@
   "private": true,
   "description": "SunsetReverieWorkbenchs · 桌面端（Electron 壳：内置服务本机形态，或连接远程服务器）",
   "productName": "SunsetReverieWorkbenchs",
+  "desktopName": "SunsetReverieWorkbenchs",
   "type": "commonjs",
   "main": "dist/main.js",
   "scripts": {
