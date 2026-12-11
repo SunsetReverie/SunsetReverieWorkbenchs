@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { PASSWORD_RULE_HINT, passwordRuleError } from '@workbench/shared';
-import { WbButton, WbIcon, WbInput } from '@workbench/ui';
+import { DEFAULT_APPEARANCE, PASSWORD_RULE_HINT, passwordRuleError } from '@workbench/shared';
+import { WbButton, WbIcon, WbInput, useThemeStore } from '@workbench/ui';
 import AuthStage from '../components/AuthStage.vue';
 import { useAuthStore } from '../stores/auth';
+import { useSettingsStore } from '../stores/settings';
 
 /**
  * 首次使用引导：创建本地账户。
@@ -19,6 +20,18 @@ import { useAuthStore } from '../stores/auth';
 
 const router = useRouter();
 const auth = useAuthStore();
+const theme = useThemeStore();
+const settings = useSettingsStore();
+
+/**
+ * 首次初始化时还没有服务端设置可同步，首屏只能读 localStorage。
+ * 旧版本或旧项目可能留下非默认配色（比如海洋纯色），导致初始化页与
+ * 进入后的服务端默认外观（极光渐变）不一致。这里显式回到默认配色，
+ * 用户在页面上主动选择的配色仍会覆盖它，并在提交时写回服务端。
+ */
+onMounted(() => {
+  theme.setAccent(DEFAULT_APPEARANCE.accent);
+});
 
 /** 显示名称（界面上的名字，非登录凭据） */
 const displayName = ref('');
@@ -55,8 +68,13 @@ async function handleSubmit(): Promise<void> {
     displayName: displayName.value.trim(),
     password: password.value,
   });
-  // 成功后后端已下发会话 Cookie，直接进主界面，不需要再登录一次
-  if (created) void router.push('/dashboard');
+  if (!created) return;
+
+  // 会话已建立：把初始化页上看到的外观写回服务端，
+  // 否则路由守卫加载设置时会用默认值覆盖用户在引导页选的配色。
+  // 保存失败不阻断进入主界面，本地外观仍然生效。
+  await settings.persistAppearance();
+  void router.push('/dashboard');
 }
 </script>
 

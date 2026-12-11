@@ -26,6 +26,7 @@ import {
   protocol,
   safeStorage,
   session,
+  shell,
 } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { resolveAssetPath } from './app-protocol';
@@ -289,6 +290,16 @@ function createMainWindow(apiOrigin: string): BrowserWindow {
   win.webContents.on('did-finish-load', () => console.log('[workbench] 页面加载完成'));
   win.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[workbench] 页面加载失败：${code} ${description} ${url}`);
+  });
+
+  /**
+   * 页面里的外链（例如「关于 → 下载更新」指向 GitHub Releases）走系统浏览器。
+   * 只允许 http(s)，避免把用户数据里的异常协议交给 shell.openExternal；
+   * 拒绝新建 Electron 窗口，保证点击后跳到浏览器而不是应用内空白窗。
+   */
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
   });
 
   /**

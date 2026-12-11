@@ -106,6 +106,15 @@ function selectAccent(key: AccentKey): void {
   overflow: hidden;
 }
 
+/*
+ * 桌面端自绘标题栏固定在顶部 32px，且 z-index 高于页面内容。
+ * setup/login 是顶层路由，不经过 DefaultLayout，拿不到那边给 .shell 留的
+ * padding-top；这里单独让卡片和右上工具避让，避免按钮被标题栏盖住。
+ */
+html[data-wb-platform='win32'] .auth-stage {
+  padding-top: calc(32px + @space-5);
+}
+
 /* ---------- 漂浮玻璃球 ---------- */
 /* 尺寸与延迟取自 design/css/style.css 的 .orb */
 .orb {
@@ -246,6 +255,11 @@ function selectAccent(key: AccentKey): void {
   z-index: @z-base;
   display: flex;
   gap: 10px; /* 设计稿原值，不在间距 token 体系里 */
+}
+
+/* 与上面的标题栏避让保持一致：工具按钮整体下移一个标题栏高度。 */
+html[data-wb-platform='win32'] .auth-top {
+  top: calc(32px + @space-6);
 }
 
 /* 配色弹层：与 DefaultLayout 顶栏同款（scoped 样式无法跨组件复用，此处为受控副本） */

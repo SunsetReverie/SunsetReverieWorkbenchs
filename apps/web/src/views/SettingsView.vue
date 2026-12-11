@@ -6,6 +6,7 @@ import {
   ACCENT_DESCRIPTORS,
   AHEAD_MINUTES,
   AI_PROVIDER_BASE_URLS,
+  APP_VERSION,
   AUTO_LOCK_MINUTES,
   DEFAULT_OFFWORK_TIME,
   DEFAULT_ONWORK_TIME,
@@ -13,6 +14,7 @@ import {
   FOCUS_MINUTES,
   FONT_DESCRIPTORS,
   GLASS_DESCRIPTORS,
+  LATEST_RELEASE_API,
   LONG_BREAK_MINUTES,
   MEMORY_CATEGORIES,
   MEMORY_CATEGORY_LABELS,
@@ -21,6 +23,8 @@ import {
   SHORT_BREAK_MINUTES,
   SIDEBAR_WIDTH,
   TOOL_CARD_DISPLAY_MODES,
+  isNewerVersion,
+  releaseUrlForTag,
   type AccentKey,
   type AiMemory,
   type AiProfile,
@@ -60,6 +64,56 @@ const settings = useSettingsStore();
 const ai = useAiStore();
 const theme = useThemeStore();
 const auth = useAuthStore();
+
+/* ==================== 版本更新 ==================== */
+
+type UpdateStatus = 'idle' | 'checking' | 'available' | 'current' | 'error';
+
+const updateStatus = ref<UpdateStatus>('idle');
+const latestTag = ref('');
+const latestUrl = ref('');
+const updateError = ref('');
+let updateChecked = false;
+
+/**
+ * 检查 GitHub 上的最新 Release。
+ *
+ * 进入「关于」面板时才请求一次：公开 API 有频率限制，没必要每次打开设置都打。
+ * 失败只影响这一块提示，不弹 toast 打断用户。
+ */
+async function checkUpdate(force = false): Promise<void> {
+  if (updateChecked && !force) return;
+  updateChecked = true;
+  updateStatus.value = 'checking';
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(LATEST_RELEASE_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    });
+    if (response.status === 404) {
+      updateStatus.value = 'current';
+      return;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const release = (await response.json()) as { tag_name?: unknown; name?: unknown };
+    const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
+    const url = releaseUrlForTag(tag);
+    if (!tag || !url) throw new Error('Release 信息不合法');
+
+    latestTag.value = tag;
+    latestUrl.value = url;
+    updateStatus.value = isNewerVersion(tag, APP_VERSION) ? 'available' : 'current';
+  } catch (error) {
+    updateError.value = error instanceof Error ? error.message : '检查更新失败';
+    updateStatus.value = 'error';
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 /**
  * 头像地址（经鉴权处理；桌面端的 `<img>` 带不了 token，见 `lib/authed-image.ts`）。
@@ -119,6 +173,7 @@ watch(
   active,
   (panel) => {
     if (panel === 'profile') syncProfileDraft();
+    if (panel === 'about') void checkUpdate();
   },
   { immediate: true },
 );
@@ -2021,10 +2076,46 @@ onMounted(async () => {
           <div class="about-brand">
             <div class="about-logo"><AppLogo :size="30" tone="on-brand" /></div>
             <div class="about-name">夕梦工作助手</div>
-            <div class="about-sub">版本 0.1.0（Phase 1）· 本地单用户 · 数据不出本机</div>
+            <div class="about-sub">
+              版本 {{ APP_VERSION }}（Phase 1）· 本地单用户 · 数据不出本机
+            </div>
             <div class="about-tags">
               <WbTag tone="blue" size="sm">附件 {{ systemInfo?.storage.uploadsCount ?? 0 }}</WbTag>
               <WbTag tone="green" size="sm">备份 {{ systemInfo?.storage.backupsCount ?? 0 }}</WbTag>
+            </div>
+
+            <!-- 更新提示：进入「关于」时查一次，点击直接打开对应 tag 的 Releases -->
+            <div class="about-update">
+              <template v-if="updateStatus === 'available'">
+                <WbTag tone="orange" size="sm">发现新版本 {{ latestTag }}</WbTag>
+                <span class="about-update__hint">可前往 GitHub Releases 下载安装</span>
+                <a
+                  class="about-update__action"
+                  :href="latestUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <WbIcon name="download" :size="14" />
+                  下载更新
+                </a>
+              </template>
+              <span v-else-if="updateStatus === 'checking'" class="about-update__hint">
+                正在检查更新…
+              </span>
+              <span v-else-if="updateStatus === 'current'" class="about-update__hint">
+                已是最新版本
+              </span>
+              <button
+                v-else-if="updateStatus === 'error'"
+                class="about-update__retry"
+                type="button"
+                @click="checkUpdate(true)"
+              >
+                检查失败（{{ updateError }}）· 重试
+              </button>
+              <button v-else class="about-update__retry" type="button" @click="checkUpdate()">
+                检查更新
+              </button>
             </div>
           </div>
 
@@ -3066,6 +3157,43 @@ onMounted(async () => {
   justify-content: center;
   gap: 8px;
   margin-top: 12px;
+}
+
+.about-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.about-update__hint {
+  font-size: 12px;
+  color: var(--wb-color-text-3);
+}
+
+.about-update__action,
+.about-update__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--wb-radius-sm);
+
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wb-color-on-primary);
+  background: var(--wb-gradient);
+  box-shadow: 0 6px 16px var(--wb-glow-soft);
+  text-decoration: none;
+
+  .focus-ring();
+
+  &:hover {
+    filter: brightness(1.06);
+  }
 }
 
 /* 存储总量：设计稿形态是大号数字 + 小号单位（一眼看到总量，分项交给下方图例） */

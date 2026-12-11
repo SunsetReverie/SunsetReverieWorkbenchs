@@ -155,5 +155,16 @@ export const useSettingsStore = defineStore('settings', () => {
     },
   );
 
-  return { loaded, data, sidebarWidth, saving, lastError, load, setKeys, setSidebarWidth, reset };
+  return {
+    loaded,
+    data,
+    sidebarWidth,
+    saving,
+    lastError,
+    load,
+    setKeys,
+    setSidebarWidth,
+    persistAppearance,
+    reset,
+  };
 });
