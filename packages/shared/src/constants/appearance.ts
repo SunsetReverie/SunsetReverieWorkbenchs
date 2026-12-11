@@ -36,6 +36,20 @@ export const MATERIAL_LEVELS = ['strong', 'standard', 'light'] as const;
 export type MaterialLevel = (typeof MATERIAL_LEVELS)[number];
 
 /**
+ * 可切换的界面字体。
+ *
+ * - system：跟随系统默认字体（原行为）
+ * - harmony：鸿蒙 Sans，中文与英文都完整覆盖
+ * - google：Google Sans，**仅覆盖英文**，中文回退到鸿蒙 Sans
+ * - cookie：乐米曲奇方块体，装饰字体
+ */
+export const FONT_KEYS = ['system', 'harmony', 'google', 'cookie'] as const;
+export type FontKey = (typeof FONT_KEYS)[number];
+
+/** 默认字体（保持升级前的行为不变） */
+export const DEFAULT_FONT = 'system';
+
+/**
  * 五档断点（min-width，单位 px）。
  * ⚠️ 必须与 packages/ui/styles/tokens.less 里的 @bp-* 保持一致。
  */
@@ -54,6 +68,7 @@ export const DEFAULT_APPEARANCE = {
   theme: 'auto',
   accent: 'aurora',
   glass: 'standard',
+  font: DEFAULT_FONT,
 } as const;
 
 /**
@@ -69,6 +84,7 @@ export const APPEARANCE_STORAGE_KEYS = {
   theme: 'wb-theme',
   accent: 'wb-accent',
   glass: 'wb-glass',
+  font: 'wb-font',
 } as const;
 
 /** 配色方案的展示信息（是否渐变、是否显示极光光斑） */
@@ -102,4 +118,16 @@ export const GLASS_DESCRIPTORS: readonly { key: GlassLevel; label: string; desc:
   { key: 'standard', label: '标准', desc: '模糊 26px 基准，与设计稿默认一致' },
   { key: 'rich', label: '浓郁', desc: '模糊 36px 基准，氛围最强' },
   { key: 'off', label: '关闭', desc: '纯色降级，彻底移除模糊（无 GPU 加速时使用）' },
+] as const;
+
+/** 字体的展示信息（字体文件由 apps/web/public/fonts 提供） */
+export const FONT_DESCRIPTORS: readonly {
+  key: FontKey;
+  label: string;
+  desc: string;
+}[] = [
+  { key: 'system', label: '系统默认', desc: '跟随系统与浏览器默认字体，加载最快' },
+  { key: 'harmony', label: '鸿蒙 Sans', desc: '中文与英文都完整覆盖，适合正文阅读' },
+  { key: 'google', label: 'Google Sans', desc: '英文字体；中文自动回退到鸿蒙 Sans' },
+  { key: 'cookie', label: '乐米曲奇方块体', desc: '装饰字体，适合短标题与个性化界面' },
 ] as const;

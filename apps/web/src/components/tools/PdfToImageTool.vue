@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { WbButton, WbIcon, toast } from '@workbench/ui';
+import { WbButton, WbIcon, WbTooltip, toast } from '@workbench/ui';
 import {
   buildPageImageName,
   parsePageRanges,
@@ -298,7 +298,9 @@ async function exportImages(): Promise<void> {
 
     <template v-else>
       <div class="p2i__source">
-        <span class="p2i__name" :title="pdfFile.name">{{ pdfFile.name }}</span>
+        <WbTooltip class="p2i__name-tip" :content="pdfFile.name">
+          <span class="p2i__name">{{ pdfFile.name }}</span>
+        </WbTooltip>
         <span class="p2i__size">共 {{ totalPages }} 页</span>
         <button type="button" class="p2i__op" aria-label="换一个文件" @click="fileInput?.click()">
           <WbIcon name="refresh" :size="14" />
@@ -315,31 +317,29 @@ async function exportImages(): Promise<void> {
       />
 
       <div class="p2i__row">
-        <button
-          v-for="item in FORMATS"
-          :key="item.value"
-          class="p2i__chip"
-          type="button"
-          :class="{ 'is-active': format === item.value }"
-          :title="item.hint"
-          @click="format = item.value"
-        >
-          {{ item.label }}
-        </button>
+        <WbTooltip v-for="item in FORMATS" :key="item.value" :content="item.hint">
+          <button
+            class="p2i__chip"
+            type="button"
+            :class="{ 'is-active': format === item.value }"
+            @click="format = item.value"
+          >
+            {{ item.label }}
+          </button>
+        </WbTooltip>
 
         <span class="p2i__divider" />
 
-        <button
-          v-for="item in DPI_OPTIONS"
-          :key="item.value"
-          class="p2i__chip"
-          type="button"
-          :class="{ 'is-active': dpi === item.value }"
-          :title="item.hint"
-          @click="dpi = item.value"
-        >
-          {{ item.label }}
-        </button>
+        <WbTooltip v-for="item in DPI_OPTIONS" :key="item.value" :content="item.hint">
+          <button
+            class="p2i__chip"
+            type="button"
+            :class="{ 'is-active': dpi === item.value }"
+            @click="dpi = item.value"
+          >
+            {{ item.label }}
+          </button>
+        </WbTooltip>
       </div>
 
       <p v-if="pagesInput.trim() && !pagesResult.ok" class="p2i__error">
@@ -385,6 +385,12 @@ async function exportImages(): Promise<void> {
   border-radius: @radius-sm;
   border: 1px solid var(--wb-glass-border-soft);
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+}
+
+/* WbTooltip 的触发 span 取代原 span 成为 flex 项，需接住 flex: 1 */
+.p2i__name-tip {
+  flex: 1;
+  min-width: 0;
 }
 
 .p2i__name {

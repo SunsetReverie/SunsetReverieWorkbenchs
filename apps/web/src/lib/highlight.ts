@@ -1,13 +1,10 @@
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
-import go from 'highlight.js/lib/languages/go';
-import java from 'highlight.js/lib/languages/java';
 import javascript from 'highlight.js/lib/languages/javascript';
 import json from 'highlight.js/lib/languages/json';
 import markdown from 'highlight.js/lib/languages/markdown';
 import python from 'highlight.js/lib/languages/python';
-import rust from 'highlight.js/lib/languages/rust';
 import sql from 'highlight.js/lib/languages/sql';
 import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
@@ -19,14 +16,17 @@ import yaml from 'highlight.js/lib/languages/yaml';
  * ## 为什么按需注册，而不是 `import hljs from 'highlight.js'`
  *
  * 默认入口会注册 **190+ 种语言**（未压缩约 1 MB），而本应用的 Markdown
- * 代码块 99% 落在下面这十几种里。按需注册后体积约为默认入口的 1/8，
- * 且仍然走同一个 `hljs.highlight()` API。
+ * 代码块绝大多数落在下面这些常用语言里。按需注册后仍然走同一个
+ * `hljs.highlight()` API。
  *
- * ## 为什么是同步注册，而不是动态 import
+ * ## 为什么要拆分低频语言
  *
- * `renderMarkdown()` 被笔记预览和 AI 流式回复共用 —— 流式场景下每 90ms
- * 渲染一次，如果高亮是异步的，就要处理「渲染时高亮还没就绪」的时序。
- * 十几种语言的同步注册成本（约 40 KB gzip）远小于把时序复杂度引进来。
+ * Java / Go / Rust 不是首屏 Markdown 的常见语言，静态 import 会把它们的
+ * 语法表塞进入口 chunk。这里把三者拆成异步块：命中围栏时按需加载，
+ * 并在浏览器空闲时预加载，尽量让用户真正遇到它们时已经就绪。
+ *
+ * `renderMarkdown()` 仍是同步接口：低频语言首次加载完成前的那次渲染走
+ * 转义后纯色兜底，不把异步时序带进笔记预览和 AI 流式回复。
  */
 
 /* xml 必须最先注册：vue 别名指向它 */
@@ -46,9 +46,53 @@ hljs.registerLanguage('bash', bash); // 含别名 sh / shell / zsh
 hljs.registerLanguage('markdown', markdown); // 含别名 md
 hljs.registerLanguage('sql', sql);
 hljs.registerLanguage('yaml', yaml); // 含别名 yml
-hljs.registerLanguage('java', java);
-hljs.registerLanguage('go', go);
-hljs.registerLanguage('rust', rust); // 含别名 rs
+
+type OptionalLanguageKey = 'java' | 'go' | 'rust';
+type LanguageModule = { default: typeof xml };
+
+const OPTIONAL_LANGUAGE_LOADERS: Record<OptionalLanguageKey, () => Promise<LanguageModule>> = {
+  java: () => import('highlight.js/lib/languages/java'),
+  go: () => import('highlight.js/lib/languages/go'),
+  rust: () => import('highlight.js/lib/languages/rust'),
+};
+
+/** 语言别名在所有语言模块加载前也要能触发对应 chunk */
+const OPTIONAL_LANGUAGE_ALIASES: Readonly<Record<string, OptionalLanguageKey>> = {
+  golang: 'go',
+  rs: 'rust',
+};
+
+const optionalLanguageLoads = new Map<OptionalLanguageKey, Promise<void>>();
+
+function ensureOptionalLanguage(language: string): void {
+  const key = OPTIONAL_LANGUAGE_ALIASES[language] ?? (language as OptionalLanguageKey);
+  const loader = OPTIONAL_LANGUAGE_LOADERS[key];
+  if (!loader || optionalLanguageLoads.has(key)) return;
+
+  const pending = loader()
+    .then(({ default: definition }) => {
+      hljs.registerLanguage(key, definition);
+    })
+    .catch(() => undefined);
+  optionalLanguageLoads.set(key, pending);
+}
+
+function preloadOptionalLanguages(): void {
+  for (const key of Object.keys(OPTIONAL_LANGUAGE_LOADERS) as OptionalLanguageKey[]) {
+    void ensureOptionalLanguage(key);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const idleWindow = window as Window & {
+    requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+  };
+  if (idleWindow.requestIdleCallback) {
+    idleWindow.requestIdleCallback(preloadOptionalLanguages, { timeout: 3_000 });
+  } else {
+    window.setTimeout(preloadOptionalLanguages, 1_500);
+  }
+}
 
 /**
  * HTML 转义（未注册语言 / 高亮失败时的兜底路径用）。
@@ -90,6 +134,9 @@ export function highlightFence(code: string, lang: string): string {
     } catch {
       /* 语法极端非法时 hljs 可能抛错：落到纯色兜底，不能让渲染整块失败 */
     }
+  } else if (language) {
+    // 低频语言可能还在异步块里：先触发加载，本次仍用纯色兜底。
+    ensureOptionalLanguage(language);
   }
   return escapeHtml(code);
 }

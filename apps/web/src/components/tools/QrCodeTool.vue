@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { encode, renderSVG } from 'uqr';
-import { WbButton, toast } from '@workbench/ui';
+import { WbButton, WbTooltip, toast } from '@workbench/ui';
 import ToolPanel from './ToolPanel.vue';
 
 /**
@@ -181,32 +181,30 @@ function downloadPng(): void {
     <div class="qr__options">
       <div class="qr__group">
         <span class="qr__group-label">纠错</span>
-        <button
-          v-for="item in LEVELS"
-          :key="item.value"
-          class="qr__chip"
-          type="button"
-          :class="{ 'is-active': level === item.value }"
-          :title="item.hint"
-          @click="level = item.value"
-        >
-          {{ item.label }}
-        </button>
+        <WbTooltip v-for="item in LEVELS" :key="item.value" :content="item.hint">
+          <button
+            class="qr__chip"
+            type="button"
+            :class="{ 'is-active': level === item.value }"
+            @click="level = item.value"
+          >
+            {{ item.label }}
+          </button>
+        </WbTooltip>
       </div>
 
       <div class="qr__group">
         <span class="qr__group-label">白边</span>
-        <button
-          v-for="item in BORDERS"
-          :key="item.value"
-          class="qr__chip"
-          type="button"
-          :class="{ 'is-active': border === item.value }"
-          :title="item.hint"
-          @click="border = item.value"
-        >
-          {{ item.label }}
-        </button>
+        <WbTooltip v-for="item in BORDERS" :key="item.value" :content="item.hint">
+          <button
+            class="qr__chip"
+            type="button"
+            :class="{ 'is-active': border === item.value }"
+            @click="border = item.value"
+          >
+            {{ item.label }}
+          </button>
+        </WbTooltip>
       </div>
 
       <div class="qr__group">

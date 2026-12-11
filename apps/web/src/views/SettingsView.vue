@@ -7,7 +7,11 @@ import {
   AHEAD_MINUTES,
   AI_PROVIDER_BASE_URLS,
   AUTO_LOCK_MINUTES,
+  DEFAULT_OFFWORK_TIME,
+  DEFAULT_ONWORK_TIME,
+  DEFAULT_WORKDAYS,
   FOCUS_MINUTES,
+  FONT_DESCRIPTORS,
   GLASS_DESCRIPTORS,
   LONG_BREAK_MINUTES,
   MEMORY_CATEGORIES,
@@ -20,6 +24,7 @@ import {
   type AccentKey,
   type AiMemory,
   type AiProfile,
+  type FontKey,
   type ThemeMode,
 } from '@workbench/shared';
 import type { BackupEntry, ResetDataResult, SystemInfo } from '@workbench/shared';
@@ -34,11 +39,13 @@ import {
   WbSelect,
   WbSwitch,
   WbTag,
+  WbTooltip,
   confirmDialog,
   toast,
   useThemeStore,
 } from '@workbench/ui';
 import AppLogo from '../components/AppLogo.vue';
+import OffworkSettingsModal from '../components/OffworkSettingsModal.vue';
 import { api } from '../api/client';
 import { NAV_SOURCE, type NavEntryKey } from '../constants/nav';
 import { useAuthedImage } from '../lib/authed-image';
@@ -68,6 +75,7 @@ const PANELS = [
   { key: 'appearance', label: '外观', icon: 'palette' },
   { key: 'security', label: '账户与安全', icon: 'lock' },
   { key: 'pomodoro', label: '番茄钟', icon: 'timer' },
+  { key: 'offwork', label: '下班倒计时', icon: 'clock' },
   { key: 'ai', label: 'AI 助手', icon: 'ai' },
   { key: 'notify', label: '通知', icon: 'bell' },
   { key: 'data', label: '数据与备份', icon: 'folder' },
@@ -217,6 +225,12 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
   { value: 'auto', label: '跟随系统' },
 ];
 
+/** 字体选项（key 与文案都来自契约常量） */
+const FONT_OPTIONS = FONT_DESCRIPTORS.map((item) => ({ value: item.key, label: item.label }));
+const FONT_HINT = computed(
+  () => FONT_DESCRIPTORS.find((item) => item.key === theme.font)?.desc ?? '',
+);
+
 /** 自动锁定文案（键取自契约常量，漏一个值会直接编译报错） */
 const AUTO_LOCK_LABELS: Record<(typeof AUTO_LOCK_MINUTES)[number], string> = {
   0: '永不',
@@ -348,6 +362,22 @@ function valueOf<T>(key: string, fallback: T): T {
   const raw = (settings.data as Record<string, unknown> | null)?.[key];
   return (raw ?? fallback) as T;
 }
+
+/** 下班倒计时配置弹窗（仪表盘胶囊与本页共用） */
+const offworkModalOpen = ref(false);
+const WEEKDAY_SHORT = ['日', '一', '二', '三', '四', '五', '六'] as const;
+
+const offworkSummary = computed(() => {
+  const start = valueOf('dashboard.onworkTime', DEFAULT_ONWORK_TIME);
+  const end = valueOf('dashboard.offworkTime', DEFAULT_OFFWORK_TIME);
+  const days = valueOf('dashboard.workdays', DEFAULT_WORKDAYS);
+  return {
+    start,
+    end,
+    dayText: days.length ? days.map((day) => `周${WEEKDAY_SHORT[day]}`).join('、') : '未选择工作日',
+    crossDay: end <= start,
+  };
+});
 
 /* ==================== 侧边栏菜单 ==================== */
 
@@ -1241,6 +1271,15 @@ onMounted(async () => {
             </div>
           </SettingRow>
 
+          <SettingRow label="界面字体" :desc="FONT_HINT">
+            <WbSelect
+              :model-value="theme.font"
+              :options="FONT_OPTIONS"
+              aria-label="界面字体"
+              @update:model-value="(value: string) => theme.setFont(value as FontKey)"
+            />
+          </SettingRow>
+
           <!--
             强调色：设计稿形态是「色点 + 名称」的胶囊（不是裸色点）——
             「石墨 · 素底」这类名字必须念出来，只给色点用户分不清两套灰蓝。
@@ -1275,16 +1314,20 @@ onMounted(async () => {
           -->
           <SettingRow label="玻璃材质浓度" desc="调整全站 backdrop-filter 模糊半径，即时预览">
             <div class="seg">
-              <button
+              <WbTooltip
                 v-for="option in GLASS_DESCRIPTORS"
                 :key="option.key"
-                type="button"
-                :title="option.desc"
-                :class="{ 'is-active': theme.glass === option.key }"
-                @click="theme.setGlass(option.key)"
+                :content="option.desc"
+                style="display: inline-flex; line-height: inherit"
               >
-                {{ option.label }}
-              </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': theme.glass === option.key }"
+                  @click="theme.setGlass(option.key)"
+                >
+                  {{ option.label }}
+                </button>
+              </WbTooltip>
             </div>
           </SettingRow>
 
@@ -1497,6 +1540,33 @@ onMounted(async () => {
           <p class="panel-hint">
             修改后会立即用于**下一次**开始计时；正在进行的计时不受影响 ——
             中途改时长会让已经走了一半的进度失去参照。
+          </p>
+        </WbCard>
+
+        <!-- ==================== 下班倒计时 ==================== -->
+        <WbCard v-else-if="active === 'offwork'">
+          <template #header><div class="set-title">下班倒计时</div></template>
+
+          <SettingRow label="上下班时间" desc="配置工作时间与工作日；非工作日仪表盘显示「休息日」">
+            <WbButton size="sm" @click="offworkModalOpen = true">修改</WbButton>
+          </SettingRow>
+
+          <div class="offwork-summary">
+            <span
+              >上班 <b>{{ offworkSummary.start }}</b></span
+            >
+            <span
+              >下班 <b>{{ offworkSummary.end }}</b></span
+            >
+            <span>工作日：{{ offworkSummary.dayText }}</span>
+          </div>
+
+          <p class="panel-hint">
+            这里只存本地时刻，倒计时按你电脑的时区现算；{{
+              offworkSummary.crossDay
+                ? '下班早于上班时间时按跨天计算。'
+                : '过了下班时间就停在「已到下班时间」，不会跳到明天。'
+            }}
           </p>
         </WbCard>
 
@@ -1798,13 +1868,14 @@ onMounted(async () => {
             </template>
 
             <div class="usage-bar" role="img" aria-label="存储占用构成">
-              <i
+              <WbTooltip
                 v-for="segment in storageSegments"
                 :key="segment.key"
-                :class="`usage-bar--${segment.key}`"
-                :style="{ width: `${segment.percent}%` }"
-                :title="`${segment.label}：${formatBytes(segment.bytes)}`"
-              />
+                :content="`${segment.label}：${formatBytes(segment.bytes)}`"
+                :style="{ width: `${segment.percent}%`, height: '100%', display: 'flex' }"
+              >
+                <i :class="`usage-bar--${segment.key}`" style="width: 100%" />
+              </WbTooltip>
             </div>
 
             <ul class="usage-legend">
@@ -1949,7 +2020,7 @@ onMounted(async () => {
                不如在后端加一个汇总接口 —— 不拿假数字凑数。 -->
           <div class="about-brand">
             <div class="about-logo"><AppLogo :size="30" tone="on-brand" /></div>
-            <div class="about-name">我的工作台</div>
+            <div class="about-name">夕梦工作助手</div>
             <div class="about-sub">版本 0.1.0（Phase 1）· 本地单用户 · 数据不出本机</div>
             <div class="about-tags">
               <WbTag tone="blue" size="sm">附件 {{ systemInfo?.storage.uploadsCount ?? 0 }}</WbTag>
@@ -2131,6 +2202,8 @@ onMounted(async () => {
         <WbButton size="sm" :loading="savingProfile" @click="saveProfile">保存</WbButton>
       </template>
     </WbModal>
+
+    <OffworkSettingsModal v-model="offworkModalOpen" />
   </div>
 </template>
 
@@ -2504,6 +2577,21 @@ onMounted(async () => {
   margin-top: 2px;
   font-size: 11.5px;
   color: var(--wb-color-text-3);
+}
+
+.offwork-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @space-3;
+  margin-top: @space-3;
+
+  font-size: 12px;
+  color: var(--wb-color-text-2);
+
+  b {
+    color: var(--wb-color-primary);
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .panel-hint {

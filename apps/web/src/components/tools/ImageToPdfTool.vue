@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { WbButton, WbIcon, toast } from '@workbench/ui';
+import { WbButton, WbIcon, WbTooltip, toast } from '@workbench/ui';
 import {
   A4_PAGE_SIZE,
   buildPdfOutputName,
@@ -271,17 +271,16 @@ async function generatePdf(): Promise<void> {
     />
 
     <div class="i2p__modes">
-      <button
-        v-for="item in PAGE_MODES"
-        :key="item.value"
-        class="i2p__mode"
-        type="button"
-        :class="{ 'is-active': pageMode === item.value }"
-        :title="item.hint"
-        @click="pageMode = item.value"
-      >
-        {{ item.label }}
-      </button>
+      <WbTooltip v-for="item in PAGE_MODES" :key="item.value" :content="item.hint">
+        <button
+          class="i2p__mode"
+          type="button"
+          :class="{ 'is-active': pageMode === item.value }"
+          @click="pageMode = item.value"
+        >
+          {{ item.label }}
+        </button>
+      </WbTooltip>
     </div>
 
     <div v-if="items.length" class="i2p__grid">
@@ -289,7 +288,9 @@ async function generatePdf(): Promise<void> {
         <img class="i2p__thumb" :src="item.url" :alt="item.file.name" />
         <div class="i2p__meta">
           <span class="i2p__order">{{ index + 1 }}</span>
-          <span class="i2p__name" :title="item.file.name">{{ item.file.name }}</span>
+          <WbTooltip class="i2p__name-tip" :content="item.file.name">
+            <span class="i2p__name">{{ item.file.name }}</span>
+          </WbTooltip>
           <span class="i2p__size">
             {{ item.width }}×{{ item.height }} · {{ formatBytes(item.file.size) }}
           </span>
@@ -407,6 +408,15 @@ async function generatePdf(): Promise<void> {
 
 .i2p__order {
   display: none;
+}
+
+/* 纵向 flex 下触发 span 会被拉伸到整行宽，内层仍需可被压缩才能省略号截断 */
+.i2p__name-tip {
+  min-width: 0;
+
+  .i2p__name {
+    min-width: 0;
+  }
 }
 
 .i2p__name {

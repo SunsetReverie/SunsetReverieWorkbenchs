@@ -9,6 +9,7 @@ import {
   WbInput,
   WbModal,
   WbSelect,
+  WbTooltip,
   confirmDialog,
   toast,
 } from '@workbench/ui';
@@ -700,27 +701,22 @@ const QUICK_CHIPS = [
             @keydown="onKeydown"
           />
 
-          <button
-            v-if="ai.streaming"
-            class="composer__send"
-            type="button"
-            title="停止生成"
-            aria-label="停止生成"
-            @click="stop"
-          >
-            <WbIcon name="stop" :size="17" />
-          </button>
-          <button
-            v-else
-            class="composer__send"
-            type="button"
-            title="发送"
-            aria-label="发送"
-            :disabled="!draft.trim()"
-            @click="submit()"
-          >
-            <WbIcon name="send" :size="17" />
-          </button>
+          <WbTooltip v-if="ai.streaming" content="停止生成">
+            <button class="composer__send" type="button" aria-label="停止生成" @click="stop">
+              <WbIcon name="stop" :size="17" />
+            </button>
+          </WbTooltip>
+          <WbTooltip v-else content="发送">
+            <button
+              class="composer__send"
+              type="button"
+              aria-label="发送"
+              :disabled="!draft.trim()"
+              @click="submit()"
+            >
+              <WbIcon name="send" :size="17" />
+            </button>
+          </WbTooltip>
         </div>
       </footer>
     </section>

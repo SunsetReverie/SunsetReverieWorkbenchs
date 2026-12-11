@@ -27,6 +27,18 @@ const PasswordRule = z
   .max(PASSWORD_MAX_LENGTH, '密码过长')
   .refine((v) => /[a-zA-Z]/.test(v) && /\d/.test(v), '密码需同时包含字母与数字');
 
+/**
+ * 用同一份 PasswordRule 取首个可读错误，供前端本地校验使用。
+ *
+ * 本地与后端共用同一条规则，避免「提示说 8 位、实际校验 10 位」这类分叉。
+ */
+export function passwordRuleError(password: string): string | null {
+  const parsed = PasswordRule.safeParse(password);
+  return parsed.success
+    ? null
+    : (parsed.error.issues[0]?.message ?? `密码需满足：${PASSWORD_RULE_HINT}`);
+}
+
 /** 登录入参 */
 export const LoginInput = z.object({
   /** 单用户模式，只有密码 */

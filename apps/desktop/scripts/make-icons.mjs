@@ -6,12 +6,13 @@
  * 项目「无原生模块」的约束在这里同样适用（详见工程规范 §6 风险表）。
  *
  * 产出（`assets/`）：
- * - `icon.png` 512×512：应用图标（主色渐变圆角方块 + 白色清单标记）
  * - `trayTemplate.png` / `trayTemplate@2x.png`：macOS 托盘**模板图**
  *   （纯黑 + alpha；系统会按菜单栏深浅自动反色，彩色图在深色菜单栏上会糊）
- * - `tray.png` 32×32：Windows / Linux 托盘（彩色）
  *
- * 用法：`node scripts/make-icons.mjs`
+ * 彩色图标都不在这里生成：`icon.png` / `icon.ico` / `tray.png` 由
+ * `render-icon.mjs` 从 SVG 源无头渲染，保证与 `icon.svg` 完全一致。
+ *
+ * 用法：`node scripts/render-icon.mjs && node scripts/make-icons.mjs`
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -46,7 +47,7 @@ function crc32(buf) {
 /**
  * 组装 PNG 文件。
  *
- * 逐行写 filter 字节 0（None）：图标是平滑渐变，不做行间预测也压得不错，
+ * 逐行写 filter 字节 0（None）：图标是纯色底 + 白色标记，不做行间预测也压得不错，
  * 省掉 filter 选择逻辑。
  *
  * @param {number} width 宽
@@ -86,30 +87,6 @@ function encodePng(width, height, rgba) {
     chunk('IDAT', deflateSync(raw, { level: 9 })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
-}
-
-/** 主色渐变的三段色（与前端 `--wb-gradient` 同源） */
-const GRADIENT = [
-  [0x5b, 0x6c, 0xff],
-  [0xa8, 0x55, 0xf7],
-  [0xec, 0x48, 0x99],
-];
-
-/**
- * 取 135° 渐变在某点的颜色。
- *
- * @param {number} x 横坐标（0~1）
- * @param {number} y 纵坐标（0~1）
- * @returns {number[]} RGB
- */
-function gradientAt(x, y) {
-  const t = Math.min(1, Math.max(0, (x + y) / 2));
-  const span = 1 / (GRADIENT.length - 1);
-  const index = Math.min(GRADIENT.length - 2, Math.floor(t / span));
-  const local = (t - index * span) / span;
-  const from = GRADIENT[index];
-  const to = GRADIENT[index + 1];
-  return from.map((value, i) => Math.round(value + (to[i] - value) * local));
 }
 
 /**
@@ -167,50 +144,6 @@ function markCoverage(x, y, spec) {
 }
 
 /**
- * 渲染应用图标（渐变底 + 白色标记）。
- *
- * @param {number} size 边长
- * @returns {Buffer} PNG 字节
- */
-function renderAppIcon(size) {
-  const rgba = Buffer.alloc(size * size * 4);
-  const inset = size * 0.06;
-  const radius = size * 0.22;
-
-  // 标记区域（视觉居中，略偏上以符合「上轻下重」的视觉重心）
-  const markSpec = {
-    left: size * 0.28,
-    right: size * 0.72,
-    top: size * 0.34,
-    barHeight: size * 0.075,
-    gap: size * 0.085,
-    radius: size * 0.04,
-  };
-
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const cx = x + 0.5;
-      const cy = y + 0.5;
-      const alpha = coverage(cx, cy, inset, inset, size - inset, size - inset, radius);
-      if (alpha <= 0) continue;
-
-      const [r, g, b] = gradientAt(cx / size, cy / size);
-      const mark = markCoverage(cx, cy, markSpec);
-
-      // 标记以白色压在渐变上：覆盖率决定混入比例
-      const mix = mark * 0.97;
-      const offset = (y * size + x) * 4;
-      rgba[offset] = Math.round(r + (255 - r) * mix);
-      rgba[offset + 1] = Math.round(g + (255 - g) * mix);
-      rgba[offset + 2] = Math.round(b + (255 - b) * mix);
-      rgba[offset + 3] = Math.round(alpha * 255);
-    }
-  }
-
-  return encodePng(size, size, rgba);
-}
-
-/**
  * 渲染托盘模板图（纯黑 + alpha；macOS 会按菜单栏底色自动反色）。
  *
  * @param {number} size 边长
@@ -243,12 +176,8 @@ function renderTrayTemplate(size) {
 mkdirSync(OUT_DIR, { recursive: true });
 
 const outputs = [
-  ['icon.png', renderAppIcon(512)],
   ['trayTemplate.png', renderTrayTemplate(18)],
   ['trayTemplate@2x.png', renderTrayTemplate(36)],
-  // Windows / Linux 的菜单栏底色不可预知，模板图会在深色任务栏上「隐身」，
-  // 因此这两个平台用彩色图标（渐变底 + 白标记，任何底色上都有足够对比）
-  ['tray.png', renderAppIcon(32)],
 ];
 
 for (const [name, data] of outputs) {

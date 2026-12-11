@@ -88,6 +88,23 @@ export function createWebAdapter(): PlatformAdapter {
       async minimizeToTray() {
         /* Web 端无此能力 */
       },
+      async minimize() {
+        /* Web 端无此能力 */
+      },
+      async toggleMaximize() {
+        return false;
+      },
+      async isMaximized() {
+        return false;
+      },
+      onMaximizedChange() {
+        return () => {
+          /* Web 端无此能力 */
+        };
+      },
+      async close() {
+        /* Web 端无此能力 */
+      },
       async setTrayBadge() {
         /* Web 端无此能力 */
       },

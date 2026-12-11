@@ -79,6 +79,23 @@ export function createMockPlatform(): MockPlatform {
       async minimizeToTray() {
         /* no-op */
       },
+      async minimize() {
+        /* no-op */
+      },
+      async toggleMaximize() {
+        return false;
+      },
+      async isMaximized() {
+        return false;
+      },
+      onMaximizedChange() {
+        return () => {
+          /* no-op */
+        };
+      },
+      async close() {
+        /* no-op */
+      },
       async setTrayBadge(count) {
         log.trayBadges.push(count);
       },

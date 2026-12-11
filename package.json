@@ -1,14 +1,14 @@
 {
-  "name": "workbench",
+  "name": "sunset-reverie-workbenchs",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "个人工作台 · Liquid Glass",
+  "description": "SunsetReverieWorkbenchs · 个人工作台 · Liquid Glass",
   "engines": {
     "node": ">=22.5",
-    "pnpm": ">=9"
+    "pnpm": ">=12"
   },
-  "packageManager": "pnpm@10.33.2",
+  "packageManager": "pnpm@12.28.0",
   "scripts": {
     "dev": "pnpm --parallel --filter @workbench/server --filter @workbench/web dev",
     "dev:web": "pnpm --filter @workbench/web dev",
@@ -29,6 +29,9 @@
     "reset-password": "pnpm --filter @workbench/server reset-password",
     "backup": "pnpm --filter @workbench/server backup",
     "restore": "pnpm --filter @workbench/server restore",
+    "deploy:check": "pnpm --filter @workbench/server deploy:check",
+    "deploy:update": "pnpm --filter @workbench/server deploy:update",
+    "deploy:rollback": "pnpm --filter @workbench/server deploy:rollback",
     "gc:files": "pnpm --filter @workbench/server gc:files",
     "audit-native": "tsx scripts/audit-native.ts",
     "audit-css-vars": "tsx scripts/audit-css-vars.ts",
@@ -36,23 +39,23 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^24.0.0",
-    "eslint": "^10.10.0",
-    "eslint-plugin-vue": "^10.11.0",
-    "lint-staged": "^17.5.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "lint-staged": "^17.7.0",
     "postcss-less": "^6.0.0",
-    "prettier": "^3.9.6",
+    "prettier": "^3.10.2",
     "simple-git-hooks": "^2.14.0",
-    "stylelint": "^17.15.0",
-    "tsx": "^4.23.13",
-    "typescript": "^5.9.0",
-    "typescript-eslint": "^8.70.0",
-    "vitest": "^5.0.1",
-    "vue-eslint-parser": "^10.3.0",
-    "vue-tsc": "^3.3.11"
+    "stylelint": "^17.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.1"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm exec lint-staged"
+    "pre-commit": "pnpm exec lint-staged --concurrent false --max-arg-length 4000"
   },
   "lint-staged": {
     "*.{ts,vue}": [

@@ -69,6 +69,8 @@ Set-Cookie: wb_session=<32字节随机hex>; HttpOnly; SameSite=Lax; Path=/; Max-
 | GET   | `/settings`      | 读取全部设置       | → 按 §`settings` 表键名分组的对象                                                                                                                                    |
 | PATCH | `/settings`      | 局部更新设置       | `{ appearance?: {...}, pomodoro?: {...} }`，按 key 合并                                                                                                              |
 
+> `dashboard.offworkTime` 存本地 `HH:mm`（默认 `18:00`，小时必须补零），只表示「几点下班」这个每天重复的时刻；倒计时在前端用 `packages/core` 的纯函数按本地时区现算，不落库、不走独立接口。到点后显示「已到下班时间」，不自动顺延到次日。
+
 > 登录失败连续 5 次后指数退避（1s → 2s → 4s…，上限 60s），失败信息统一为「密码错误」，不区分不存在/错误。
 
 > **初始化接口的安全约束（`POST /auth/setup`）**：只在 `users` 表为空时可用，
@@ -334,6 +336,39 @@ frontmatter 与正文之间那个空行在导入时被**吃掉**（它是分隔�
 
 > **计时状态在客户端**（刷新可恢复，见 `settings.pomodoro.runningSession`），服务端只做「会话记账」。
 > 这样即使服务重启或网络中断，计时也不会错乱 —— 这也是不用服务端定时器的原因。
+
+### 3.9.1 今日心情 `/moods`
+
+| 方法 | 路径           | 说明                                                                                  |
+| ---- | -------------- | ------------------------------------------------------------------------------------- |
+| GET  | `/moods/today` | 服务端本地日期对应的记录；未记录返回 `null`                                           |
+| GET  | `/moods`       | `?from=&to=&limit=30`，按本地日期倒序；`limit` 最大 100                               |
+| GET  | `/moods/:date` | 指定日期 `YYYY-MM-DD` 的一条记录；未记录返回 `null`                                   |
+| POST | `/moods`       | `{ date, mood, note? }` 保存心情；**同一天覆盖**，`mood` 取 `great/good/okay/low/bad` |
+
+> `date` 是 `YYYY-MM-DD` 本地日期，不是 UTC 日期；前端按本地时区生成，服务端只校验格式与档位。
+> 重复保存保留原 `id` 与 `createdAt`，只更新 `mood` / `note` / `updatedAt`。
+
+### 3.9.2 日程 `/schedules`
+
+**鉴权**：与其余业务接口一致，全部需要有效会话（浏览器 Cookie / 桌面端 Bearer），未登录返回 `401 / 1001`。
+
+| 方法   | 路径             | 说明                                                                                 |
+| ------ | ---------------- | ------------------------------------------------------------------------------------ |
+| GET    | `/schedules`     | `?from=&to=&limit=50`，按本地日期倒序、同一天按开始时刻升序；`limit` 最大 100        |
+| GET    | `/schedules/:id` | 取单条日程；不存在返回 `404`                                                         |
+| POST   | `/schedules`     | `{ title, date, startTime?, endTime?, note?, type? }` 新建                           |
+| PATCH  | `/schedules/:id` | `{ title?, date?, startTime?, endTime?, note?, type? }` 局部更新，未提交字段保持原值 |
+| DELETE | `/schedules/:id` | 删除；不存在返回 `404`                                                               |
+
+**字段约定**：
+
+- `id` 为服务端生成的 ULID；`title` 为 1~100 字；`note` 不超过 1000 字（默认空串）；`createdAt` / `updatedAt` 为毫秒时间戳。
+- `type` 是日程类型，枚举 `work | meeting | personal | reminder | info | important | other`，默认 `other`；`PATCH` 可单独修改它，不影响其它字段。枚举值、文案、色调与日历标记色由 `@workbench/shared` 的 `SCHEDULE_TYPES` / `SCHEDULE_TYPE_LABELS` / `SCHEDULE_TYPE_TONES` / `SCHEDULE_TYPE_COLORS` 统一定义；历史数据中若出现枚举外的值，DTO 读取时回落为 `other`。
+- `date` 是 `YYYY-MM-DD` **本地日期**，不是 UTC 日期；必须是真实存在的日期。
+- `startTime` / `endTime` 是本地 24 小时制 `HH:mm`（小时补零，00:00 ~ 23:59）或 `null`；两者都为 `null` 表示全天日程。
+- 服务端只校验格式与先后关系，不把 `HH:mm` 转成绝对时间戳：有结束必须有开始，结束必须晚于开始（相等也算非法）。
+- 日期不存在、时刻格式错误、时间窗非法、`type` 不在上述枚举内或 id 参数不是非空字符串，均返回 `400`。
 
 ### 3.10 系统与备份 `/system`
 

@@ -12,7 +12,7 @@ interface Props {
   /** 占位提示 */
   placeholder?: string;
   /** 原生 input type */
-  type?: 'text' | 'password' | 'email' | 'search' | 'url' | 'number';
+  type?: 'text' | 'password' | 'email' | 'search' | 'url' | 'number' | 'time';
   /** 尺寸 */
   size?: Size;
   /** 禁用 */
@@ -174,6 +174,7 @@ defineExpose({ focus });
 
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent);
 
   transition:
     border-color @dur-fast @ease-out,
@@ -182,7 +183,9 @@ defineExpose({ focus });
   /* 聚焦环：用 color-mix 跟随强调色，切配色时自动联动 */
   &:focus-within {
     border-color: color-mix(in srgb, var(--wb-color-primary) 62%, transparent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
   }
 }
 
@@ -243,7 +246,9 @@ defineExpose({ focus });
   border-color: color-mix(in srgb, var(--wb-color-danger) 62%, transparent);
 
   &:focus-within {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-danger) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--wb-color-danger) 16%, transparent);
   }
 }
 

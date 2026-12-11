@@ -1,0 +1,76 @@
+name: 缺陷报告
+description: 报告一个可复现的问题
+title: '[Bug]: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请尽量提供可复现的信息。不要粘贴真实密码、API Key 或数据库内容。
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 例如 0.1.0 或 commit hash
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行形态
+      options:
+        - 浏览器 / 本地 Web
+        - 服务器部署
+        - Electron 桌面端 - Windows
+        - Electron 桌面端 - macOS
+        - Electron 桌面端 - Linux
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 实际行为
+      description: 发生了什么，最好附截图或录屏
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 你本来希望发生什么
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 从干净状态开始，按步骤描述
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 看到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 服务端控制台 / 浏览器 Console / 应用日志，请脱敏
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索过现有 Issue，确认不是重复问题
+          required: true
+        - label: 我已移除密钥、真实数据和私人信息
+          required: true

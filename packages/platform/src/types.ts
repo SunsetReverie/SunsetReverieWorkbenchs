@@ -75,6 +75,16 @@ export interface PlatformAdapter {
     setAlwaysOnTop(on: boolean): Promise<void>;
     /** 最小化到托盘（番茄钟需要后台继续运行） */
     minimizeToTray(): Promise<void>;
+    /** 最小化到任务栏（标准窗口按钮，不收进托盘） */
+    minimize(): Promise<void>;
+    /** 最大化 / 还原，返回切换后是否处于最大化 */
+    toggleMaximize(): Promise<boolean>;
+    /** 查询当前是否最大化 */
+    isMaximized(): Promise<boolean>;
+    /** 订阅最大化状态变化，返回取消订阅函数 */
+    onMaximizedChange(callback: (maximized: boolean) => void): () => void;
+    /** 关闭窗口（仍走主进程的托盘保留规则） */
+    close(): Promise<void>;
     /**
      * 设置托盘角标（待办未完成数 / 番茄钟剩余）。
      * @param count 角标数字，0 表示清除

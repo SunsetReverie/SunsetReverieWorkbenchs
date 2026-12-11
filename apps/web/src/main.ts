@@ -27,8 +27,8 @@ import { router } from './router';
 /**
  * 标记运行环境（供样式使用）。
  *
- * 桌面端有两个布局差异必须由页面处理：窗口拖动（`-webkit-app-region`）
- * 与 macOS 交通灯的避让，见 `DefaultLayout.vue` 的 topbar 样式。
+ * 桌面端有三个布局差异必须由页面处理：窗口拖动（`-webkit-app-region`）、
+ * macOS 交通灯避让与 Windows 自绘标题栏留白，见 `DefaultLayout.vue` 的样式。
  *
  * 写成 data 属性而不是 CSS 变量：它描述的是**环境**，不是样式值 ——
  * 具体留多少像素属于布局决策，应该留在样式文件里。

@@ -83,13 +83,16 @@ describe('外观落到 DOM 与 localStorage', () => {
     expect(localStorage.getItem(APPEARANCE_STORAGE_KEYS.theme)).toBe('light');
   });
 
-  it('三个属性一起写入，避免切换配色后旧变量残留', async () => {
+  it('四个属性一起写入，避免切换配色后旧变量残留', async () => {
     const theme = useThemeStore();
     theme.setAccent('ocean');
     theme.setGlass('rich');
+    theme.setFont('google');
     await nextTick();
 
     expect(document.documentElement.dataset.accent).toBe('ocean');
     expect(document.documentElement.dataset.glass).toBe('rich');
+    expect(document.documentElement.dataset.font).toBe('google');
+    expect(localStorage.getItem(APPEARANCE_STORAGE_KEYS.font)).toBe('google');
   });
 });

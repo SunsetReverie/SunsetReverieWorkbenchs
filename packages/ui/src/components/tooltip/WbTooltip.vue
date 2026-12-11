@@ -13,12 +13,18 @@ interface Props {
   disabled?: boolean;
   /** 显示延迟（毫秒），避免鼠标扫过时闪一堆提示 */
   delay?: number;
+  /**
+   * 键盘聚焦时是否显示提示。
+   * 弹窗打开时会自动聚焦关闭按钮，这类程序化聚焦不该立刻弹提示。
+   */
+  showOnFocus?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   placement: 'top',
   disabled: false,
   delay: 120,
+  showOnFocus: true,
 });
 
 const triggerRef = ref<HTMLElement | null>(null);
@@ -69,6 +75,7 @@ function hide(): void {
  * （「把这条加入收藏」），缺失时读屏与键盘用户就无从判断。
  */
 function onFocus(): void {
+  if (!props.showOnFocus) return;
   show();
 }
 
@@ -88,7 +95,7 @@ function onKeydown(event: KeyboardEvent): void {
     @focusout="hide"
     @keydown="onKeydown"
   >
-    <slot />
+    <slot :tooltip-id="tooltipId" />
 
     <Teleport to="body">
       <div

@@ -1,0 +1,36 @@
+name: 功能建议
+description: 提出一个改进想法或新模块
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 说明当前哪里不方便，而不是只写想要的实现
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 你希望怎样解决；可以写粗略的交互或数据流
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案
+      description: 有没有更简单的做法，例如用现有模块的设置项解决
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索过现有 Issue 与 DesignDrafts/docs/新增功能扩展清单.md
+          required: true
+        - label: 我理解项目不引入空抽象、空表和未使用的插件系统
+          required: true

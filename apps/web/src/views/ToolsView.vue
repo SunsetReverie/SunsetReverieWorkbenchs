@@ -1,23 +1,7 @@
 <script setup lang="ts">
-import { computed, markRaw, ref, type Component } from 'vue';
-import { WbCard, WbEmpty, WbIcon, WbTag, type IconName } from '@workbench/ui';
-import Base64Tool from '../components/tools/Base64Tool.vue';
-import ColorTool from '../components/tools/ColorTool.vue';
-import CronTool from '../components/tools/CronTool.vue';
-import DiffTool from '../components/tools/DiffTool.vue';
-import HttpStatusTool from '../components/tools/HttpStatusTool.vue';
-import ImageToPdfTool from '../components/tools/ImageToPdfTool.vue';
-import JsonTool from '../components/tools/JsonTool.vue';
-import MarkdownImageTool from '../components/tools/MarkdownImageTool.vue';
-import PdfOrganizeTool from '../components/tools/PdfOrganizeTool.vue';
-import PdfToImageTool from '../components/tools/PdfToImageTool.vue';
-import ImageCompressTool from '../components/tools/ImageCompressTool.vue';
-import QrCodeTool from '../components/tools/QrCodeTool.vue';
-import RegexTool from '../components/tools/RegexTool.vue';
-import TextStatsTool from '../components/tools/TextStatsTool.vue';
-import TimestampTool from '../components/tools/TimestampTool.vue';
-import UnitTool from '../components/tools/UnitTool.vue';
-import UuidTool from '../components/tools/UuidTool.vue';
+import { computed, ref } from 'vue';
+import { WbCard, WbEmpty, WbIcon, WbTag } from '@workbench/ui';
+import { TOOLS, type ToolEntry } from '../constants/tools';
 
 /**
  * 工具箱。
@@ -31,185 +15,13 @@ import UuidTool from '../components/tools/UuidTool.vue';
  * > 全是纯函数，没有任何网络调用 —— 可以自己去看。
  */
 
-/** 分类 */
-type Category = 'dev' | 'office' | 'design';
-
-/** 一个工具 */
-interface ToolEntry {
-  key: string;
-  name: string;
-  desc: string;
-  category: Category;
-  /** 图标 tile 的渐变底（设计稿 .qi-*：每个工具一色，扫起来才是彩色索引贴纸的节奏） */
-  tint: string;
-  icon: IconName;
-  component: Component;
-}
+/** 分类：直接取注册表条目的类型，避免再写一遍联合 */
+type Category = ToolEntry['category'];
 
 /**
- * 工具清单。
- *
- * 组件用 `markRaw` 包一层：它们从不需要是响应式的，
- * 而 Vue 对「放进响应式数据里的组件对象」会做一层代理并给出警告。
+ * 工具清单已从统一注册表派生（见 `constants/tools.ts`）。
+ * 每个工具仍是独立 chunk：首屏只加载元数据和当前选中的实现。
  */
-const TOOLS: readonly ToolEntry[] = [
-  {
-    key: 'json',
-    name: 'JSON 格式化',
-    desc: '校验 · 压缩 · 格式化',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #6d8bff, #5b6cff)',
-    icon: 'braces',
-    component: markRaw(JsonTool),
-  },
-  {
-    key: 'regex',
-    name: '正则测试',
-    desc: '实时匹配 · 分组高亮',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #b473ff, #8b5cf6)',
-    icon: 'regex',
-    component: markRaw(RegexTool),
-  },
-  {
-    key: 'base64',
-    name: 'Base64 编解码',
-    desc: '文本互转 · URL 安全',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #2dd4bf, #0d9488)',
-    // 设计稿画的是 < > 代码括号，不是「循环箭头」—— 图标按设计稿逐段核对
-    icon: 'code',
-    component: markRaw(Base64Tool),
-  },
-  {
-    key: 'timestamp',
-    name: '时间戳转换',
-    desc: '秒 / 毫秒 ↔ 日期',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #fbbf24, #f59e0b)',
-    icon: 'clock',
-    component: markRaw(TimestampTool),
-  },
-  {
-    key: 'uuid',
-    name: 'UUID 生成器',
-    desc: 'v4 · 批量生成复制',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #34d399, #10b981)',
-    // 设计稿是「名片」图标（人像 + 信息行），hash 的 # 语义不对
-    icon: 'id-card',
-    component: markRaw(UuidTool),
-  },
-  {
-    key: 'textstats',
-    name: '字数统计',
-    desc: '字数 · 单字频次 · 行数',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #ff7ab8, #ec4899)',
-    icon: 'type',
-    component: markRaw(TextStatsTool),
-  },
-  {
-    key: 'color',
-    name: '颜色工具',
-    desc: 'HEX / RGB / HSL 转换',
-    category: 'design',
-    tint: 'linear-gradient(135deg, #6d8bff, #5b6cff)',
-    icon: 'palette',
-    component: markRaw(ColorTool),
-  },
-  {
-    key: 'units',
-    name: '单位换算',
-    desc: '长度 · 重量 · 温度 · 数据量',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #2dd4bf, #0d9488)',
-    // 设计稿是 ↔ 双向箭头，ruler（直尺）是按名字近似选的
-    icon: 'arrows-left-right',
-    component: markRaw(UnitTool),
-  },
-  {
-    key: 'httpstatus',
-    name: 'HTTP 状态码',
-    desc: '语义 · 常见成因与排查建议',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #34d399, #10b981)',
-    icon: 'info',
-    component: markRaw(HttpStatusTool),
-  },
-  {
-    key: 'cron',
-    name: 'Cron 表达式解析',
-    desc: '中文描述 · 下次执行时间',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #6d8bff, #5b6cff)',
-    icon: 'refresh',
-    component: markRaw(CronTool),
-  },
-  {
-    key: 'diff',
-    name: '文本 Diff 对比',
-    desc: '逐行差异 · 自动折叠未变行',
-    category: 'dev',
-    tint: 'linear-gradient(135deg, #ff7ab8, #ec4899)',
-    icon: 'code',
-    component: markRaw(DiffTool),
-  },
-  {
-    key: 'qrcode',
-    name: '二维码生成',
-    desc: '文本 / 链接 · 导出 SVG / PNG',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #b473ff, #8b5cf6)',
-    icon: 'view-grid',
-    component: markRaw(QrCodeTool),
-  },
-  {
-    key: 'mdimage',
-    name: 'Markdown 导出图片',
-    desc: '分享长图 · 与预览同款排版',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #2dd4bf, #0d9488)',
-    icon: 'image',
-    component: markRaw(MarkdownImageTool),
-  },
-  {
-    key: 'pdf',
-    name: 'PDF 整理',
-    desc: '合并 · 提取 / 删页',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #fb7185, #e11d48)',
-    icon: 'note',
-    component: markRaw(PdfOrganizeTool),
-  },
-  {
-    key: 'img2pdf',
-    name: '图片转 PDF',
-    desc: '多图合成 · 原尺寸 / A4',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #f97316, #ea580c)',
-    icon: 'image',
-    component: markRaw(ImageToPdfTool),
-  },
-  {
-    key: 'pdf2img',
-    name: 'PDF 转图片',
-    desc: '逐页导出 PNG / JPG · 可选清晰度',
-    category: 'office',
-    tint: 'linear-gradient(135deg, #38bdf8, #0284c7)',
-    icon: 'image',
-    component: markRaw(PdfToImageTool),
-  },
-  {
-    key: 'imgcompress',
-    name: '图片压缩',
-    desc: '质量 / 尺寸可调 · 批量打包下载',
-    category: 'design',
-    tint: 'linear-gradient(135deg, #a3e635, #65a30d)',
-    icon: 'image',
-    component: markRaw(ImageCompressTool),
-  },
-];
 
 /** 设计稿里列出的、尚未实现的工具。如实标注，而不是把卡片做成能点但没反应 */
 const PLANNED: ReadonlyArray<{ letter: string; name: string; desc: string; tint: string }> = [];

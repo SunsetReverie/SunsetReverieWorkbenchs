@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { formatCountdown } from '@workbench/core';
 import { getPlatform } from '@workbench/platform';
 import { FOCUS_MINUTES } from '@workbench/shared';
-import { WbButton, WbCard, WbEmpty, WbIcon, WbSegmented, WbSwitch } from '@workbench/ui';
+import { WbButton, WbCard, WbEmpty, WbIcon, WbSegmented, WbSwitch, WbTooltip } from '@workbench/ui';
 import type { Paginated, PomodoroSession, Todo } from '@workbench/shared';
 import { api } from '../api/client';
 import { usePomodoroStore } from '../stores/pomodoro';
@@ -314,9 +314,11 @@ function tileGradientOf(id: string): string {
 
           <div class="ring-center">
             <div class="time" :class="{ 'is-paused': pomo.paused }">{{ timeText }}</div>
-            <div class="task" :title="pomo.taskLabel ?? '不关联任务'">
-              {{ pomo.isFocus ? '正在专注' : '休息中' }}：{{ pomo.taskLabel ?? '不关联任务' }}
-            </div>
+            <WbTooltip :content="pomo.taskLabel ?? '不关联任务'">
+              <div class="task">
+                {{ pomo.isFocus ? '正在专注' : '休息中' }}：{{ pomo.taskLabel ?? '不关联任务' }}
+              </div>
+            </WbTooltip>
           </div>
         </div>
 

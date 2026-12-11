@@ -78,6 +78,115 @@ export function formatClock(timestamp: number, hour12 = false): string {
 }
 
 /**
+ * 计算从 now 到当天本地时刻 clock 的剩余秒数。
+ *
+ * 下班倒计时只在当天有效：过了点就返回 0，让界面显示「已到下班时间」，
+ * 而不是悄悄跳到次日同一时刻（刚下班就看到 23:59:30 会很反直觉）。
+ * 目标时刻用本地日期构造，避免 `toISOString` 在东八区凌晨把日期算成前一天。
+ *
+ * @param clock 本地时刻，形如 `18:00`
+ * @param now 当前时间戳（Unix 毫秒），默认取系统时间
+ * @returns 剩余秒数（非负，向下取整）
+ * @throws clock 不是合法 HH:mm 时抛 RangeError
+ */
+export function secondsUntilLocalClock(clock: string, now: number = Date.now()): number {
+  const matched = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+  if (!matched) throw new RangeError(`非法本地时刻：${clock}`);
+
+  const current = new Date(now);
+  const target = new Date(
+    current.getFullYear(),
+    current.getMonth(),
+    current.getDate(),
+    Number(matched[1]),
+    Number(matched[2]),
+    0,
+    0,
+  );
+  return Math.max(0, Math.floor((target.getTime() - now) / 1000));
+}
+
+/** 上下班倒计时的当前阶段 */
+export type WorkCountdownPhase = 'before-work' | 'working' | 'off' | 'rest';
+
+/** 上下班倒计时解析结果 */
+export interface WorkCountdown {
+  phase: WorkCountdownPhase;
+  /** 距目标时刻的剩余秒数；off / rest 为 0 */
+  seconds: number;
+  /** 目标时刻（本地 Date） */
+  target: Date;
+}
+
+/** 解析本地 HH:mm，非法时刻直接抛错，和 secondsUntilLocalClock 口径一致 */
+function parseClockParts(clock: string): [number, number] {
+  const matched = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+  if (!matched) throw new RangeError(`非法本地时刻：${clock}`);
+  return [Number(matched[1]), Number(matched[2])];
+}
+
+/**
+ * 解析当前时刻在「上下班时间 + 工作日」配置下应显示的倒计时。
+ *
+ * 工作日按 Date.getDay() 的 0~6 匹配（0 = 周日）。下班早于上班时视为跨天：
+ * 当天上班后目标顺延到次日下班；若昨天是工作日，凌晨仍可能处于昨天的班次尾段。
+ * 非工作日统一返回 rest，界面显示「休息日」。
+ */
+export function resolveWorkCountdown(options: {
+  now?: number;
+  onworkTime: string;
+  offworkTime: string;
+  workdays: readonly number[];
+}): WorkCountdown {
+  const { now = Date.now(), onworkTime, offworkTime, workdays } = options;
+  const [startHour, startMinute] = parseClockParts(onworkTime);
+  const [endHour, endMinute] = parseClockParts(offworkTime);
+  const current = new Date(now);
+  const workdaySet = new Set(workdays);
+
+  const atClock = (date: Date, hour: number, minute: number): Date =>
+    new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute, 0, 0);
+  const shiftDays = (date: Date, delta: number): Date => {
+    const shifted = new Date(date);
+    shifted.setDate(shifted.getDate() + delta);
+    return shifted;
+  };
+  const result = (phase: WorkCountdownPhase, target: Date): WorkCountdown => ({
+    phase,
+    seconds: Math.max(0, Math.floor((target.getTime() - now) / 1000)),
+    target,
+  });
+
+  const isWorkday = (date: Date): boolean => workdaySet.has(date.getDay());
+  const todayStart = atClock(current, startHour, startMinute);
+  const todayEnd = atClock(current, endHour, endMinute);
+  const yesterday = shiftDays(current, -1);
+  const tomorrow = shiftDays(current, 1);
+  const crossDay = endHour * 60 + endMinute <= startHour * 60 + startMinute;
+
+  if (!isWorkday(current)) {
+    if (crossDay && isWorkday(yesterday) && now < todayEnd.getTime()) {
+      return result('working', todayEnd);
+    }
+    return { phase: 'rest', seconds: 0, target: todayEnd };
+  }
+
+  if (!crossDay) {
+    if (now < todayStart.getTime()) return result('before-work', todayStart);
+    if (now < todayEnd.getTime()) return result('working', todayEnd);
+    return { phase: 'off', seconds: 0, target: todayEnd };
+  }
+
+  if (now < todayStart.getTime()) {
+    if (isWorkday(yesterday) && now < todayEnd.getTime()) {
+      return result('working', todayEnd);
+    }
+    return result('before-work', todayStart);
+  }
+  return result('working', atClock(tomorrow, endHour, endMinute));
+}
+
+/**
  * 格式化持续时长（秒 → 中文可读文本）。
  *
  * @param seconds 秒数（非负数）

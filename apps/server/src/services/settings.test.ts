@@ -1,4 +1,10 @@
-import { ERROR_CODES, QUICK_ENTRY_KEYS, type Settings } from '@workbench/shared';
+import {
+  DEFAULT_FONT,
+  DEFAULT_OFFWORK_TIME,
+  ERROR_CODES,
+  QUICK_ENTRY_KEYS,
+  type Settings,
+} from '@workbench/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestContext, dataOf, request, type TestContext } from '../test/harness';
 
@@ -41,6 +47,27 @@ describe('★ 设置 · 快捷入口偏好', () => {
   it('从未设置过时返回全量入口（老用户无需迁移）', async () => {
     const settings = await readSettings();
     expect(settings['dashboard.quickEntries']).toEqual([...QUICK_ENTRY_KEYS]);
+    expect(settings['appearance.fontFamily']).toBe(DEFAULT_FONT);
+  });
+
+  it('首次升级补入新模块入口，之后仍可手动隐藏', async () => {
+    const migrated = await readSettings();
+    expect(migrated['dashboard.quickEntries']).toContain('almanac');
+    expect(migrated['sidebar.navs']).toContain('almanac');
+    expect(migrated['dashboard.quickEntries']).toContain('password');
+    expect(migrated['sidebar.navs']).toContain('password');
+
+    const saved = dataOf<Settings>(
+      await patch({
+        'dashboard.quickEntries': ['notes'],
+        'sidebar.navs': ['dashboard', 'settings'],
+      }),
+    );
+    expect(saved['dashboard.quickEntries']).toEqual(['notes']);
+    expect(saved['sidebar.navs']).toEqual(['dashboard', 'settings']);
+
+    // 迁移只做一次：隐藏后的选择必须原样保留
+    expect((await readSettings())['dashboard.quickEntries']).toEqual(['notes']);
   });
 
   it('保存「子集 + 顺序」后能原样读回', async () => {
@@ -70,6 +97,37 @@ describe('★ 设置 · 快捷入口偏好', () => {
 
   it('拒绝未知设置项（而不是静默写进去）', async () => {
     const response = await patch({ 'dashboard.notARealSetting': true });
+    expect(response.json().code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+});
+
+describe('★ 设置 · 下班倒计时', () => {
+  it('未设置时默认 18:00', async () => {
+    const settings = await readSettings();
+    expect(settings['dashboard.offworkTime']).toBe(DEFAULT_OFFWORK_TIME);
+  });
+
+  it('保存本地 HH:mm 后原样读回', async () => {
+    const saved = dataOf<Settings>(await patch({ 'dashboard.offworkTime': '19:30' }));
+    expect(saved['dashboard.offworkTime']).toBe('19:30');
+    expect((await readSettings())['dashboard.offworkTime']).toBe('19:30');
+  });
+
+  it.each(['24:00', '18:60', '9:00', '18:00:00'])('拒绝非法下班时间 %s', async (value) => {
+    const response = await patch({ 'dashboard.offworkTime': value });
+    expect(response.json().code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+});
+
+describe('★ 设置 · 界面字体', () => {
+  it('保存后能原样读回', async () => {
+    const saved = dataOf<Settings>(await patch({ 'appearance.fontFamily': 'harmony' }));
+    expect(saved['appearance.fontFamily']).toBe('harmony');
+    expect((await readSettings())['appearance.fontFamily']).toBe('harmony');
+  });
+
+  it('拒绝契约之外的字体', async () => {
+    const response = await patch({ 'appearance.fontFamily': 'comic-sans' });
     expect(response.json().code).toBe(ERROR_CODES.VALIDATION_FAILED);
   });
 });

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { SolarDay } from 'tyme4ts';
+import type * as Tyme4Ts from 'tyme4ts';
 import {
+  compareLocalTimes,
   formatCountdown,
   formatRelativeTime,
   moveItem,
   resolveDueState,
+  resolveWorkCountdown,
   type DueState,
 } from '@workbench/core';
 import {
@@ -19,27 +21,46 @@ import {
   WbIconButton,
   WbModal,
   WbSwitch,
+  WbTag,
+  WbTooltip,
+  TILE_TINTS,
   toast,
-  type IconName,
+  useThemeStore,
 } from '@workbench/ui';
 import {
+  ACCENT_DESCRIPTORS,
+  DEFAULT_OFFWORK_TIME,
+  DEFAULT_ONWORK_TIME,
+  DEFAULT_WORKDAYS,
+  MOOD_EMOJIS,
+  MOOD_LABELS,
   QUICK_ENTRY_KEYS,
+  SCHEDULE_TYPE_LABELS,
+  SCHEDULE_TYPE_TONES,
   type Bookmark,
   type Note,
   type NoteFolderWithCount,
   type Paginated,
+  type ScheduleEntry,
   type Todo,
   type TodoStats,
   type ToggleTodoResult,
   type WeeklyFocus,
 } from '@workbench/shared';
+import OffworkSettingsModal from '../components/OffworkSettingsModal.vue';
+import { QUICK_ENTRIES, type QuickEntry } from '../constants/modules';
 import { api } from '../api/client';
 import { useAuthedImage } from '../lib/authed-image';
 import { useAuthStore } from '../stores/auth';
+import { useMoodStore } from '../stores/mood';
+import { useScheduleStore } from '../stores/schedule';
 import { useSettingsStore } from '../stores/settings';
 import { useRouter } from 'vue-router';
 
 const auth = useAuthStore();
+const theme = useThemeStore();
+const mood = useMoodStore();
+const schedule = useScheduleStore();
 
 /**
  * 头像地址。桌面端 `<img>` 带不了 Authorization 头，必须经 useAuthedImage
@@ -48,6 +69,15 @@ const auth = useAuthStore();
  */
 const avatarSrc = useAuthedImage(computed(() => auth.user?.avatarUrl ?? null));
 const router = useRouter();
+
+/** Hero 区的今日心情表情；当天未记录时显示加号 */
+const moodEmoji = computed(() => (mood.today ? MOOD_EMOJIS[mood.today.mood] : null));
+const moodTitle = computed(() =>
+  mood.today ? `今日心情：${MOOD_LABELS[mood.today.mood]}` : '记录今日心情',
+);
+const moodChipText = computed(() =>
+  mood.today ? `今日心情 · ${MOOD_LABELS[mood.today.mood]}` : '记录今日心情',
+);
 
 /* ==================== 时间 ==================== */
 
@@ -94,10 +124,28 @@ const clockDate = computed(() =>
 /**
  * 农历文本：当天恰逢节气时显示节气名（如「白露」），否则显示农历日（如「八月初七」）。
  *
- * 注意 tyme4ts 的 getTerm() 返回的是「当前所处」的节气（从最近一次交节起算），
+ * tyme4ts 只被这一处用到，静态 import 会把整个历法库塞进首屏入口；
+ * 改为 mounted 后动态加载，加载期间先只显示公历日期。
+ *
+ * 注意 getTerm() 返回的是「当前所处」的节气（从最近一次交节起算），
  * 不代表今天交节 —— 所以要拿节气的起始日和今天比对，相等才算节气日。
  */
-const lunarText = computed(() => {
+const lunarText = ref('');
+type SolarDayConstructor = typeof Tyme4Ts.SolarDay;
+let solarDayConstructor: SolarDayConstructor | null = null;
+let solarDayLoad: Promise<SolarDayConstructor> | null = null;
+
+function ensureSolarDay(): Promise<SolarDayConstructor> {
+  if (solarDayConstructor) return Promise.resolve(solarDayConstructor);
+  solarDayLoad ??= import('tyme4ts').then((module) => {
+    solarDayConstructor = module.SolarDay;
+    return module.SolarDay;
+  });
+  return solarDayLoad;
+}
+
+async function refreshLunarText(): Promise<void> {
+  const SolarDay = await ensureSolarDay();
   const solar = SolarDay.fromYmd(
     now.value.getFullYear(),
     now.value.getMonth() + 1,
@@ -110,11 +158,14 @@ const lunarText = computed(() => {
     termDay.getYear() === solar.getYear() &&
     termDay.getMonth() === solar.getMonth() &&
     termDay.getDay() === solar.getDay();
-  if (isTermDay) return term.getName();
+  if (isTermDay) {
+    lunarText.value = term.getName();
+    return;
+  }
 
   const lunar = solar.getLunarDay();
-  return `${lunar.getLunarMonth().getName()}${lunar.getName()}`;
-});
+  lunarText.value = `${lunar.getLunarMonth().getName()}${lunar.getName()}`;
+}
 
 /* ==================== 迷你日历 ==================== */
 
@@ -285,6 +336,28 @@ const weekFocusHours = computed(() => {
   return (seconds / 3600).toFixed(1);
 });
 
+/* ==================== 今日日程 ==================== */
+
+/** 今日日程：全天在前，其余按开始时间升序（与日程页口径一致） */
+const todayAgenda = computed<ScheduleEntry[]>(() =>
+  [...schedule.todayItems].sort((a, b) => {
+    const aAllDay = a.startTime === null;
+    const bAllDay = b.startTime === null;
+    if (aAllDay !== bAllDay) return aAllDay ? -1 : 1;
+    return (
+      compareLocalTimes(a.startTime ?? '', b.startTime ?? '') ||
+      compareLocalTimes(a.endTime ?? '', b.endTime ?? '')
+    );
+  }),
+);
+
+/** 日程时间区间文案（与日程页一致） */
+function agendaTimeLabel(item: ScheduleEntry): string {
+  if (!item.startTime && !item.endTime) return '全天';
+  if (item.startTime && item.endTime) return `${item.startTime} - ${item.endTime}`;
+  return item.startTime ? `${item.startTime} -` : `- ${item.endTime ?? ''}`;
+}
+
 /* ==================== 最近笔记 / 收藏精选 ==================== */
 
 /** 最近笔记（最多 3 条；服务端置顶优先 + 更新时间倒序，正好是「最近在写」的口径） */
@@ -340,14 +413,6 @@ async function loadSideCards(): Promise<void> {
     sideLoading.value = false;
   }
 }
-
-/** 色块渐变（对齐设计稿 ico-tile 的多彩底色，按行序循环取色） */
-const TILE_TINTS = [
-  'linear-gradient(135deg, #b473ff, #8b5cf6)',
-  'linear-gradient(135deg, #6d8bff, #5b6cff)',
-  'linear-gradient(135deg, #2dd4bf, #0d9488)',
-  'linear-gradient(135deg, #fbbf24, #f59e0b)',
-] as const;
 
 /**
  * 按行序取色块渐变。
@@ -458,82 +523,26 @@ function dueKind(todo: Todo): DueState['kind'] {
 
 /* ==================== 快捷入口 ==================== */
 
-/** 快捷入口 key：从契约常量派生，两处不会各写一份而跑偏 */
+/**
+ * 快捷入口已从统一模块注册表派生（见 `constants/modules.ts`）。
+ * 用户「显示哪些、什么顺序」仍存在 `dashboard.quickEntries`，只存 key 数组。
+ */
 type QuickEntryKey = (typeof QUICK_ENTRY_KEYS)[number];
 
-/** 快捷入口项 */
-interface QuickEntry {
-  key: QuickEntryKey;
-  label: string;
-  icon: IconName;
-  /** 图标底色（对应设计稿的 qi-* 七色） */
-  tint: string;
-  /** 已实现模块的路由；未实现则为空 */
-  to?: string;
-}
-
 /**
- * 快捷入口的全量定义（界面侧）。
+ * 当前配色是否为非渐变（纯色 / 素底）。
  *
- * 这是**有哪些入口**的唯一出处；用户「显示哪些、什么顺序」存在设置项
- * `dashboard.quickEntries` 里（只存 key 数组）。之所以拆成两处：
- * 图标、颜色、路由是 UI 定义，改动不该触发数据迁移。
- *
- * 全部入口均已接入对应路由；`to` 仍是可选字段 —— 将来新增尚未实现的模块时
- * 可以先不给 `to`，点击会走 toast 兜底而不是抛错。
+ * 这两类主题的强调色与背景都是纯色，快捷入口若还保留渐变会显得脱节。
  */
-const QUICK_ENTRIES: QuickEntry[] = [
-  {
-    key: 'notes',
-    label: '写笔记',
-    icon: 'note',
-    // 带 ?new=1：入口叫「写笔记」，直接新建一篇而不是只打开列表
-    to: '/notes?new=1',
-    tint: 'linear-gradient(135deg, #a78bfa, #7c5cff)',
-  },
-  {
-    key: 'favorites',
-    label: '收藏夹',
-    icon: 'star',
-    to: '/bookmarks',
-    tint: 'linear-gradient(135deg, #7cc4ff, #3b82f6)',
-  },
-  {
-    key: 'files',
-    label: '文件',
-    icon: 'folder',
-    to: '/files',
-    tint: 'linear-gradient(135deg, #6ee7d7, #2dd4bf)',
-  },
-  {
-    key: 'stats',
-    label: '数据看板',
-    icon: 'chart',
-    to: '/stats',
-    tint: 'linear-gradient(135deg, #ffc46b, #f59e0b)',
-  },
-  {
-    key: 'ai',
-    label: '问 AI',
-    icon: 'ai',
-    to: '/ai',
-    tint: 'linear-gradient(135deg, #ff9ecb, #ec4899)',
-  },
-  {
-    key: 'tools',
-    label: '工具箱',
-    icon: 'tools',
-    to: '/tools',
-    tint: 'linear-gradient(135deg, #86efac, #22c55e)',
-  },
-  {
-    key: 'pomodoro',
-    label: '番茄钟',
-    icon: 'timer',
-    to: '/pomodoro',
-    tint: 'linear-gradient(135deg, #ff7a6b, #f4567a)',
-  },
-];
+const quickIconsFlat = computed(() => {
+  const kind = ACCENT_DESCRIPTORS.find((item) => item.key === theme.accent)?.kind;
+  return kind === 'solid' || kind === 'plain';
+});
+
+/** 快捷入口图标底色：渐变主题用原渐变，纯色 / 素底主题用扁平色 */
+function quickIconBackground(entry: QuickEntry): string {
+  return quickIconsFlat.value ? entry.tintSolid : entry.tint;
+}
 
 /**
  * 点击快捷入口：跳转对应模块。
@@ -553,6 +562,42 @@ function onQuickEntry(entry: QuickEntry): void {
 
 const settings = useSettingsStore();
 
+/* ==================== 下班倒计时 ==================== */
+
+/** 仪表盘上下班倒计时：工作时间与工作日都存本地值，剩余秒数按本地时区现算 */
+const onworkTime = computed(() => settings.data?.['dashboard.onworkTime'] ?? DEFAULT_ONWORK_TIME);
+const offworkTime = computed(
+  () => settings.data?.['dashboard.offworkTime'] ?? DEFAULT_OFFWORK_TIME,
+);
+const workdays = computed(() => settings.data?.['dashboard.workdays'] ?? DEFAULT_WORKDAYS);
+const offworkModalOpen = ref(false);
+
+const offworkState = computed(() =>
+  resolveWorkCountdown({
+    now: now.value.getTime(),
+    onworkTime: onworkTime.value,
+    offworkTime: offworkTime.value,
+    workdays: workdays.value,
+  }),
+);
+const offworkCountdownText = computed(() => {
+  switch (offworkState.value.phase) {
+    case 'rest':
+      return '休息日';
+    case 'before-work':
+      return `距上班 ${formatCountdown(offworkState.value.seconds, true)}`;
+    case 'working':
+      return `距下班 ${formatCountdown(offworkState.value.seconds, true)}`;
+    case 'off':
+      return '已到下班时间 🎉';
+    default:
+      return '休息日';
+  }
+});
+const offworkTitle = computed(
+  () => `上班 ${onworkTime.value} · 下班 ${offworkTime.value}，点击修改`,
+);
+
 /** key → 入口定义（按 key 关联偏好与界面定义） */
 const ENTRY_BY_KEY = new Map<QuickEntryKey, QuickEntry>(
   QUICK_ENTRIES.map((entry) => [entry.key, entry]),
@@ -565,7 +610,7 @@ const ENTRY_BY_KEY = new Map<QuickEntryKey, QuickEntry>(
  */
 const visibleQuickEntries = computed<QuickEntry[]>(() => {
   const preferred = settings.data?.['dashboard.quickEntries'];
-  if (!preferred) return QUICK_ENTRIES;
+  if (!preferred) return [...QUICK_ENTRIES];
 
   // 偏好里出现界面不认识的 key 时直接跳过（例如降级到旧版本），
   // 而不是渲染出一个没有图标和文案的空格子
@@ -635,8 +680,15 @@ async function saveQuickEntries(): Promise<void> {
 onMounted(() => {
   void loadDashboard();
   void loadSideCards();
+  // 心情角标失败时保持隐藏即可，不该为一个装饰性角标弹错误打断仪表盘
+  void mood.loadToday().catch(() => undefined);
+  // 日程失败时保留空态即可，不打断仪表盘其余卡片
+  void schedule.loadToday().catch(() => undefined);
+  // 农历是装饰信息，动态加载失败时留空即可，不打断仪表盘
+  void refreshLunarText().catch(() => undefined);
   clockTimer = window.setInterval(() => {
     now.value = new Date();
+    void refreshLunarText().catch(() => undefined);
   }, 1_000);
 });
 
@@ -683,11 +735,33 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="hero__actions">
-          <WbButton @click="router.push('/todos')">
-            <template #icon><WbIcon name="plus" :size="15" /></template>
-            新建待办
-          </WbButton>
-          <WbButton variant="glass" @click="router.push('/notes?new=1')">快速笔记</WbButton>
+          <WbTooltip :content="offworkTitle" style="display: inline-flex; line-height: inherit">
+            <button
+              class="hero__chip hero__offwork-chip"
+              type="button"
+              @click="offworkModalOpen = true"
+            >
+              <WbIcon name="clock" :size="18" />
+              <span>{{ offworkCountdownText }}</span>
+            </button>
+          </WbTooltip>
+          <WbTooltip :content="moodChipText" style="display: inline-flex; line-height: inherit">
+            <button
+              class="hero__chip hero__mood-chip"
+              :class="{ 'is-empty': !mood.today }"
+              type="button"
+              :aria-label="moodTitle"
+              @click="router.push('/mood')"
+            >
+              <template v-if="mood.today">
+                <span class="hero__chip-emoji">{{ moodEmoji }}</span>
+              </template>
+              <template v-else>
+                <WbIcon name="smile" :size="16" />
+                <span class="hero__mood-placeholder">记录心情</span>
+              </template>
+            </button>
+          </WbTooltip>
         </div>
       </div>
     </WbCard>
@@ -698,7 +772,9 @@ onBeforeUnmount(() => {
         <div class="clock__time">
           {{ clockTime }}<span class="clock__sec">{{ clockSecond }}</span>
         </div>
-        <div class="clock__date">{{ clockDate }} · {{ lunarText }}</div>
+        <div class="clock__date">
+          {{ clockDate }}<span v-if="lunarText"> · {{ lunarText }}</span>
+        </div>
       </div>
 
       <div class="cal">
@@ -805,7 +881,7 @@ onBeforeUnmount(() => {
           :aria-label="entry.label"
           @click="onQuickEntry(entry)"
         >
-          <span class="quick-ico" :style="{ background: entry.tint }">
+          <span class="quick-ico" :style="{ background: quickIconBackground(entry) }">
             <WbIcon :name="entry.icon" :size="19" />
           </span>
           <span class="quick-item__label">{{ entry.label }}</span>
@@ -816,7 +892,40 @@ onBeforeUnmount(() => {
       <p v-else class="quick-empty">所有入口都已隐藏，点右上角「编辑」随时加回来。</p>
     </WbCard>
 
-    <!-- ==================== 第三行 ==================== -->
+    <!-- ==================== 第三行：今日日程 / 最近笔记 / 收藏精选 / 本周专注 ==================== -->
+    <WbCard class="dash__agenda">
+      <template #header>
+        <div class="card-head">
+          <div class="card-title">今日日程</div>
+          <RouterLink class="card-more" to="/schedule">查看全部 →</RouterLink>
+        </div>
+      </template>
+
+      <WbEmpty
+        v-if="todayAgenda.length === 0"
+        size="sm"
+        icon="calendar"
+        title="今天还没有日程"
+        description="去日程页安排今天要做的事。"
+      >
+        <WbButton size="sm" variant="glass" @click="router.push('/schedule')">去日程页</WbButton>
+      </WbEmpty>
+
+      <ul v-else class="row-list">
+        <li v-for="item in todayAgenda" :key="item.id" class="row">
+          <div class="agenda__time">{{ agendaTimeLabel(item) }}</div>
+          <div class="row__body">
+            <div class="row__title">{{ item.title }}</div>
+          </div>
+          <div class="row__side">
+            <WbTag :tone="SCHEDULE_TYPE_TONES[item.type]" size="sm">
+              {{ SCHEDULE_TYPE_LABELS[item.type] }}
+            </WbTag>
+          </div>
+        </li>
+      </ul>
+    </WbCard>
+
     <WbCard class="dash__notes">
       <template #header>
         <div class="card-head">
@@ -912,14 +1021,23 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="bars">
-        <span
+        <WbTooltip
           v-for="day in weekFocus?.days ?? []"
           :key="day.dateKey"
-          class="bar"
-          :class="{ 'bar--empty': day.focusSeconds === 0 }"
-          :style="{ height: barHeight(day.focusSeconds) }"
-          :title="`${day.dateKey} · ${formatCountdown(day.focusSeconds)}`"
-        />
+          :content="`${day.dateKey} · ${formatCountdown(day.focusSeconds)}`"
+          style="
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            align-items: end;
+            height: 100%;
+          "
+        >
+          <span
+            class="bar"
+            :class="{ 'bar--empty': day.focusSeconds === 0 }"
+            :style="{ height: barHeight(day.focusSeconds) }"
+          />
+        </WbTooltip>
         <!-- 数据未到时占位，避免卡片高度跳动 -->
         <span v-for="index in weekFocus ? 0 : 7" :key="`ph-${index}`" class="bar bar--empty" />
       </div>
@@ -939,7 +1057,10 @@ onBeforeUnmount(() => {
 
       <ul class="quick-edit">
         <li v-for="(item, index) in draft" :key="item.entry.key" class="quick-edit__row">
-          <span class="quick-ico quick-ico--sm" :style="{ background: item.entry.tint }">
+          <span
+            class="quick-ico quick-ico--sm"
+            :style="{ background: quickIconBackground(item.entry) }"
+          >
             <WbIcon :name="item.entry.icon" :size="15" />
           </span>
           <span class="quick-edit__name" :class="{ 'is-off': !item.enabled }">
@@ -969,6 +1090,9 @@ onBeforeUnmount(() => {
         <WbButton size="sm" :loading="settings.saving" @click="saveQuickEntries">保存</WbButton>
       </template>
     </WbModal>
+
+    <!-- ==================== 上下班时间 ==================== -->
+    <OffworkSettingsModal v-model="offworkModalOpen" />
   </div>
 </template>
 
@@ -979,7 +1103,8 @@ onBeforeUnmount(() => {
    设计稿是 12 列栅格，卡片按 span 占位：
      hero 12
      clock 3 + 今日待办 5 + 快捷入口 4
-     最近笔记 6 + 收藏精选 3 + 本周专注 3
+     今日日程 6 + 最近笔记 6
+     收藏精选 6 + 本周专注 6
 
    ⚠️ 列宽必须写 `minmax(0, 1fr)` 而不是 `1fr`：
    `1fr` 等价于 `minmax(auto, 1fr)`，列不会被压到内容的最小宽度以下，
@@ -997,14 +1122,15 @@ onBeforeUnmount(() => {
   });
 }
 
-/* 三档跨度映射（对标设计稿的栅格降级行为）：
-     手机  (<768)  单列，全部整行
+/* 四档跨度映射（对标设计稿的栅格降级行为）：
+     手机  (<768)      单列，全部整行
      平板  (768~1279)  12 列 + **降级跨度**（对标设计稿的 ≤1180px 规则）
-     桌面  (≥1280)     设计稿原值（3+5+4 / 6+3+3）
+     桌面  (1280~1479) 4+4+4 / 日程 6+笔记 6 / 收藏 6+专注 6
+     宽屏  (≥1480)     3+5+4 / 日程 6+笔记 6 / 收藏 6+专注 6
 
    为什么不用设计稿的 max-width 写法：项目的断点体系是移动优先的五个 mixin，
    两套混用会让「哪一档生效」变得难以推理。这里把设计稿的桌面优先规则
-   翻译成等价的 min-width 三档。 */
+   翻译成等价的 min-width 多档。 */
 .dash__hero {
   grid-column: span 1;
 
@@ -1013,69 +1139,72 @@ onBeforeUnmount(() => {
 
 .dash__clock {
   .bp-md({ grid-column: span 6; });
-  .bp-xl({ grid-column: span 3; });
+  /* 刚进桌面档时先给日历 4 列，宽屏再收回设计稿的 3 列 */
+  .bp-xl({ grid-column: span 4; });
+
+  @media (min-width: 1480px) {
+    grid-column: span 3;
+  }
+}
+
+/* 第一排的待办与快捷入口统一固定高度：内容多了只在卡片内部滚动，
+   不再把同排卡片整体撑高（尤其快捷入口从 3 行增到 4 行时）。 */
+.dash__today,
+.dash__quick {
+  height: 380px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  :deep(.wb-card__body) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 .dash__today {
   .bp-md({ grid-column: span 6; });
-  .bp-xl({ grid-column: span 5; });
+  .bp-xl({ grid-column: span 4; });
 
-  /* ≥ MD：与时钟卡同排等高。列表改为「填满剩余空间 + 内部滚动」，
-     flex-basis 0 让它不参与卡片的高度贡献 —— 行高由内容固定的时钟卡决定，
-     待办再多也只滚动、不撑高整行（否则日历与快捷入口下方会留出大片空白）。
-     手机档单列无等高，不套用：否则卡片会被压得只剩标题。 */
-  .bp-md({
-    display: flex;
-    flex-direction: column;
+  @media (min-width: 1480px) {
+    grid-column: span 5;
+  }
+
+  .row-list {
+    flex: 1 1 0;
     min-height: 0;
+    overflow-y: auto;
 
-    :deep(.wb-card__body) {
-      flex: 1 1 0;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
+    /* 隐藏滚动条但保留滚动：滚轮 / 触控板仍可查看被折叠的内容 */
+    .no-scrollbar();
+  }
 
-    .row-list {
-      flex: 1 1 0;
-      min-height: 0;
-      overflow-y: auto;
-
-      /* 隐藏滚动条但保留滚动：第 5 条露头 + 滚轮/触控板即可滚动，
-         玻璃卡片里再画一根滚动条会显得脏 */
-      .no-scrollbar();
-    }
-
-    /* 空状态在剩余空间里垂直居中，不顶在卡头下面 */
-    :deep(.wb-empty) {
-      margin: auto 0;
-    }
-  });
+  /* 空状态在剩余空间里垂直居中，不顶在卡头下面 */
+  :deep(.wb-empty) {
+    margin: auto 0;
+  }
 }
 
 .dash__quick {
   .bp-md({ grid-column: span 12; });
   .bp-xl({ grid-column: span 4; });
 
-  /* ≥ MD：与另两卡等高。条目网格吃掉剩余空间并纵向均匀分布 ——
-     行被时钟卡/待办撑高时入口随之摊开，卡片底部不再留白。
-     flex-basis auto 保持自然高度贡献：入口必须完整可见，不参与压缩。 */
-  .bp-md({
-    display: flex;
-    flex-direction: column;
+  .quick-grid {
+    flex: 1 1 0;
+    min-height: 0;
+    align-content: start;
+    overflow-y: auto;
+    .no-scrollbar();
+  }
+}
 
-    :deep(.wb-card__body) {
-      flex: 1 1 auto;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
+.dash__agenda {
+  grid-column: span 1;
 
-    .quick-grid {
-      flex: 1 1 auto;
-      align-content: space-evenly;
-    }
-  });
+  .bp-md({ grid-column: span 12; });
+  .bp-xl({ grid-column: span 6; });
 }
 
 .dash__notes {
@@ -1086,7 +1215,7 @@ onBeforeUnmount(() => {
 .dash__favorites,
 .dash__focus {
   .bp-md({ grid-column: span 6; });
-  .bp-xl({ grid-column: span 3; });
+  .bp-xl({ grid-column: span 6; });
 }
 
 /* 尺寸取自设计稿 .hero：gap 22；
@@ -1142,8 +1271,80 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
+}
+
+/* Hero 操作区的通用胶囊：下班倒计时与今日心情共用同一套形态 */
+.hero__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--wb-glass-border-soft);
+  border-radius: @radius-pill;
+
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--wb-color-text-2);
+  background: color-mix(in srgb, var(--wb-color-primary) 10%, transparent);
+  cursor: pointer;
+  transition:
+    background @dur-base ease,
+    color @dur-base ease;
+
+  .focus-ring();
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-primary) 18%, transparent);
+  }
+}
+
+/* 下班倒计时是这里的主操作，放大一档；数字等宽，秒级刷新不左右跳动 */
+.hero__offwork-chip {
+  min-height: 42px;
+  padding: 0 18px;
+  gap: 9px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已记录时只留一个无底色的大表情 */
+.hero__mood-chip {
+  min-height: 68px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+
+  &:hover {
+    background: transparent;
+  }
+}
+
+/* 未记录时改成普通胶囊文字提示，避免单独一个大加号太突兀 */
+.hero__mood-chip.is-empty {
+  min-height: 34px;
+  padding: 0 13px;
+  border-color: var(--wb-glass-border-soft);
+  background: color-mix(in srgb, var(--wb-color-primary) 10%, transparent);
+
+  &:hover {
+    color: var(--wb-color-text-1);
+    background: color-mix(in srgb, var(--wb-color-primary) 18%, transparent);
+  }
+}
+
+.hero__mood-placeholder {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.hero__chip-emoji {
+  font-size: 60px;
+  line-height: 1;
 }
 
 /* ---- 时钟 ---- */
@@ -1234,7 +1435,7 @@ onBeforeUnmount(() => {
 }
 
 .cal__grid--week span {
-  height: 22px;
+  height: 24px;
   display: grid;
   place-items: center;
 
@@ -1247,7 +1448,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
 
-  height: 29px;
+  height: 34px;
   border-radius: 10px;
 
   font-size: 12px;
@@ -1428,6 +1629,15 @@ onBeforeUnmount(() => {
 .row__side {
   flex: none;
   padding-top: 1px;
+}
+
+/* 今日日程时间列：等宽数字 + 固定宽度，右侧类型标签不会随时刻长短错落 */
+.agenda__time {
+  flex: none;
+  min-width: 92px;
+  font-size: 11.5px;
+  color: var(--wb-color-text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 截止时间：纯文字（today 橙色加粗 / overdue 红色加粗），与待办列表的 task__due 同规则 */

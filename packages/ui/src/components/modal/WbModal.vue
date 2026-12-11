@@ -152,6 +152,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
               icon="close"
               label="关闭"
               size="sm"
+              :tooltip-on-focus="false"
               @click="requestClose"
             />
           </header>

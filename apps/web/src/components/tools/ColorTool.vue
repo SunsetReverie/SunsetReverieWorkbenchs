@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { describeColor, readableTextColor } from '@workbench/core';
-import { WbButton, toast } from '@workbench/ui';
+import { WbButton, WbTooltip, toast } from '@workbench/ui';
 import ToolPanel from './ToolPanel.vue';
 
 /**
@@ -77,15 +77,15 @@ const PRESETS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#a855f7', '#64748b
     </div>
 
     <div class="color__presets">
-      <button
-        v-for="preset in PRESETS"
-        :key="preset"
-        class="color__preset"
-        type="button"
-        :style="{ background: preset }"
-        :title="preset"
-        @click="input = preset"
-      />
+      <WbTooltip v-for="preset in PRESETS" :key="preset" :content="preset">
+        <button
+          class="color__preset"
+          type="button"
+          :style="{ background: preset }"
+          :aria-label="`颜色 ${preset}`"
+          @click="input = preset"
+        />
+      </WbTooltip>
     </div>
 
     <p v-if="!result.ok" class="color__error">{{ result.error }}</p>

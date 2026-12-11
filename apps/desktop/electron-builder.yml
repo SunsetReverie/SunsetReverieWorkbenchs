@@ -3,8 +3,8 @@
 # 只覆盖「自用 + 发给别人」这一条路：macOS dmg、Windows nsis、Linux AppImage。
 # 刻意**不开**自动更新与代码签名 —— 自用场景下签名证书是纯负担，
 # 代价是未签名的包在 macOS 上首次打开要右键「打开」（部署文档里已写明）。
-appId: com.workbench.desktop
-productName: Workbench
+appId: com.sunsetreverie.workbenchs
+productName: SunsetReverieWorkbenchs
 
 directories:
   output: release
@@ -51,7 +51,7 @@ mac:
 dmg:
   # 无签名时给出明确的打开指引，而不是让用户对着「已损坏」发呆
   # （未签名的包在 macOS 上首次打开需要右键 →「打开」）
-  title: Workbench ${version}
+  title: SunsetReverieWorkbenchs ${version}
   icon: assets/icon.png
   background: assets/dmg-bg.png
   window:
@@ -76,7 +76,8 @@ dmg:
 # 本项目零原生模块（SQLite 走 Node 内置 node:sqlite），因此在 macOS 上交叉
 # 构建 Windows 包不需要 wine；electron-builder 会自动下载 NSIS 与 winCodeSign。
 win:
-  icon: assets/icon.png
+  # 显式用 ICO：PNG→ICO 的隐式转换会受系统/缓存影响，直接给 ICO 更稳
+  icon: assets/icon.ico
   target:
     # 显式钉在 x64：electron-builder 默认按「当前机器架构」出包，
     # 在 Apple Silicon 的 Mac 上会得到 arm64 exe —— 普通 x64 Windows 电脑装不上。
@@ -93,7 +94,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Workbench
+  shortcutName: SunsetReverieWorkbenchs
   # 装完直接启动一次，省掉「装好了吗」的疑问
   runAfterFinish: true
 

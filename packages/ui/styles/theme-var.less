@@ -14,6 +14,50 @@
    ============================================================ */
 
 /* ============================================================
+   可切换字体
+   ------------------------------------------------------------
+   字体文件放在 apps/web/public/fonts，Vite 会原样拷到 dist 根目录。
+   URL 中的空格、方括号与中文目录必须做百分号编码，否则部分浏览器
+   会把请求截断成 404。Google Sans 只有英文字形，中文必须显式回退。
+   ============================================================ */
+@font-face {
+  font-family: 'Google Sans';
+  src: url('/fonts/Google%20Sans/GoogleSans%5BGRAD,opsz,wght%5D.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Google Sans';
+  src: url('/fonts/Google%20Sans/GoogleSans-Italic%5BGRAD,opsz,wght%5D.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HarmonyOS Sans';
+  src: url('/fonts/HarmonyOS%20Sans/HarmonyOS_Sans.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src: url('/fonts/HarmonyOS%20Sans/HarmonyOS_Sans_SC.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Lemi Cookie Block';
+  src: url('/fonts/%E4%B9%90%E7%B1%B3%E6%9B%B2%E5%A5%87%E6%96%B9%E5%9D%97%E4%BD%93/%E4%B9%90%E7%B1%B3%E6%9B%B2%E5%A5%87%E6%96%B9%E5%9D%97%E4%BD%93.ttf')
+    format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================
    基础（亮色）
    ============================================================ */
 :root {
@@ -39,6 +83,7 @@
   /* 功能色（不随配色方案变化） */
   --wb-color-success: #0fb981;
   --wb-color-warning: #f7a94a;
+  --wb-color-on-warning: var(--wb-color-on-primary);
   --wb-color-danger: #f4567a;
 
   /* 玻璃材质：三档各自的高/低透明度（亮色） */
@@ -73,6 +118,41 @@
   --wb-tone-green: #10b981;
   --wb-tone-orange: #f59e0b;
   --wb-tone-red: #f4567a;
+
+  /* 业务色板（取自设计稿 qi-* 七色与 tile 四色）。
+     裸色值只允许出现在令牌层；业务代码通过 @workbench/ui 的 descriptor 引用变量，
+     新增带色块的模块时不要再写死渐变字符串。 */
+  --wb-qi-purple: #7c5cff;
+  --wb-qi-purple-from: #a78bfa;
+  --wb-qi-blue: #3b82f6;
+  --wb-qi-blue-from: #7cc4ff;
+  --wb-qi-teal: #0d9488;
+  --wb-qi-teal-from: #6ee7d7;
+  --wb-qi-orange: #f59e0b;
+  --wb-qi-orange-from: #ffc46b;
+  --wb-qi-pink: #ec4899;
+  --wb-qi-pink-from: #ff9ecb;
+  --wb-qi-green: #22c55e;
+  --wb-qi-green-from: #86efac;
+  --wb-qi-red: #f4567a;
+  --wb-qi-red-from: #ff7a6b;
+  --wb-qi-mood: #6366f1;
+  --wb-qi-mood-from: #a5b4fc;
+  --wb-qi-schedule: #0ea5e9;
+  --wb-qi-schedule-from: #7dd3fc;
+  --wb-qi-almanac: #8b5cf6;
+  --wb-qi-almanac-from: #c4b5fd;
+  --wb-qi-password: #14b8a6;
+  --wb-qi-password-from: #5eead4;
+
+  --wb-tile-1-from: #b473ff;
+  --wb-tile-1-to: #8b5cf6;
+  --wb-tile-2-from: #6d8bff;
+  --wb-tile-2-to: #5b6cff;
+  --wb-tile-3-from: #2dd4bf;
+  --wb-tile-3-to: #0d9488;
+  --wb-tile-4-from: #fbbf24;
+  --wb-tile-4-to: #f59e0b;
 
   /* 代码块（hljs 语法高亮 + 复制按钮）。
      **刻意不分主题**：设计稿的 .md pre 让代码区用同一块深底与正文材质分离，
@@ -137,6 +217,22 @@
      亮色下白 28% 叠在玻璃侧栏上形成「提亮」；暗色下降到 6% 防止发灰。
      放这里而不是组件里：色值只存在于 theme-var.less 的 token 纪律。 */
   --wb-nav-hover-bg: rgba(255, 255, 255, 0.28);
+}
+
+/* 字体切换：data-font 由外观 store 与 index.html 首屏脚本共同写入 */
+:root[data-font='harmony'] {
+  --wb-font-family:
+    'HarmonyOS Sans SC', 'HarmonyOS Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+:root[data-font='google'] {
+  /* Google Sans 没有中文字形，必须把中文字体放在回退链里 */
+  --wb-font-family:
+    'Google Sans', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+:root[data-font='cookie'] {
+  --wb-font-family:
+    'Lemi Cookie Block', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui,
+    sans-serif;
 }
 
 /* ============================================================

@@ -41,6 +41,10 @@ export default tseslint.config(
   {
     ignores: [
       '**/dist/**',
+      // electron-builder 产物：压缩后的前端资源不是源码，不参与 lint
+      '**/release/**',
+      // 打包时若 release 旧目录无法清理，会改用 release-final 作为新输出目录
+      '**/release-final/**',
       '**/node_modules/**',
       '**/coverage/**',
       'DesignDrafts/**',
@@ -157,5 +161,17 @@ export default tseslint.config(
   {
     files: ['scripts/**/*.ts', '*.config.js', '*.config.ts'],
     rules: { 'no-restricted-imports': 'off' },
+  },
+
+  // ---- Node 脚本：.mjs 由 Node 直接执行，补上 Node 全局以消除 no-undef 误报 ----
+  {
+    files: ['**/*.mjs'],
+    languageOptions: {
+      globals: {
+        Buffer: 'readonly',
+        console: 'readonly',
+        process: 'readonly',
+      },
+    },
   },
 );

@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { RunningSession } from './pomodoro';
-import { ACCENT_KEYS, GLASS_LEVELS, SIDEBAR_WIDTH, THEME_MODES } from '../constants/appearance';
+import {
+  ACCENT_KEYS,
+  DEFAULT_FONT,
+  FONT_KEYS,
+  GLASS_LEVELS,
+  SIDEBAR_WIDTH,
+  THEME_MODES,
+} from '../constants/appearance';
 
 /**
  * 设置项契约（配置中心）。
@@ -36,6 +43,19 @@ export const FOCUS_MINUTES = [25, 45, 60] as const;
 export const SHORT_BREAK_MINUTES = [3, 5, 10, 15] as const;
 /** 长休息可选项（分钟） */
 export const LONG_BREAK_MINUTES = [10, 15, 20, 30] as const;
+
+/** 默认上班时间（本地 24 小时制 HH:mm） */
+export const DEFAULT_ONWORK_TIME = '09:00';
+/** 默认下班时间（本地 24 小时制 HH:mm） */
+export const DEFAULT_OFFWORK_TIME = '18:00';
+/** 上下班时间格式：本地 HH:mm（00:00 ~ 23:59，小时必须补零） */
+export const OFFWORK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** 星期键：与 Date.getDay() 一致，0 = 周日，6 = 周六 */
+export const WORKDAY_KEYS = [0, 1, 2, 3, 4, 5, 6] as const;
+export type WorkdayKey = (typeof WORKDAY_KEYS)[number];
+/** 默认工作日：周一至周五 */
+export const DEFAULT_WORKDAYS: WorkdayKey[] = [1, 2, 3, 4, 5];
 
 /**
  * AI 供应商可选项（**契约与界面共用**）。
@@ -135,6 +155,10 @@ export const QUICK_ENTRY_KEYS = [
   'ai',
   'tools',
   'pomodoro',
+  'mood',
+  'schedule',
+  'almanac',
+  'password',
 ] as const;
 
 /**
@@ -156,6 +180,10 @@ export const NAV_ENTRY_KEYS = [
   'files',
   'ai',
   'pomodoro',
+  'mood',
+  'schedule',
+  'almanac',
+  'password',
   'tools',
   'stats',
   'notifications',
@@ -185,6 +213,12 @@ export const SettingsSchema = z.object({
     .min(SIDEBAR_WIDTH.min)
     .max(SIDEBAR_WIDTH.max)
     .default(SIDEBAR_WIDTH.default),
+
+  /**
+   * 界面字体。默认沿用系统字体栈；切换后由 <html data-font> 驱动 CSS 变量，
+   * 字体文件从 apps/web/public/fonts 提供（见 FONT_DESCRIPTORS）。
+   */
+  'appearance.fontFamily': z.enum(FONT_KEYS).default(DEFAULT_FONT),
 
   // ---- 账户与安全 ----
   'security.autoLockMinutes': z.literal(AUTO_LOCK_MINUTES).default(15),
@@ -243,6 +277,37 @@ export const SettingsSchema = z.object({
 
   // ---- 仪表盘 ----
   /**
+   * 上班时间（本地 HH:mm）：工作日中倒计时从「距上班」切到「距下班」的分界。
+   *
+   * 只存每天重复的时刻，不存绝对时间戳 —— 参照是「今天的这个点」。
+   */
+  'dashboard.onworkTime': z
+    .string()
+    .regex(OFFWORK_TIME_PATTERN, '上班时间需为 HH:mm')
+    .default(DEFAULT_ONWORK_TIME),
+
+  /**
+   * 下班时间（本地 HH:mm）：仪表盘 Hero 区倒计时的目标时刻。
+   *
+   * 只存每天重复的时刻，不存绝对时间戳 —— 倒计时的参照是「今天的这个点」，
+   * 存绝对时间反而第二天就失效。老库缺这个键时由默认值补齐，无需迁移。
+   */
+  'dashboard.offworkTime': z
+    .string()
+    .regex(OFFWORK_TIME_PATTERN, '下班时间需为 HH:mm')
+    .default(DEFAULT_OFFWORK_TIME),
+
+  /**
+   * 显示倒计日的星期：存 0~6 的键（与 Date.getDay() 一致，0 = 周日）。
+   *
+   * 非工作日显示「休息日」；下班早于上班时按跨天计算。
+   */
+  'dashboard.workdays': z
+    .array(z.number().int().min(0).max(6))
+    .refine((keys) => new Set(keys).size === keys.length, { message: '工作日不能重复' })
+    .default(() => [...DEFAULT_WORKDAYS]),
+
+  /**
    * 快捷入口的显示与顺序：存 key 数组（全量入口的子集，顺序即展示顺序）。
    *
    * 为什么不存「图标 + 颜色 + 路由」的完整对象：那些是**界面定义**，
@@ -271,6 +336,17 @@ export const SettingsSchema = z.object({
     .array(z.enum(NAV_ENTRY_KEYS))
     .refine((keys) => new Set(keys).size === keys.length, { message: '侧栏菜单不能重复' })
     .default([...NAV_ENTRY_KEYS]),
+
+  /**
+   * 一次性入口迁移标记（内部设置，不在界面展示）。
+   *
+   * `dashboard.quickEntries` / `sidebar.navs` 存的是用户显式选择过的 key 数组，
+   * 新增模块时不能无条件往里塞：用户后来主动隐藏也会被误判成「老数据」。
+   * 这里用一个持久标记区分「首次升级」和「用户已确认过的选择」。
+   */
+  'migration.entryVisibility.v1': z.boolean().default(false),
+  /** v1 之后新增的入口（当前为密码管理器），单独一个标记避免重复迁移 */
+  'migration.entryVisibility.v2': z.boolean().default(false),
 
   // ---- 数据与备份 ----
   'backup.autoEnabled': z.boolean().default(true),
@@ -305,11 +381,38 @@ export const PatchSettingsInput = z
 export type PatchSettingsInput = z.infer<typeof PatchSettingsInput>;
 
 /**
- * 用默认值填充缺失的设置项。
+ * 一次性入口迁移表。
+ *
+ * 每个阶段一个标记：v1 已落库的老用户不会因为 v2 的加入而漏掉新入口，
+ * 也不会把用户后来主动隐藏的入口反复补回来。
+ */
+const ENTRY_MIGRATIONS = [
+  { flag: 'migration.entryVisibility.v1', keys: ['almanac'] },
+  { flag: 'migration.entryVisibility.v2', keys: ['password'] },
+] as const;
+
+function withEntries(keys: readonly string[], additions: readonly string[]): string[] {
+  return [...new Set([...keys, ...additions])];
+}
+
+/**
+ * 用默认值填充缺失的设置项，并执行一次性入口迁移。
  *
  * @param stored 从数据库读出的键值对（可能缺项，或含已废弃的旧键）
  * @returns 合并默认值后的完整设置对象
  */
 export function withSettingsDefaults(stored: Record<string, unknown>): Settings {
-  return SettingsSchema.parse({ ...stored });
+  let settings = SettingsSchema.parse({ ...stored });
+
+  for (const migration of ENTRY_MIGRATIONS) {
+    if (settings[migration.flag]) continue;
+    settings = SettingsSchema.parse({
+      ...settings,
+      'dashboard.quickEntries': withEntries(settings['dashboard.quickEntries'], migration.keys),
+      'sidebar.navs': withEntries(settings['sidebar.navs'], migration.keys),
+      [migration.flag]: true,
+    });
+  }
+
+  return settings;
 }

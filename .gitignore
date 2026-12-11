@@ -5,26 +5,53 @@ dist/
 
 # 桌面端安装包输出（electron-builder；产物体积大且可复现，不入库）
 release/
+release-final/
+
+# 本地分发归档（临时产物，不入库）
+*.tgz
+*.tar.gz
 
 # 运行期数据（数据库 / 附件 / 备份 / 日志）
 data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 
-# 环境变量（.env.example 需提交）
+# 环境变量与密钥（.env.example 需提交）
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # 工具缓存
 .eslintcache
 .stylelintcache
 coverage/
+.cache/
+test-results/
+playwright-report/
 
 # 浏览器自动化缓存与调试截图（根目录临时产物，不属于源码；
 # 设计稿预览图在 DesignDrafts/design/preview/，不受此规则影响）
 .playwright-cli/
 /*.png
 
+# 临时文件
+tmp/
+temp/
+*.tmp
+*.swp
+
 # 系统与编辑器
 .DS_Store
+Thumbs.db
+desktop.ini
 .idea/
 .vscode/*
 !.vscode/extensions.json
@@ -32,3 +59,6 @@ coverage/
 # 日志
 *.log
 npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*

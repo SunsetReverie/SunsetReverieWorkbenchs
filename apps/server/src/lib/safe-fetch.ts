@@ -196,7 +196,7 @@ export async function safeFetch(
         redirect: 'manual',
         headers: {
           // 有些站点对无 UA 的请求直接返回 403
-          'User-Agent': 'Mozilla/5.0 (compatible; WorkbenchBot/0.1)',
+          'User-Agent': 'Mozilla/5.0 (compatible; SunsetReverieWorkbenchsBot/0.1)',
           Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
         },
       });

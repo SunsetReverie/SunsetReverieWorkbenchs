@@ -62,7 +62,7 @@ const APP_ORIGIN = `${SCHEME}://${HOST}`;
  * 于是用户数据目录会变成 `…/Application Support/@workbench/desktop/`，
  * 一个带斜杠的嵌套路径。看起来能跑，但排查「配置存哪了」时会绕远路。
  */
-app.setName('Workbench');
+app.setName('SunsetReverieWorkbenchs');
 
 /** 主窗口（连远程后台） */
 let mainWindow: BrowserWindow | null = null;
@@ -234,6 +234,16 @@ function registerProtocolHandler(): void {
 }
 
 /**
+ * 把窗口最大化状态转发给渲染进程，自绘按钮据此切换「最大化 / 还原」图标。
+ *
+ * @param win 需要上报状态的窗口
+ */
+function forwardMaximizeState(win: BrowserWindow): void {
+  win.on('maximize', () => win.webContents.send('wb:window:maximized-change', true));
+  win.on('unmaximize', () => win.webContents.send('wb:window:maximized-change', false));
+}
+
+/**
  * 创建主窗口。
  *
  * @param apiOrigin 远程后台地址（由 preload 注入给前端）
@@ -248,7 +258,13 @@ function createMainWindow(apiOrigin: string): BrowserWindow {
     // 与浅色主题背景近似，减少启动瞬间的白屏
     backgroundColor: '#eef1ff',
     show: false,
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Windows 隐藏系统标题栏但保留窗口边框（拖边缩放仍可用），三个窗口按钮由页面自绘；
+    // macOS 沿用交通灯避让的 hiddenInset，其他平台维持系统默认。
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const }
+      : process.platform === 'win32'
+        ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false }
+        : {}),
     // Windows/Linux 默认隐藏应用菜单栏（按 Alt 可呼出）：应用没有任何菜单功能，
     // 一排 File/Edit/View 挂在标题栏下面只会显得像没写完
     autoHideMenuBar: true,
@@ -264,6 +280,9 @@ function createMainWindow(apiOrigin: string): BrowserWindow {
   });
 
   win.once('ready-to-show', () => win.show());
+
+  // 自绘标题栏的最大化按钮要随窗口状态切换图标
+  forwardMaximizeState(win);
 
   // 加载结果写日志：白屏类问题（协议没生效、资源 404、脚本报错）
   // 在界面上只能看出「一片空白」，日志是唯一的线索
@@ -312,9 +331,12 @@ function createSetupWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 600,
     height: 560,
-    resizable: false,
     backgroundColor: '#eef1ff',
     show: false,
+    // 与主窗口一致：Windows 下隐藏系统标题栏，三个按钮由 setup.html 自绘。
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false }
+      : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
@@ -325,6 +347,7 @@ function createSetupWindow(): BrowserWindow {
   });
 
   win.once('ready-to-show', () => win.show());
+  forwardMaximizeState(win);
   void win.loadFile(join(__dirname, '..', 'renderer', 'setup.html'));
   return win;
 }
@@ -377,7 +400,9 @@ function applyTrayBadge(count: number): void {
     app.dock?.setBadge(trayBadge > 0 ? String(trayBadge) : '');
   }
 
-  tray?.setToolTip(trayBadge > 0 ? `Workbench · ${trayBadge} 项进行中` : 'Workbench');
+  tray?.setToolTip(
+    trayBadge > 0 ? `SunsetReverieWorkbenchs · ${trayBadge} 项进行中` : 'SunsetReverieWorkbenchs',
+  );
 }
 
 /**
@@ -1182,6 +1207,29 @@ function registerIpc(): void {
 
   ipcMain.handle('wb:window:minimize-to-tray', () => {
     hideToTray();
+  });
+
+  // 自绘标题栏的三个标准窗口按钮。
+  // 按事件来源窗口操作：主窗口与首启配置窗口会共用这套 IPC，不能写死主窗口。
+  ipcMain.handle('wb:window:minimize', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.minimize();
+  });
+
+  ipcMain.handle('wb:window:toggle-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return false;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return win.isMaximized();
+  });
+
+  ipcMain.handle(
+    'wb:window:is-maximized',
+    (event) => BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false,
+  );
+
+  ipcMain.handle('wb:window:close', (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.close();
   });
 
   ipcMain.handle('wb:window:set-tray-badge', (_event, count: unknown) => {

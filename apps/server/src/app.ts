@@ -273,10 +273,20 @@ export function buildApp(env: Env): AppFastify {
     // ---- Zod 校验失败 ----
     if (error.validation) {
       request.log.warn({ traceId, err: error }, '参数校验失败');
+      /**
+       * 具体原因已在 data.errors 里，但只回一句「请求参数不合法」时用户
+       * 只能靠猜（长度不够？还是复杂度不够？）。挑第一条可读的 schema
+       * 文案作为 message，字段级明细仍保留在 data.errors 中。
+       */
+      const firstIssue = (error.validation as Array<{ message?: unknown }>)[0];
+      const message =
+        typeof firstIssue?.message === 'string' && firstIssue.message !== ''
+          ? firstIssue.message
+          : ERROR_MESSAGES[ERROR_CODES.VALIDATION_FAILED];
       return reply.status(400).send({
         code: ERROR_CODES.VALIDATION_FAILED,
         data: { errors: error.validation },
-        message: ERROR_MESSAGES[ERROR_CODES.VALIDATION_FAILED],
+        message,
       });
     }
 

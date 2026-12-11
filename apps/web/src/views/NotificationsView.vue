@@ -8,7 +8,15 @@ import {
   type Notification,
   type NotificationGroup,
 } from '@workbench/shared';
-import { WbButton, WbEmpty, WbIcon, WbSwitch, confirmDialog, toast } from '@workbench/ui';
+import {
+  WbButton,
+  WbEmpty,
+  WbIcon,
+  WbSwitch,
+  WbTooltip,
+  confirmDialog,
+  toast,
+} from '@workbench/ui';
 import {
   NOTIFICATION_ROUTE_OF,
   NOTIFICATION_TYPE_VISUAL,
@@ -267,11 +275,14 @@ onMounted(() => {
               </button>
 
               <div class="row__side">
-                <span
-                  class="row__dot"
-                  :class="{ 'is-on': !item.isRead }"
-                  :title="item.isRead ? '已读' : '未读'"
-                />
+                <WbTooltip :content="item.isRead ? '已读' : '未读'">
+                  <span
+                    class="row__dot"
+                    :class="{ 'is-on': !item.isRead }"
+                    role="img"
+                    :aria-label="item.isRead ? '已读' : '未读'"
+                  />
+                </WbTooltip>
                 <button
                   class="row__remove"
                   type="button"

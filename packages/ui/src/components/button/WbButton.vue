@@ -5,7 +5,7 @@ import type { ButtonVariant, Size } from '../../types';
 defineOptions({ name: 'WbButton' });
 
 interface Props {
-  /** 变体：primary 渐变主按钮 / glass 玻璃按钮 / ghost 幽灵按钮 / danger 危险操作 */
+  /** 变体：primary 渐变主按钮 / glass 玻璃按钮 / ghost 幽灵按钮 / warning 橙色提醒 / danger 危险操作 */
   variant?: ButtonVariant;
   /** 尺寸，默认 md（高度 40px，与设计稿 `.btn` 一致） */
   size?: Size;
@@ -156,6 +156,18 @@ function handleClick(event: MouseEvent): void {
 
   &:not(:disabled):hover {
     color: var(--wb-color-primary);
+  }
+}
+
+.wb-button--warning {
+  background: var(--wb-color-warning);
+  color: var(--wb-color-on-warning);
+  border: 0;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--wb-color-warning) 28%, transparent);
+
+  &:not(:disabled):hover {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
   }
 }
 

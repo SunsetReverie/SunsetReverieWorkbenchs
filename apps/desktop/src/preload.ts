@@ -1,9 +1,9 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
 /**
  * 渲染进程与主进程的桥接。
  *
- * 只暴露**必需的三件事**（最小暴露面）：API 基址、token 读写、保存连接配置。
+ * 只暴露**必需的几件事**（最小暴露面）：API 基址、token 读写、窗口控制与连接配置。
  * 渲染进程拿不到任何 Node 能力 —— `contextIsolation: true` + `sandbox: true`
  * 下这里能做的仅限于此，这正是不把整个 `ipcRenderer` 丢出去的原因。
  */
@@ -25,8 +25,8 @@ const apiOrigin =
  * 运行平台标识（`darwin` / `win32` / `linux`）。
  *
  * 有两件事**只能由页面处理**，主进程做不了：
- * - 拖动窗口：主窗口是无系统标题栏的（`hiddenInset`），拖动要靠 CSS
- *   `-webkit-app-region: drag`；
+ * - 拖动窗口：主窗口无系统标题栏（macOS `hiddenInset` / Windows `hidden`），
+ *   拖动要靠 CSS `-webkit-app-region: drag`；
  * - 避让窗口按钮：macOS 的红黄绿三个点浮在内容上，顶栏得给它留位置。
  *
  * 走桥接暴露而不是在这里直接写 DOM：preload 只做「传信息」，怎么用属于
@@ -63,6 +63,29 @@ contextBridge.exposeInMainWorld('__WORKBENCH_DESKTOP__', {
 
     /** 收进托盘：窗口隐藏，进程与后台任务继续 */
     minimizeToTray: (): Promise<void> => ipcRenderer.invoke('wb:window:minimize-to-tray'),
+
+    /** 最小化到任务栏（标准窗口按钮，不收进托盘） */
+    minimize: (): Promise<void> => ipcRenderer.invoke('wb:window:minimize'),
+
+    /** 最大化 / 还原，返回切换后是否最大化 */
+    toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke('wb:window:toggle-maximize'),
+
+    /** 查询当前是否最大化 */
+    isMaximized: (): Promise<boolean> => ipcRenderer.invoke('wb:window:is-maximized'),
+
+    /**
+     * 订阅最大化状态变化。
+     * @returns 取消订阅函数
+     */
+    onMaximizedChange: (callback: (maximized: boolean) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, maximized: unknown): void =>
+        callback(maximized === true);
+      ipcRenderer.on('wb:window:maximized-change', listener);
+      return () => ipcRenderer.removeListener('wb:window:maximized-change', listener);
+    },
+
+    /** 关闭窗口（仍由主进程决定是否收进托盘） */
+    close: (): Promise<void> => ipcRenderer.invoke('wb:window:close'),
 
     /**
      * 设置托盘角标。

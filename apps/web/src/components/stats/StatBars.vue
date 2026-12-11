@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { WbTooltip } from '@workbench/ui';
 
 /**
  * 每日柱状图。
@@ -46,12 +47,23 @@ function heightOf(hours: number): number {
       <span class="bars__value">{{ day.hours > 0 ? day.hours : '' }}</span>
 
       <span class="bars__track">
-        <i
-          class="bars__fill"
-          :class="{ 'is-peak': day.hours > 0 && day.hours === maxHours }"
-          :style="{ height: `${heightOf(day.hours)}%` }"
-          :title="`${day.dateKey}：${day.hours} 小时`"
-        />
+        <WbTooltip
+          :content="`${day.dateKey}：${day.hours} 小时`"
+          style="
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            align-items: end;
+            height: 100%;
+            width: 100%;
+            max-width: 44px;
+          "
+        >
+          <i
+            class="bars__fill"
+            :class="{ 'is-peak': day.hours > 0 && day.hours === maxHours }"
+            :style="{ height: `${heightOf(day.hours)}%` }"
+          />
+        </WbTooltip>
       </span>
 
       <span class="bars__label">{{ day.label }}</span>

@@ -33,6 +33,9 @@ export const ICONS = {
   bell: '<path d="M6 9.5a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4s2-1.5 2-6.5"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
+  maximize: '<rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/>',
+  restore:
+    '<rect x="8" y="4" width="11" height="11" rx="1.5"/><path d="M5.5 8v10.5A1.5 1.5 0 0 0 7 20h10.5"/>',
   close: '<path d="M6 6 18 18M18 6 6 18"/>',
   check: '<path d="M4.5 12.5 9 17 19.5 6.5"/>',
   'chevron-left': '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
@@ -71,6 +74,7 @@ export const ICONS = {
   // 密码「隐藏」态：斜杠穿过闭眼轮廓，与 eye 成对使用
   'eye-off':
     '<path d="M17.7 17.7A16.3 16.3 0 0 1 12 19.2C6 19.2 2.5 13 2.5 13a17.5 17.5 0 0 1 3.6-4.5M9.9 6.1A9.4 9.4 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a17.6 17.6 0 0 1-2 2.8"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/><path d="m4 4 16 16"/>',
+  copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>',
   download: '<path d="M12 3.5V15M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
   trash:
     '<path d="M4 6.5h16M9.5 6V4.5h5V6M6.5 6.5 7.4 19a1.8 1.8 0 0 0 1.8 1.6h5.6a1.8 1.8 0 0 0 1.8-1.6l.9-12.5"/>',
@@ -86,6 +90,8 @@ export const ICONS = {
   logout:
     '<path d="M14.5 4.5h-8a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8"/><path d="M18.5 12H9.5M15.5 8.5 19 12l-3.5 3.5"/>',
   'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8.2 12.3 2.6 2.6 5-5.4"/>',
+  smile:
+    '<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V10h-5.5"/>',
   'x-circle': '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
   grip: '<circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"/>',

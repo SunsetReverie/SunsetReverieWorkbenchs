@@ -2,8 +2,8 @@
   "name": "@workbench/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "个人工作台 · 桌面端（Electron 壳：内置服务本机形态，或连接远程服务器）",
-  "productName": "Workbench",
+  "description": "SunsetReverieWorkbenchs · 桌面端（Electron 壳：内置服务本机形态，或连接远程服务器）",
+  "productName": "SunsetReverieWorkbenchs",
   "type": "commonjs",
   "main": "dist/main.js",
   "scripts": {
@@ -14,16 +14,16 @@
     "pack:mac": "pnpm --filter @workbench/web build && pnpm build && electron-builder --mac",
     "pack:win": "pnpm --filter @workbench/web build && pnpm build && electron-builder --win",
     "pack:all": "pnpm --filter @workbench/web build && pnpm build && electron-builder --mac --win",
-    "icons": "node scripts/make-icons.mjs",
+    "icons": "node scripts/render-icon.mjs && node scripts/make-icons.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
   },
   "devDependencies": {
-    "@types/node": "^24.13.4",
-    "electron": "^44.4.3",
-    "electron-builder": "^26.15.3",
+    "@types/node": "^24.19.4",
+    "electron": "^44.12.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
-    "vitest": "^5.0.1"
+    "vitest": "^5.1.2"
   }
 }

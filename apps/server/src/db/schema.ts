@@ -431,6 +431,75 @@ export const pomodoroSessions = sqliteTable(
   ],
 );
 
+/** 今日心情（每天一条，以本地日期作为唯一键） */
+export const moodEntries = sqliteTable(
+  'mood_entries',
+  {
+    id: text('id').primaryKey(),
+    /** 本地日期 `YYYY-MM-DD`；唯一键保证一天只有一条 */
+    date: text('date').notNull(),
+    /** great | good | okay | low | bad */
+    mood: text('mood').notNull(),
+    /** 一句话备注；null 表示没写 */
+    note: text('note'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [uniqueIndex('uq_mood_entries_date').on(table.date)],
+);
+
+/**
+ * 日程（单日事件）。
+ *
+ * 时刻是每天重复的 `HH:mm` 字符串，null 表示全天事件；
+ * 日期用本地日键，因此跨时区同步不会把「明天 9 点」算成另一天。
+ */
+export const scheduleEntries = sqliteTable(
+  'schedule_entries',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    /** work | meeting | personal | reminder | other */
+    type: text('type').notNull().default('other'),
+    /** 本地日期 `YYYY-MM-DD` */
+    date: text('date').notNull(),
+    /** 本地时刻 `HH:mm`；null 表示未指定 */
+    startTime: text('start_time'),
+    endTime: text('end_time'),
+    note: text('note').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_schedule_entries_date').on(table.date, table.startTime)],
+);
+
+/**
+ * 密码记录（本地库 + 界面默认隐藏）。
+ *
+ * 密码按原文存入本机 SQLite，不引入主密码加密流程；
+ * 展示层默认以圆点遮蔽并提供显示/隐藏与复制按钮。
+ */
+export const passwordEntries = sqliteTable(
+  'password_entries',
+  {
+    id: text('id').primaryKey(),
+    /** 记录名，如「GitHub」「公司邮箱」 */
+    title: text('title').notNull(),
+    /** 账号 / 用户名；允许为空（如 Wi-Fi 密码） */
+    username: text('username').notNull().default(''),
+    /** 密码原文 */
+    password: text('password').notNull(),
+    /** website | app | email | finance | work | other */
+    category: text('category').notNull().default('other'),
+    /** 规范化后的 http(s) 地址；允许为空 */
+    website: text('website').notNull().default(''),
+    note: text('note').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_password_entries_updated').on(table.updatedAt)],
+);
+
 /** AI 对话会话 */
 export const chatSessions = sqliteTable(
   'chat_sessions',
@@ -730,6 +799,9 @@ export const schema = {
   fileFolders,
   files,
   pomodoroSessions,
+  moodEntries,
+  scheduleEntries,
+  passwordEntries,
   chatSessions,
   chatMessages,
   toolInvocations,

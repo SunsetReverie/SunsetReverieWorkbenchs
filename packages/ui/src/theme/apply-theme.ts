@@ -2,16 +2,18 @@ import {
   ACCENT_KEYS,
   APPEARANCE_STORAGE_KEYS,
   DEFAULT_APPEARANCE,
+  FONT_KEYS,
   GLASS_LEVELS,
   THEME_MODES,
   type AccentKey,
+  type FontKey,
   type GlassLevel,
   type ThemeMode,
 } from '@workbench/shared';
 import type { Breakpoint } from './breakpoints';
 
 /**
- * 外观状态（用户可切换的三项）。
+ * 外观状态（用户可切换的四项）。
  * 注意：断点不是外观，不在这里。
  */
 export interface AppearanceState {
@@ -21,6 +23,8 @@ export interface AppearanceState {
   accent: AccentKey;
   /** 全局玻璃浓度 */
   glass: GlassLevel;
+  /** 界面字体 key */
+  font: FontKey;
 }
 
 /** 实际生效的主题（auto 已解析为 light / dark） */
@@ -31,6 +35,7 @@ export const DEFAULT_APPEARANCE_STATE: AppearanceState = {
   theme: DEFAULT_APPEARANCE.theme,
   accent: DEFAULT_APPEARANCE.accent,
   glass: DEFAULT_APPEARANCE.glass,
+  font: DEFAULT_APPEARANCE.font,
 };
 
 /**
@@ -90,6 +95,7 @@ export function readStoredAppearance(): AppearanceState {
     const theme = localStorage.getItem(APPEARANCE_STORAGE_KEYS.theme);
     const accent = localStorage.getItem(APPEARANCE_STORAGE_KEYS.accent);
     const glass = localStorage.getItem(APPEARANCE_STORAGE_KEYS.glass);
+    const font = localStorage.getItem(APPEARANCE_STORAGE_KEYS.font);
 
     return {
       theme: (THEME_MODES as readonly string[]).includes(theme ?? '')
@@ -101,6 +107,9 @@ export function readStoredAppearance(): AppearanceState {
       glass: (GLASS_LEVELS as readonly string[]).includes(glass ?? '')
         ? (glass as GlassLevel)
         : fallback.glass,
+      font: (FONT_KEYS as readonly string[]).includes(font ?? '')
+        ? (font as FontKey)
+        : fallback.font,
     };
   } catch {
     // 隐私模式下 localStorage 会抛错
@@ -119,6 +128,7 @@ export function persistAppearance(state: AppearanceState): void {
     localStorage.setItem(APPEARANCE_STORAGE_KEYS.theme, state.theme);
     localStorage.setItem(APPEARANCE_STORAGE_KEYS.accent, state.accent);
     localStorage.setItem(APPEARANCE_STORAGE_KEYS.glass, state.glass);
+    localStorage.setItem(APPEARANCE_STORAGE_KEYS.font, state.font);
   } catch {
     // 存储不可用（隐私模式 / 配额满）时静默失败，本次会话仍然生效
   }
@@ -130,7 +140,7 @@ export function persistAppearance(state: AppearanceState): void {
  * 这是**全项目唯一**允许直接操作 `document.documentElement` 的地方 ——
  * 页面与组件都不许自己改，否则主题切换会变得无法追踪。
  *
- * 三个属性都会无条件写入（不只是变化的那一项），
+ * 四个属性都会无条件写入（不只是变化的那一项），
  * 避免「从 A 配色切到 B 时 A 独有变量残留」这类极难排查的问题。
  *
  * @param state 外观状态
@@ -142,6 +152,7 @@ export function applyAppearance(state: AppearanceState, resolved: ResolvedTheme)
   el.dataset.theme = resolved;
   el.dataset.accent = state.accent;
   el.dataset.glass = state.glass;
+  el.dataset.font = state.font;
   void state.theme; // 模式本身不落到 DOM，只落在 store 与 localStorage
 }
 

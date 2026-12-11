@@ -9,6 +9,8 @@ import {
   isDueSoon,
   progressFromCounts,
   resolveDueState,
+  resolveWorkCountdown,
+  secondsUntilLocalClock,
   segmentForFts,
   summarizeProgress,
   toFtsMatchExpression,
@@ -134,6 +136,116 @@ describe('diffLocalDays · 本地日差', () => {
 describe('toLocalDateKey · 本地日期键', () => {
   it('生成 YYYY-MM-DD 且按本地时区归日', () => {
     expect(toLocalDateKey(localTime(2026, 9, 5, 3, 0))).toBe('2026-09-05');
+  });
+});
+
+describe('secondsUntilLocalClock · 本地时刻倒计时', () => {
+  it('按本地时区计算当天剩余秒数', () => {
+    expect(secondsUntilLocalClock('18:00', localTime(2026, 9, 15, 17, 30))).toBe(1800);
+  });
+
+  it('恰好到点返回 0', () => {
+    expect(secondsUntilLocalClock('18:00', localTime(2026, 9, 15, 18, 0))).toBe(0);
+  });
+
+  it('过了点返回 0，不顺延到次日', () => {
+    const after = new Date(2026, 8, 15, 18, 0, 30).getTime();
+    expect(secondsUntilLocalClock('18:00', after)).toBe(0);
+  });
+
+  it('跨本地日仍按当天计算', () => {
+    expect(secondsUntilLocalClock('00:30', localTime(2026, 9, 16, 0, 10))).toBe(1200);
+  });
+
+  it('拒绝非法时刻', () => {
+    expect(() => secondsUntilLocalClock('24:00', localTime(2026, 9, 15))).toThrow(RangeError);
+    expect(() => secondsUntilLocalClock('18:60', localTime(2026, 9, 15))).toThrow(RangeError);
+    expect(() => secondsUntilLocalClock('9:00', localTime(2026, 9, 15))).toThrow(RangeError);
+  });
+});
+
+describe('resolveWorkCountdown · 上下班倒计时', () => {
+  const workdays = [1, 2, 3, 4, 5];
+
+  it('工作日上班前显示距上班', () => {
+    const result = resolveWorkCountdown({
+      now: localTime(2026, 12, 10, 8, 0),
+      onworkTime: '09:00',
+      offworkTime: '18:00',
+      workdays,
+    });
+    expect(result.phase).toBe('before-work');
+    expect(result.seconds).toBe(3600);
+  });
+
+  it('工作日上班中显示距下班', () => {
+    const result = resolveWorkCountdown({
+      now: localTime(2026, 12, 10, 10, 0),
+      onworkTime: '09:00',
+      offworkTime: '18:00',
+      workdays,
+    });
+    expect(result.phase).toBe('working');
+    expect(result.seconds).toBe(8 * 3600);
+  });
+
+  it('下班后停在 off，休息日显示 rest', () => {
+    expect(
+      resolveWorkCountdown({
+        now: localTime(2026, 12, 10, 18, 30),
+        onworkTime: '09:00',
+        offworkTime: '18:00',
+        workdays,
+      }).phase,
+    ).toBe('off');
+    expect(
+      resolveWorkCountdown({
+        now: localTime(2026, 12, 12, 10, 0),
+        onworkTime: '09:00',
+        offworkTime: '18:00',
+        workdays,
+      }).phase,
+    ).toBe('rest');
+  });
+
+  it('下班早于上班时按跨天计算', () => {
+    const beforeStart = resolveWorkCountdown({
+      now: localTime(2026, 12, 10, 10, 0),
+      onworkTime: '22:00',
+      offworkTime: '06:00',
+      workdays,
+    });
+    expect(beforeStart.phase).toBe('before-work');
+    expect(beforeStart.seconds).toBe(12 * 3600);
+
+    const afterStart = resolveWorkCountdown({
+      now: localTime(2026, 12, 10, 23, 0),
+      onworkTime: '22:00',
+      offworkTime: '06:00',
+      workdays,
+    });
+    expect(afterStart.phase).toBe('working');
+    expect(afterStart.seconds).toBe(7 * 3600);
+
+    const nextDayEarly = resolveWorkCountdown({
+      now: localTime(2026, 12, 11, 2, 0),
+      onworkTime: '22:00',
+      offworkTime: '06:00',
+      workdays,
+    });
+    expect(nextDayEarly.phase).toBe('working');
+    expect(nextDayEarly.seconds).toBe(4 * 3600);
+  });
+
+  it('非法时刻抛 RangeError', () => {
+    expect(() =>
+      resolveWorkCountdown({
+        now: localTime(2026, 12, 10, 10, 0),
+        onworkTime: '9:00',
+        offworkTime: '18:00',
+        workdays,
+      }),
+    ).toThrow(RangeError);
   });
 });
 

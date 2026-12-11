@@ -1,0 +1,1 @@
+ALTER TABLE `schedule_entries` ADD `type` text DEFAULT 'other' NOT NULL;

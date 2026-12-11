@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { formatRelativeTime, resolveTagColor } from '@workbench/core';
 import {
   WbButton,
@@ -24,6 +25,7 @@ import { useTagsStore } from '../stores/tags';
 
 const store = useBookmarksStore();
 const tagsStore = useTagsStore();
+const route = useRoute();
 
 /* ==================== 本地交互状态 ==================== */
 
@@ -219,6 +221,9 @@ async function onRemoveCategory(id: string): Promise<void> {
 /* ==================== 生命周期 ==================== */
 
 onMounted(() => {
+  // 命令面板点开收藏结果时会带 ?q=，这里接住它做真实预筛
+  const q = typeof route.query.q === 'string' ? route.query.q.trim() : '';
+  if (q) keywordInput.value = q;
   void store.refresh();
   // 卡片 chip 与新建表单都要用 bookmark 字典；store 内部只拉一次
   void tagsStore.load('bookmark');
@@ -233,6 +238,14 @@ watch(keywordInput, (value) => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
   keywordTimer = window.setTimeout(() => void store.setKeyword(value.trim()), 300);
 });
+
+// 从命令面板再次点进另一条结果时，同步新的预筛词
+watch(
+  () => route.query.q,
+  (value) => {
+    keywordInput.value = typeof value === 'string' ? value.trim() : '';
+  },
+);
 
 /* ==================== 展示辅助 ==================== */
 

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ERROR_CODES } from '@workbench/shared';
 import { createTestContext, dataOf, request, type TestContext } from '../test/harness';
 
 /**
@@ -110,5 +111,32 @@ describe('登录响应是否下发 token', () => {
       headers: { authorization: `Bearer ${data.token}` },
     });
     expect(me.statusCode).toBe(200);
+  });
+});
+
+describe('初始化参数校验的具体提示', () => {
+  it('密码过短时说明最少位数', async () => {
+    const res = await request(ctx, {
+      method: 'POST',
+      url: '/auth/setup',
+      payload: { displayName: '测试', password: '123456' },
+      anonymous: true,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(String(res.json().message)).toContain('至少 8 位');
+  });
+
+  it('密码缺字母或数字时说明复杂度要求', async () => {
+    const res = await request(ctx, {
+      method: 'POST',
+      url: '/auth/setup',
+      payload: { displayName: '测试', password: 'abcdefgh' },
+      anonymous: true,
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toContain('字母与数字');
   });
 });

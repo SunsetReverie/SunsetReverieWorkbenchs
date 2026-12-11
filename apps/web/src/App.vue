@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router';
 import { WbFeedbackHost } from '@workbench/ui';
+import DesktopTitleBar from './components/DesktopTitleBar.vue';
 
 /**
  * 应用根组件。
@@ -17,6 +18,9 @@ import { WbFeedbackHost } from '@workbench/ui';
 </script>
 
 <template>
+  <!-- Windows 桌面端的自绘标题栏；浏览器与 macOS 下不渲染 -->
+  <DesktopTitleBar />
+
   <div class="wb-bg" aria-hidden="true">
     <div class="wb-blob wb-blob--1" />
     <div class="wb-blob wb-blob--2" />

@@ -221,6 +221,12 @@ function onFieldKeydown(event: KeyboardEvent): void {
           @keydown="onFieldKeydown"
         >
           <span class="wb-select__label" :class="{ 'is-placeholder': !selectedOption }">
+            <span
+              v-if="selectedOption?.dotColor"
+              class="wb-select__dot"
+              :style="{ background: selectedOption.dotColor }"
+              aria-hidden="true"
+            />
             {{ selectedOption?.label ?? placeholder }}
           </span>
           <WbIcon class="wb-select__chevron" name="chevron-down" :size="15" />
@@ -241,7 +247,6 @@ function onFieldKeydown(event: KeyboardEvent): void {
           :id="`${uid}-opt-${index}`"
           :key="option.value"
           class="wb-select__option"
-          :title="option.label"
           :class="{
             'is-selected': option.value === modelValue,
             'is-active': index === activeIndex,
@@ -253,6 +258,12 @@ function onFieldKeydown(event: KeyboardEvent): void {
           @click="selectOption(option)"
           @mousemove="activeIndex = index"
         >
+          <span
+            v-if="option.dotColor"
+            class="wb-select__dot"
+            :style="{ background: option.dotColor }"
+            aria-hidden="true"
+          />
           <span class="wb-select__option-label">{{ option.label }}</span>
           <WbIcon
             v-if="option.value === modelValue"
@@ -299,6 +310,7 @@ function onFieldKeydown(event: KeyboardEvent): void {
 
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent);
 
   transition:
     border-color @dur-fast @ease-out,
@@ -306,7 +318,9 @@ function onFieldKeydown(event: KeyboardEvent): void {
 
   &:focus-visible {
     border-color: color-mix(in srgb, var(--wb-color-primary) 62%, transparent);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
   }
 
   &:disabled {
@@ -316,6 +330,9 @@ function onFieldKeydown(event: KeyboardEvent): void {
 }
 
 .wb-select__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -343,7 +360,9 @@ function onFieldKeydown(event: KeyboardEvent): void {
   border-color: color-mix(in srgb, var(--wb-color-danger) 62%, transparent);
 
   &:focus-visible {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--wb-color-danger) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 4px color-mix(in srgb, var(--wb-color-danger) 16%, transparent);
   }
 }
 
@@ -354,6 +373,8 @@ function onFieldKeydown(event: KeyboardEvent): void {
   padding: 0;
   list-style: none;
   overflow-y: auto;
+
+  .no-scrollbar();
 }
 
 .wb-select__option {
@@ -382,6 +403,13 @@ function onFieldKeydown(event: KeyboardEvent): void {
     opacity: 0.45;
     cursor: not-allowed;
   }
+}
+
+.wb-select__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
 }
 
 .wb-select__option-label {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { WbTooltip } from '@workbench/ui';
+
 /**
  * 专注热力图。
  *
@@ -27,17 +29,21 @@ defineProps<{
 <template>
   <div class="heat" :style="{ '--heat-weeks': weeks }">
     <div class="heat__grid">
-      <span
+      <WbTooltip
         v-for="cell in cells"
         :key="cell.date"
-        class="heat__cell"
-        :class="[`is-level-${cell.level}`, { 'is-future': cell.future }]"
-        :title="
+        :content="
           cell.future
             ? `${cell.date}（还没到）`
             : `${cell.date}：${Math.round(cell.seconds / 60)} 分钟`
         "
-      />
+        style="display: grid; grid-template-columns: minmax(0, 1fr)"
+      >
+        <span
+          class="heat__cell"
+          :class="[`is-level-${cell.level}`, { 'is-future': cell.future }]"
+        />
+      </WbTooltip>
     </div>
 
     <div class="heat__legend">

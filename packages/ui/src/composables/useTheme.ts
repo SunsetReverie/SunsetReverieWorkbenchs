@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
-import type { AccentKey, GlassLevel, ThemeMode } from '@workbench/shared';
+import type { AccentKey, FontKey, GlassLevel, ThemeMode } from '@workbench/shared';
 import {
   applyAppearance,
   getSystemDark,
@@ -12,7 +12,7 @@ import {
 } from '../theme/apply-theme';
 
 /**
- * 外观状态（主题 / 配色 / 玻璃浓度）。
+ * 外观状态（主题 / 配色 / 玻璃浓度 / 字体）。
  *
  * 设计要点：
  * - 状态变化只做两件事：写 `<html>` 的 data-* 属性、写 localStorage。
@@ -30,6 +30,8 @@ export const useThemeStore = defineStore('wb-theme', () => {
   const accent = ref<AccentKey>(initial.accent);
   /** 全局玻璃浓度 */
   const glass = ref<GlassLevel>(initial.glass);
+  /** 界面字体 key */
+  const font = ref<FontKey>(initial.font);
   /** 系统当前是否为暗色（仅 mode === 'auto' 时影响结果） */
   const systemDark = ref(getSystemDark());
 
@@ -44,6 +46,7 @@ export const useThemeStore = defineStore('wb-theme', () => {
     theme: mode.value,
     accent: accent.value,
     glass: glass.value,
+    font: font.value,
   }));
 
   // 系统主题变化 → 更新 systemDark；resolved 会自动跟着变
@@ -53,7 +56,7 @@ export const useThemeStore = defineStore('wb-theme', () => {
 
   // 任一项变化 → 写入 DOM（immediate 保证首帧就有正确的属性）
   watch(
-    [resolved, accent, glass],
+    [resolved, accent, glass, font],
     () => {
       applyAppearance(state.value, resolved.value);
     },
@@ -61,7 +64,7 @@ export const useThemeStore = defineStore('wb-theme', () => {
   );
 
   // 任一项变化 → 持久化（首次不写，避免无意义的写入）
-  watch([mode, accent, glass], () => persistAppearance(state.value));
+  watch([mode, accent, glass, font], () => persistAppearance(state.value));
 
   /**
    * 设置主题模式。
@@ -102,6 +105,14 @@ export const useThemeStore = defineStore('wb-theme', () => {
   }
 
   /**
+   * 设置界面字体。
+   * @param next 字体 key
+   */
+  function setFont(next: FontKey): void {
+    font.value = next;
+  }
+
+  /**
    * 用服务端的设置覆盖本地外观（登录后同步）。
    *
    * 只在字段确实存在时覆盖，避免服务端返回不完整数据时把本地值清空。
@@ -112,16 +123,19 @@ export const useThemeStore = defineStore('wb-theme', () => {
     theme?: ThemeMode;
     accent?: AccentKey;
     glass?: GlassLevel;
+    font?: FontKey;
   }): void {
     if (partial.theme) mode.value = partial.theme;
     if (partial.accent) accent.value = partial.accent;
     if (partial.glass) glass.value = partial.glass;
+    if (partial.font) font.value = partial.font;
   }
 
   return {
     mode,
     accent,
     glass,
+    font,
     systemDark,
     resolved,
     isDark,
@@ -130,6 +144,7 @@ export const useThemeStore = defineStore('wb-theme', () => {
     toggleTheme,
     setAccent,
     setGlass,
+    setFont,
     hydrateFromServer,
   };
 });

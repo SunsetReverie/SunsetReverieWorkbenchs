@@ -32,7 +32,7 @@ const sizeValue = computed(() => (typeof props.size === 'number' ? `${props.size
     :height="sizeValue"
     viewBox="0 0 1024 1024"
     role="img"
-    aria-label="Workbench"
+    aria-label="夕梦工作助手"
   >
     <defs>
       <!--

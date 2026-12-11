@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { WbButton, WbIcon, toast } from '@workbench/ui';
+import { WbButton, WbIcon, WbTooltip, toast } from '@workbench/ui';
 import {
   buildPdfOutputName,
   complementPages,
@@ -340,7 +340,9 @@ async function runExtract(): Promise<void> {
           class="pdforg__item"
         >
           <span class="pdforg__order">{{ index + 1 }}</span>
-          <span class="pdforg__name" :title="file.name">{{ file.name }}</span>
+          <WbTooltip class="pdforg__name-tip" :content="file.name">
+            <span class="pdforg__name">{{ file.name }}</span>
+          </WbTooltip>
           <span class="pdforg__size">{{ formatBytes(file.size) }}</span>
           <span class="pdforg__ops">
             <button
@@ -389,7 +391,9 @@ async function runExtract(): Promise<void> {
 
       <template v-else>
         <div class="pdforg__source">
-          <span class="pdforg__name" :title="extractFile.name">{{ extractFile.name }}</span>
+          <WbTooltip class="pdforg__name-tip" :content="extractFile.name">
+            <span class="pdforg__name">{{ extractFile.name }}</span>
+          </WbTooltip>
           <span class="pdforg__size">共 {{ extractTotalPages }} 页</span>
           <button
             type="button"
@@ -411,17 +415,16 @@ async function runExtract(): Promise<void> {
         />
 
         <div class="pdforg__actions-row">
-          <button
-            v-for="item in ACTIONS"
-            :key="item.value"
-            class="pdforg__mode"
-            type="button"
-            :class="{ 'is-active': extractAction === item.value }"
-            :title="item.hint"
-            @click="extractAction = item.value"
-          >
-            {{ item.label }}
-          </button>
+          <WbTooltip v-for="item in ACTIONS" :key="item.value" :content="item.hint">
+            <button
+              class="pdforg__mode"
+              type="button"
+              :class="{ 'is-active': extractAction === item.value }"
+              @click="extractAction = item.value"
+            >
+              {{ item.label }}
+            </button>
+          </WbTooltip>
         </div>
 
         <p v-if="pagesInput.trim() && !pagesResult.ok" class="pdforg__error">
@@ -506,6 +509,12 @@ async function runExtract(): Promise<void> {
 
   background: var(--wb-gradient);
   border-radius: @radius-pill;
+}
+
+/* WbTooltip 的触发 span 取代原 span 成为 flex 项，需接住 flex: 1 */
+.pdforg__name-tip {
+  flex: 1;
+  min-width: 0;
 }
 
 .pdforg__name {

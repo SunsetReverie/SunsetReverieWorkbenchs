@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { formatNoteDate } from '@workbench/core';
 import {
   WbButton,
   WbCard,
@@ -18,6 +19,7 @@ import {
 } from '@workbench/ui';
 import { type Note, type NoteImportResult } from '@workbench/shared';
 import { api, apiUrl } from '../api/client';
+import EmojiPicker from '../components/EmojiPicker.vue';
 import TagPicker from '../components/TagPicker.vue';
 import { renderMarkdown } from '../lib/markdown';
 import { useCodeCopy } from '../lib/useCodeCopy';
@@ -472,7 +474,28 @@ function onToolbar(action: string): void {
     case 'codeblock':
       editor.toggleWrap('```\n', '\n```');
       break;
+    case 'task':
+      editor.toggleLinePrefix('- [ ] ');
+      break;
+    case 'date':
+      editor.insertText(formatNoteDate(new Date()));
+      break;
+    case 'hr':
+      editor.insertText('\n---\n');
+      break;
   }
+}
+
+/**
+ * 表情选择 → 在光标处插入。
+ *
+ * 表情走编辑器的 insertText，而不是直接拼到 store.contentMd：
+ * 前者可撤销，并复用已有的 800ms 防抖保存链路。
+ *
+ * @param emoji 选中的表情
+ */
+function onEmojiSelect(emoji: string): void {
+  editorRef.value?.insertText(emoji);
 }
 
 /**
@@ -834,6 +857,29 @@ function formatWords(count: number): string {
                 size="sm"
                 @click="onToolbar('codeblock')"
               />
+              <span class="editor-toolbar__sep" aria-hidden="true" />
+              <WbIconButton
+                icon="check"
+                label="任务列表"
+                tooltip="任务列表 - [ ] 项目"
+                size="sm"
+                @click="onToolbar('task')"
+              />
+              <WbIconButton
+                icon="calendar"
+                label="插入日期"
+                tooltip="插入今天日期 YYYY-MM-DD"
+                size="sm"
+                @click="onToolbar('date')"
+              />
+              <WbIconButton
+                icon="minus"
+                label="分割线"
+                tooltip="插入分割线 ---"
+                size="sm"
+                @click="onToolbar('hr')"
+              />
+              <EmojiPicker @select="onEmojiSelect" />
             </div>
 
             <!-- 保存冲突：明确提示而不是静默覆盖 -->
@@ -1227,6 +1273,14 @@ function formatWords(count: number): string {
 
   flex: none;
   padding: 0 @space-4 10px;
+}
+
+/* 新插入动作与原有格式按钮之间做轻分隔，避免工具栏糊成一排 */
+.editor-toolbar__sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--wb-color-border-neutral);
 }
 
 /* 文件选择器只作为「触发器」存在，不显示 */

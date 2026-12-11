@@ -19,6 +19,12 @@ import * as settingsRepo from '../repositories/settings.repo';
 /** 设置项键 → 对应的 Zod 字段 schema */
 const SETTINGS_SHAPE = SettingsSchema.shape as Record<string, z.ZodTypeAny>;
 
+/** 一次性入口迁移标记；落库后不再自动补新入口，用户可自由隐藏 */
+const ENTRY_MIGRATION_KEYS = [
+  'migration.entryVisibility.v1',
+  'migration.entryVisibility.v2',
+] as const;
+
 /**
  * 读出全部设置，并补齐默认值。
  *
@@ -37,7 +43,26 @@ export function getSettings(): Settings {
   }
 
   // Zod object 默认会 strip 未知键，因此历史遗留的废弃设置项不会导致解析失败
-  return withSettingsDefaults(stored);
+  const settings = withSettingsDefaults(stored);
+
+  // 一次性入口迁移：首次升级时把新模块补进用户的偏好并落库。
+  // 标记落库后，用户后续主动隐藏的入口不会再被当作「老数据」补回来。
+  const flags: Record<string, unknown> = {};
+  for (const key of ENTRY_MIGRATION_KEYS) {
+    if (stored[key] !== true && settings[key]) flags[key] = true;
+  }
+  if (Object.keys(flags).length > 0) {
+    settingsRepo.upsertMany(
+      {
+        ...flags,
+        'dashboard.quickEntries': settings['dashboard.quickEntries'],
+        'sidebar.navs': settings['sidebar.navs'],
+      },
+      Date.now(),
+    );
+  }
+
+  return settings;
 }
 
 /**

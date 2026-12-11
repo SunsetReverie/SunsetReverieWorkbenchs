@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { WbButton, WbIcon, toast } from '@workbench/ui';
+import { WbButton, WbIcon, WbTooltip, toast } from '@workbench/ui';
 import {
   autoOutputMime,
   buildCompressedImageName,
@@ -405,24 +405,25 @@ function sizeText(item: PickedImage): string {
     <template v-else>
       <ul class="ic__list">
         <li v-for="(item, index) in picked" :key="`${item.file.name}-${index}`" class="ic__item">
-          <span class="ic__name" :title="item.file.name">{{ item.file.name }}</span>
+          <WbTooltip class="ic__name-tip" :content="item.file.name">
+            <span class="ic__name">{{ item.file.name }}</span>
+          </WbTooltip>
           <span class="ic__meta">{{ sizeText(item) }} · {{ formatBytes(item.file.size) }}</span>
           <button type="button" class="ic__op" aria-label="移除" @click="removeAt(index)">×</button>
         </li>
       </ul>
 
       <div class="ic__row">
-        <button
-          v-for="option in FORMAT_OPTIONS"
-          :key="option.value"
-          class="ic__chip"
-          type="button"
-          :class="{ 'is-active': format === option.value }"
-          :title="option.hint"
-          @click="format = option.value"
-        >
-          {{ option.label }}
-        </button>
+        <WbTooltip v-for="option in FORMAT_OPTIONS" :key="option.value" :content="option.hint">
+          <button
+            class="ic__chip"
+            type="button"
+            :class="{ 'is-active': format === option.value }"
+            @click="format = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </WbTooltip>
       </div>
 
       <div class="ic__row ic__row--params">
@@ -465,13 +466,15 @@ function sizeText(item: PickedImage): string {
         </p>
         <ul class="ic__list">
           <li v-for="(item, index) in results" :key="`r-${index}`" class="ic__item">
-            <span class="ic__name" :title="item.name">{{ item.name }}</span>
+            <WbTooltip class="ic__name-tip" :content="item.name">
+              <span class="ic__name">{{ item.name }}</span>
+            </WbTooltip>
             <span class="ic__meta"
               >{{ formatBytes(item.sourceSize) }} → {{ formatBytes(item.blob.size) }}</span
             >
-            <span v-if="item.error" class="ic__badge ic__badge--error" :title="item.error"
-              >失败</span
-            >
+            <WbTooltip v-if="item.error" :content="item.error">
+              <span class="ic__badge ic__badge--error">失败</span>
+            </WbTooltip>
             <span v-else-if="item.kept" class="ic__badge">原样保留</span>
             <span v-else class="ic__badge ic__badge--good">-{{ item.saved }}%</span>
             <button type="button" class="ic__op" aria-label="下载" @click="downloadOne(item)">
@@ -527,6 +530,12 @@ function sizeText(item: PickedImage): string {
   border-radius: @radius-sm;
   border: 1px solid var(--wb-glass-border-soft);
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
+}
+
+/* WbTooltip 的触发 span 取代原 span 成为 flex 项，需接住 flex: 1 */
+.ic__name-tip {
+  flex: 1;
+  min-width: 0;
 }
 
 .ic__name {

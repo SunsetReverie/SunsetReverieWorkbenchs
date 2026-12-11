@@ -140,12 +140,17 @@ function onChange(event: Event): void {
 
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent);
 
-  transition: border-color @dur-fast @ease-out;
+  transition:
+    border-color @dur-fast @ease-out,
+    box-shadow @dur-fast @ease-out;
 
   &:focus-within {
     border-color: color-mix(in srgb, var(--wb-color-primary) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
   }
 }
 

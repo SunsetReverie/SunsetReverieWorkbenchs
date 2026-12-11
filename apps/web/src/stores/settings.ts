@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
-import type { AccentKey, GlassLevel, Settings, ThemeMode } from '@workbench/shared';
+import type { AccentKey, FontKey, GlassLevel, Settings, ThemeMode } from '@workbench/shared';
 import { SIDEBAR_WIDTH } from '@workbench/shared';
 import { api } from '../api/client';
 import { useThemeStore } from '@workbench/ui';
 
-/** 外观三态回写到服务端的防抖延迟（毫秒） */
+/** 外观四态回写到服务端的防抖延迟（毫秒） */
 const SAVE_DEBOUNCE_MS = 600;
 
 /**
@@ -57,6 +57,7 @@ export const useSettingsStore = defineStore('settings', () => {
         theme: remote['appearance.theme'] as ThemeMode,
         accent: remote['appearance.accent'] as AccentKey,
         glass: remote['appearance.glassLevel'] as GlassLevel,
+        font: remote['appearance.fontFamily'] as FontKey,
       });
       // 服务端值理论上有 zod 兜底，这里仍钳一次：老库可能存了越界的历史值
       sidebarWidth.value = Math.min(
@@ -121,6 +122,7 @@ export const useSettingsStore = defineStore('settings', () => {
         'appearance.theme': theme.mode,
         'appearance.accent': theme.accent,
         'appearance.glassLevel': theme.glass,
+        'appearance.fontFamily': theme.font,
         'appearance.sidebarWidth': sidebarWidth.value,
       });
     } catch (error) {
@@ -144,7 +146,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   watch(
-    () => [theme.mode, theme.accent, theme.glass, sidebarWidth.value],
+    () => [theme.mode, theme.accent, theme.glass, theme.font, sidebarWidth.value],
     () => {
       // 未加载完成前的变化（含 hydrate 自身触发的）一律不回写
       if (!loaded.value) return;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { formatBytes, formatRelativeTime } from '@workbench/core';
 import {
   WbButton,
@@ -8,6 +9,7 @@ import {
   WbIcon,
   WbInput,
   WbSkeleton,
+  WbTooltip,
   confirmDialog,
   notification,
   toast,
@@ -18,6 +20,7 @@ import FilesTrashDialog from '../components/FilesTrashDialog.vue';
 import { useFilesStore } from '../stores/files';
 
 const store = useFilesStore();
+const route = useRoute();
 
 /* ==================== 文件夹管理 ==================== */
 
@@ -166,7 +169,12 @@ const storageSegments = computed(() => {
 
 /* ==================== 生命周期 ==================== */
 
-onMounted(() => void store.refresh());
+onMounted(() => {
+  // 命令面板点开文件结果时会带 ?q=，这里接住它做真实预筛
+  const q = typeof route.query.q === 'string' ? route.query.q.trim() : '';
+  if (q) keywordInput.value = q;
+  void store.refresh();
+});
 
 onBeforeUnmount(() => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
@@ -176,6 +184,14 @@ watch(keywordInput, (value) => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
   keywordTimer = window.setTimeout(() => void store.setKeyword(value.trim()), 300);
 });
+
+// 从命令面板再次点进另一条结果时，同步新的预筛词
+watch(
+  () => route.query.q,
+  (value) => {
+    keywordInput.value = typeof value === 'string' ? value.trim() : '';
+  },
+);
 
 /* ==================== 上传 ==================== */
 
@@ -653,9 +669,15 @@ onBeforeUnmount(() => {
               />
               <b v-else>{{ styleOf(file).letter }}</b>
 
-              <span v-if="file.isStarred" class="tile-star" title="已星标">
-                <WbIcon name="star" :size="11" />
-              </span>
+              <WbTooltip
+                v-if="file.isStarred"
+                content="已星标"
+                style="position: absolute; top: 6px; right: 6px; z-index: 1; display: block"
+              >
+                <span class="tile-star" role="img" aria-label="已星标" style="position: static">
+                  <WbIcon name="star" :size="11" />
+                </span>
+              </WbTooltip>
 
               <!-- 悬停/聚焦时浮出，动作与列表行一致（图片走灯箱） -->
               <div class="tile-acts">
@@ -701,7 +723,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="tile-name" :title="file.name">{{ file.name }}</div>
+            <WbTooltip
+              :content="file.name"
+              style="display: block; width: 100%; line-height: inherit"
+            >
+              <div class="tile-name">{{ file.name }}</div>
+            </WbTooltip>
             <div class="tile-sub">{{ subOf(file) }} · {{ formatBytes(file.size) }}</div>
           </div>
         </div>
@@ -801,12 +828,14 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="storage-bar" role="img" aria-label="按类型划分的存储占用">
-              <i
+              <WbTooltip
                 v-for="segment in storageSegments"
                 :key="segment.category"
-                :style="{ width: `${segment.percent}%`, background: segment.gradient }"
-                :title="`${segment.label}：${formatBytes(segment.bytes)}`"
-              />
+                :content="`${segment.label}：${formatBytes(segment.bytes)}`"
+                :style="{ width: `${segment.percent}%`, height: '100%', display: 'flex' }"
+              >
+                <i :style="{ width: '100%', background: segment.gradient }" />
+              </WbTooltip>
             </div>
 
             <ul class="storage-legend">

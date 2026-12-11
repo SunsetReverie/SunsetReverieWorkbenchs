@@ -168,6 +168,10 @@ function onSelect(item: NavItem, event: MouseEvent): void {
     0 6px 18px var(--wb-glow),
     inset 0 1px 0 rgb(255 255 255 / 35%);
 
+  /* 激活态必须整块立即切换：若 color 参与过渡，文字会先保持深色、
+     再在渐变底上渐变成白色，出现一次明显的「黑→白」闪烁。 */
+  transition: none;
+
   :deep(.wb-nav__icon) {
     opacity: 1;
   }

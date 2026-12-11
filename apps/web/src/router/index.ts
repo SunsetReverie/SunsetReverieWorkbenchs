@@ -97,6 +97,30 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '番茄钟' },
       },
       {
+        path: 'mood',
+        name: 'mood',
+        component: () => import('../views/MoodView.vue'),
+        meta: { title: '今日心情' },
+      },
+      {
+        path: 'schedule',
+        name: 'schedule',
+        component: () => import('../views/ScheduleView.vue'),
+        meta: { title: '日程' },
+      },
+      {
+        path: 'almanac',
+        name: 'almanac',
+        component: () => import('../views/AlmanacView.vue'),
+        meta: { title: '万年历' },
+      },
+      {
+        path: 'password',
+        name: 'password',
+        component: () => import('../views/PasswordView.vue'),
+        meta: { title: '密码管理器' },
+      },
+      {
         path: 'files',
         name: 'files',
         component: () => import('../views/FilesView.vue'),
@@ -175,5 +199,5 @@ router.beforeEach(async (to) => {
 /** 切换视图时同步页面标题 */
 router.afterEach((to) => {
   const title = to.meta.title as string | undefined;
-  document.title = title ? `${title} · 我的工作台` : '我的工作台';
+  document.title = title ? `${title} · 夕梦工作助手` : '夕梦工作助手';
 });

@@ -12,7 +12,7 @@ import type { IconName } from './icons/icons';
 export type Size = 'sm' | 'md' | 'lg';
 
 /** 按钮变体 */
-export type ButtonVariant = 'primary' | 'glass' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'glass' | 'ghost' | 'warning' | 'danger';
 
 /** 标签 / 徽标的语义色 */
 export type Tone = 'default' | 'blue' | 'purple' | 'pink' | 'green' | 'orange' | 'red';
@@ -26,6 +26,8 @@ export interface Option<T = string> {
   value: T;
   /** 展示文案 */
   label: string;
+  /** 选项前的色点（可传 CSS 变量字符串，如 `var(--wb-tone-blue)`） */
+  dotColor?: string;
   /** 是否禁用 */
   disabled?: boolean;
 }

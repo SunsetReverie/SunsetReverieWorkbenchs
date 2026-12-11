@@ -652,18 +652,23 @@ function onToggleTime(value: boolean): void {
   min-width: 132px;
   height: 38px;
   padding: 0 8px 0 11px;
-  border-radius: @radius-md;
+  border-radius: 13px;
 
   background: linear-gradient(135deg, var(--wb-glass-hi), var(--wb-glass-lo));
   border: 1px solid var(--wb-glass-border-soft);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent);
 
-  transition: border-color @dur-fast @ease-out;
+  transition:
+    border-color @dur-fast @ease-out,
+    box-shadow @dur-fast @ease-out;
 
   /* 聚焦环放在包裹层：真正的焦点在里面的触发按钮上，靠 focus-within 透出来 */
   &:focus-within,
   &.is-open {
     border-color: color-mix(in srgb, var(--wb-color-primary) 55%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
+    box-shadow:
+      0 1px 4px color-mix(in srgb, var(--wb-color-text-1) 12%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--wb-color-primary) 16%, transparent);
   }
 }
 

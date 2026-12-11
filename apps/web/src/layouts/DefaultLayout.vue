@@ -36,6 +36,9 @@ import { useAiStore } from '../stores/ai';
 import { useNotificationStore } from '../stores/notification';
 import { useTagsStore } from '../stores/tags';
 import { usePomodoroStore } from '../stores/pomodoro';
+import { useMoodStore } from '../stores/mood';
+import { useScheduleStore } from '../stores/schedule';
+import { usePasswordStore } from '../stores/password';
 
 import { useAutoLock } from '../composables/useAutoLock';
 import AppLogo from '../components/AppLogo.vue';
@@ -54,6 +57,9 @@ const bookmarks = useBookmarksStore();
 const files = useFilesStore();
 const ai = useAiStore();
 const pomodoro = usePomodoroStore();
+const mood = useMoodStore();
+const schedule = useScheduleStore();
+const password = usePasswordStore();
 const notification = useNotificationStore();
 const tags = useTagsStore();
 
@@ -289,6 +295,9 @@ async function handleLogout(): Promise<void> {
   notification.reset();
   tags.reset();
   pomodoro.reset();
+  mood.reset();
+  schedule.reset();
+  password.reset();
   void router.push({ name: 'login' });
 }
 
@@ -409,8 +418,8 @@ function openPalette(): void {
           <AppLogo :size="23" tone="on-brand" />
         </div>
         <div>
-          <div class="brand-name">我的工作台</div>
-          <div class="brand-sub">Liquid Glass</div>
+          <div class="brand-name">夕梦工作助手</div>
+          <div class="brand-sub">SunsetReverie</div>
         </div>
         <WbIconButton
           class="brand-close"
@@ -777,7 +786,6 @@ function openPalette(): void {
   font-size: 10.5px;
   color: var(--wb-color-text-3);
   letter-spacing: 1.5px;
-  text-transform: uppercase;
 }
 
 /* 关闭按钮只在抽屉态出现 */
@@ -940,13 +948,13 @@ function openPalette(): void {
 /*
  * 桌面端窗口集成。
  *
- * 主窗口用 `titleBarStyle: 'hiddenInset'`（没有系统标题栏），于是有两件事
- * 只能由页面负责：
+ * 主窗口没有系统标题栏：macOS 是 `hiddenInset`，Windows 是 `hidden`。
+ * 于是有两件事只能由页面负责：
  * 1. **拖动**：没有标题栏就没有系统拖动区，必须由页面声明 `-webkit-app-region: drag`；
- * 2. **避让窗口按钮**：macOS 的红黄绿三个点浮在内容之上，会盖住窗口左上角。
+ * 2. **避让窗口按钮**：macOS 的红黄绿三个点浮在内容之上；Windows 的自绘标题栏占顶部一条。
  *
- * 用 `data-wb-desktop` 而不是媒体查询：同一窗口宽度下，浏览器与桌面端的
- * 布局需求不同（浏览器没有这三个点，也不该多出一块拖不动或点不动的区域）。
+ * 用 `data-wb-desktop` / `data-wb-platform` 而不是媒体查询：同一窗口宽度下，
+ * 浏览器与桌面端的布局需求不同（浏览器没有这些按钮，也不该多出拖不动的区域）。
  */
 
 /*
@@ -1033,6 +1041,26 @@ html[data-wb-platform='darwin'] .sidebar {
        不改 height，底部会溢出窗口（顶部多让出的 36px） */
     top: @traffic-light-space;
     height: calc(100vh - @traffic-light-space - @space-4);
+    padding-top: 20px;
+  });
+}
+
+/*
+ * Windows 自绘标题栏占顶部 32px（与 DesktopTitleBar.vue 同高）。
+ * sticky 侧栏要同步下移并收短，否则滚动时会顶到按钮条下面。
+ */
+@win-titlebar-h: 32px;
+
+html[data-wb-platform='win32'] .shell {
+  padding-top: calc(@win-titlebar-h + @space-4);
+}
+
+html[data-wb-platform='win32'] .sidebar {
+  padding-top: calc(@win-titlebar-h + @space-4);
+
+  .bp-md({
+    top: calc(@win-titlebar-h + @space-4);
+    height: calc(100vh - @win-titlebar-h - @space-4 * 2);
     padding-top: 20px;
   });
 }

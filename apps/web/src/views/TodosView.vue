@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { resolveDueState, resolveTagColor, type DueState } from '@workbench/core';
 import {
   WbBadge,
@@ -19,6 +20,7 @@ import {
   WbSkeleton,
   WbTag,
   WbTextarea,
+  WbTooltip,
   confirmDialog,
   toast,
   type MenuItem,
@@ -31,6 +33,7 @@ import { useDragSort } from '../composables/useDragSort';
 import TagPicker from '../components/TagPicker.vue';
 
 const store = useTodosStore();
+const route = useRoute();
 
 /* ==================== 到期展示 ==================== */
 
@@ -143,6 +146,9 @@ const hasAnyTodo = computed(() => (store.stats?.progress.total ?? 0) > 0);
 /* ==================== 生命周期 ==================== */
 
 onMounted(() => {
+  // 命令面板点开待办结果时会带 ?q=，这里接住它做真实预筛
+  const q = typeof route.query.q === 'string' ? route.query.q.trim() : '';
+  if (q) keywordInput.value = q;
   void store.refresh();
   clock = window.setInterval(() => {
     now.value = Date.now();
@@ -159,6 +165,14 @@ watch(keywordInput, (value) => {
   if (keywordTimer !== null) window.clearTimeout(keywordTimer);
   keywordTimer = window.setTimeout(() => void store.setKeyword(value.trim()), 300);
 });
+
+// 从命令面板再次点进另一条结果时，同步新的预筛词
+watch(
+  () => route.query.q,
+  (value) => {
+    keywordInput.value = typeof value === 'string' ? value.trim() : '';
+  },
+);
 
 /* ==================== 展示辅助 ==================== */
 
@@ -665,8 +679,13 @@ async function onTagClick(tagId: string): Promise<void> {
       </div>
     </header>
 
-    <!-- ==================== 新建表单 ==================== -->
-    <WbCard v-if="creating" class="create-card">
+    <!-- ==================== 新建弹窗 ==================== -->
+    <WbModal
+      :model-value="creating"
+      title="新建待办"
+      size="md"
+      @update:model-value="(visible: boolean) => !visible && (creating = false)"
+    >
       <form class="create-form" @submit.prevent="submitCreate">
         <WbInput
           ref="createInputRef"
@@ -698,17 +717,15 @@ async function onTagClick(tagId: string): Promise<void> {
         <div class="create-form__row">
           <TagPicker v-model:tag-ids="draftTagIds" scope="todo" />
         </div>
-
-        <div class="create-form__actions">
-          <WbButton variant="ghost" size="sm" type="button" @click="creating = false">
-            取消
-          </WbButton>
-          <WbButton size="sm" type="submit" :loading="saving">
-            {{ saving ? '添加中…' : '添加' }}
-          </WbButton>
-        </div>
       </form>
-    </WbCard>
+
+      <template #footer="{ close }">
+        <WbButton variant="ghost" size="sm" @click="close">取消</WbButton>
+        <WbButton size="sm" :loading="saving" @click="submitCreate">
+          {{ saving ? '添加中…' : '添加' }}
+        </WbButton>
+      </template>
+    </WbModal>
 
     <!-- ==================== 主体 ==================== -->
     <div class="todos__grid">
@@ -833,15 +850,16 @@ async function onTagClick(tagId: string): Promise<void> {
                     优先级对一条已经做完的任务没有行动价值。
                   -->
                   <template v-if="todo.status !== 'done'">
-                    <button
-                      type="button"
-                      class="task__dot"
-                      :class="`task__dot--${todo.priority}`"
-                      :aria-label="`设置优先级，当前：${priorityLabel(todo.priority)}`"
-                      aria-haspopup="menu"
-                      title="设置优先级"
-                      @click.stop="onPriorityMenu($event, todo)"
-                    />
+                    <WbTooltip content="设置优先级">
+                      <button
+                        type="button"
+                        class="task__dot"
+                        :class="`task__dot--${todo.priority}`"
+                        :aria-label="`设置优先级，当前：${priorityLabel(todo.priority)}`"
+                        aria-haspopup="menu"
+                        @click.stop="onPriorityMenu($event, todo)"
+                      />
+                    </WbTooltip>
                     <span class="task__priority">{{ priorityLabel(todo.priority) }}</span>
                   </template>
 

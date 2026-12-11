@@ -17,6 +17,11 @@ interface DesktopBridge {
   window: {
     setAlwaysOnTop(on: boolean): Promise<void>;
     minimizeToTray(): Promise<void>;
+    minimize(): Promise<void>;
+    toggleMaximize(): Promise<boolean>;
+    isMaximized(): Promise<boolean>;
+    onMaximizedChange(callback: (maximized: boolean) => void): () => void;
+    close(): Promise<void>;
     setTrayBadge(count: number): Promise<void>;
     setKeepAlive(on: boolean): Promise<void>;
   };
@@ -79,6 +84,20 @@ export function createDesktopAdapter(): PlatformAdapter {
 
       minimizeToTray: async () => {
         await bridge.window.minimizeToTray();
+      },
+
+      minimize: async () => {
+        await bridge.window.minimize();
+      },
+
+      toggleMaximize: async () => bridge.window.toggleMaximize(),
+
+      isMaximized: async () => bridge.window.isMaximized(),
+
+      onMaximizedChange: (callback) => bridge.window.onMaximizedChange(callback),
+
+      close: async () => {
+        await bridge.window.close();
       },
 
       setTrayBadge: async (count) => {

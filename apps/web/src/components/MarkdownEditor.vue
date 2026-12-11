@@ -13,6 +13,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
+import { insertTextAtSelection } from '@workbench/core';
 import { useThemeStore } from '@workbench/ui';
 
 defineOptions({ name: 'MarkdownEditor' });
@@ -244,6 +245,28 @@ function toggleLinePrefix(prefix: string): void {
   view.focus();
 }
 
+/**
+ * 在当前光标 / 选区插入文本，并把光标放到插入内容之后。
+ *
+ * 通过 `view.dispatch` 变更文档：既进入 CodeMirror 历史栈（可撤销），
+ * 也走 updateListener → update:modelValue → store 的防抖保存链路。
+ * 不要绕过编辑器直接改 props，否则 watcher 会重建实例、丢掉光标。
+ *
+ * @param text 要插入的文本（表情、日期等普通 Unicode 文本）
+ */
+function insertText(text: string): void {
+  if (!view || !text) return;
+  const { from, to } = view.state.selection.main;
+  const result = insertTextAtSelection(view.state.doc.toString(), from, to, text);
+
+  view.dispatch({
+    changes: { from, to, insert: text },
+    selection: { anchor: result.from },
+    scrollIntoView: true,
+  });
+  view.focus();
+}
+
 onMounted(mountEditor);
 onBeforeUnmount(destroyEditor);
 
@@ -276,6 +299,8 @@ defineExpose({
   toggleWrap,
   /** 切换选区所在行的行首前缀（工具栏） */
   toggleLinePrefix,
+  /** 在光标 / 选区插入文本（表情、日期等） */
+  insertText,
 });
 </script>
 

@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <title>开始使用工作台</title>
+    <script>
+      // 先标记平台，避免 Windows 下自绘标题栏出现时内容跳一下
+      if (window.__WORKBENCH_PLATFORM__ === 'win32') {
+        document.documentElement.dataset.wbWin = 'true';
+      }
+    </script>
     <style>
       /*
        * 这一页刻意不引前端产物里的样式：它要在「前端资源还没准备好」时就能打开，
@@ -24,6 +30,63 @@
           sans-serif;
         color: #171c2e;
         background: linear-gradient(160deg, #eef1ff 0%, #fdf3f9 46%, #e8fbff 100%);
+      }
+
+      /* Windows：系统标题栏已隐藏，给页面自己画的 32px 标题栏让位 */
+      html[data-wb-win='true'] body {
+        padding-top: 32px;
+      }
+
+      .win-titlebar {
+        position: fixed;
+        inset: 0 0 auto 0;
+        z-index: 10;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+
+        /* 半透明毛玻璃：融入 body 渐变，同时不让内容从按钮区透出来 */
+        background: rgb(255 255 255 / 72%);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        -webkit-app-region: drag;
+      }
+
+      .win-titlebar[hidden] {
+        display: none;
+      }
+
+      .win-titlebar__spacer {
+        flex: 1;
+      }
+
+      .win-titlebar__controls {
+        display: flex;
+        height: 100%;
+        -webkit-app-region: no-drag;
+      }
+
+      .win-titlebar__btn {
+        width: 46px;
+        height: 100%;
+        border: 0;
+        background: transparent;
+        color: #4c556b;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1;
+        cursor: default;
+        -webkit-app-region: no-drag;
+      }
+
+      .win-titlebar__btn:hover {
+        background: rgb(91 108 255 / 12%);
+      }
+
+      .win-titlebar__btn.is-close:hover {
+        color: #fff;
+        background: #e81123;
       }
 
       .card {
@@ -154,6 +217,26 @@
     </style>
   </head>
   <body>
+    <div class="win-titlebar" id="winTitlebar" hidden>
+      <span class="win-titlebar__spacer" aria-hidden="true"></span>
+      <div class="win-titlebar__controls" id="winControls">
+        <button class="win-titlebar__btn" id="winMin" type="button" aria-label="最小化窗口">
+          −
+        </button>
+        <button class="win-titlebar__btn" id="winMax" type="button" aria-label="最大化窗口">
+          □
+        </button>
+        <button
+          class="win-titlebar__btn is-close"
+          id="winClose"
+          type="button"
+          aria-label="关闭窗口"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+
     <main class="card">
       <h1>开始使用</h1>
       <p class="sub">
@@ -207,6 +290,39 @@
       const originInput = document.getElementById('origin');
       const error = document.getElementById('error');
       const save = document.getElementById('save');
+
+      // Windows 自绘标题栏：与主窗口共用 preload 暴露的窗口桥接。
+      // 这里不碰 __WORKBENCH_SETUP__，避免把窗口控制和配置保存混在一起。
+      const isWindows = window.__WORKBENCH_PLATFORM__ === 'win32';
+      const winBridge = window.__WORKBENCH_DESKTOP__ && window.__WORKBENCH_DESKTOP__.window;
+
+      if (isWindows && winBridge) {
+        const titlebar = document.getElementById('winTitlebar');
+        const controls = document.getElementById('winControls');
+        const maxButton = document.getElementById('winMax');
+        titlebar.hidden = false;
+
+        const syncMaximize = async () => {
+          const maximized = await winBridge.isMaximized();
+          maxButton.textContent = maximized ? '❐' : '□';
+          maxButton.setAttribute('aria-label', maximized ? '还原窗口' : '最大化窗口');
+        };
+
+        void syncMaximize();
+        winBridge.onMaximizedChange(() => void syncMaximize());
+
+        document
+          .getElementById('winMin')
+          .addEventListener('click', () => void winBridge.minimize());
+        maxButton.addEventListener('click', async () => {
+          await winBridge.toggleMaximize();
+          await syncMaximize();
+        });
+        document.getElementById('winClose').addEventListener('click', () => void winBridge.close());
+
+        titlebar.addEventListener('dblclick', () => void winBridge.toggleMaximize());
+        controls.addEventListener('dblclick', (event) => event.stopPropagation());
+      }
 
       /**
        * 当前选中的形态。

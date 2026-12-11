@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { PASSWORD_MIN_LENGTH, PASSWORD_RULE_HINT } from '@workbench/shared';
+import { PASSWORD_RULE_HINT, passwordRuleError } from '@workbench/shared';
 import { WbButton, WbIcon, WbInput } from '@workbench/ui';
 import AuthStage from '../components/AuthStage.vue';
 import { useAuthStore } from '../stores/auth';
@@ -41,8 +41,9 @@ const message = computed(() => localError.value ?? auth.error);
 async function handleSubmit(): Promise<void> {
   localError.value = null;
 
-  if (password.value.length < PASSWORD_MIN_LENGTH) {
-    localError.value = `密码至少 ${PASSWORD_MIN_LENGTH} 位`;
+  const passwordProblem = passwordRuleError(password.value);
+  if (passwordProblem) {
+    localError.value = passwordProblem;
     return;
   }
   if (password.value !== confirm.value) {

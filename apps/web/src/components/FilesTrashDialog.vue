@@ -2,7 +2,15 @@
 import { ref, watch } from 'vue';
 import { formatBytes, formatRelativeTime } from '@workbench/core';
 import type { TrashedFile } from '@workbench/shared';
-import { WbButton, WbEmpty, WbModal, WbSkeleton, confirmDialog, toast } from '@workbench/ui';
+import {
+  WbButton,
+  WbEmpty,
+  WbModal,
+  WbSkeleton,
+  WbTooltip,
+  confirmDialog,
+  toast,
+} from '@workbench/ui';
 import { useFilesStore } from '../stores/files';
 
 /**
@@ -110,7 +118,9 @@ async function onEmpty(): Promise<void> {
               file.name.charAt(0).toUpperCase()
             }}</span>
             <div class="trash-info">
-              <p class="trash-name" :title="file.name">{{ file.name }}</p>
+              <WbTooltip :content="file.name">
+                <p class="trash-name">{{ file.name }}</p>
+              </WbTooltip>
               <p class="trash-meta">
                 {{ formatBytes(file.size) }} · 删除于 {{ formatRelativeTime(file.deletedAt) }}
               </p>

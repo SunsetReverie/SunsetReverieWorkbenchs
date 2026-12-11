@@ -2,13 +2,22 @@ packages:
   - 'apps/*'
   - 'packages/*'
 
-# pnpm 10 默认拦截依赖的 postinstall 脚本。这里显式放行**仅**必要的三个：
-#   - esbuild：平台二进制就位（Vite 与 tsx 都依赖它）
-#   - simple-git-hooks：安装 git 钩子（需仓库已 git init）
-#   - electron：postinstall 负责下载对应平台的运行时二进制；
-#     不放行就会出现「包装了、命令能跑，但启动时才开始下载」的假安装状态
-# 其余一律保持拦截 —— 这也是「原生依赖纪律」的第一道闸门。
-onlyBuiltDependencies:
-  - esbuild
-  - simple-git-hooks
-  - electron
+# pnpm 12 用 allowBuilds 裁决每个依赖的构建脚本；未裁决会在 strictDepBuilds 下直接失败。
+# 只放行确实需要的三个，其余显式拒绝 —— 保持「原生依赖纪律」这道闸门。
+allowBuilds:
+  esbuild: true
+  simple-git-hooks: true
+  electron: true
+  electron-winstaller: false
+
+# drizzle-kit 附带 agent skills，本项目不链接
+permissions:
+  drizzle-kit:
+    skills: false
+
+# pnpm 12 默认要求新版本发布满 24 小时才允许解析。
+# 本次依赖更新引入的这 3 个包仍在冷却期内，单独放行；其余包仍受保护。
+minimumReleaseAgeExclude:
+  - '@rolldown/pluginutils'
+  - 'whatwg-url'
+  - 'ws'

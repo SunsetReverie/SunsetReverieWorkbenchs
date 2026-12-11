@@ -22,16 +22,18 @@ interface Props {
   disabled?: boolean;
   /**
    * 悬停 / 键盘聚焦的提示文案（WbTooltip 渲染）。
-   * 传入后**不再渲染原生 title** —— 两者同时出现会双重提示；
-   * 不传则维持原生 title 行为，未迁移的使用处零影响。
+   * 不传时用 label 作为提示文案 —— 图标按钮不再出现浏览器原生 title。
    */
   tooltip?: string;
+  /** 键盘聚焦时是否弹出提示；弹窗自动聚焦场景传 false */
+  tooltipOnFocus?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   size: 'md',
   active: false,
   disabled: false,
+  tooltipOnFocus: true,
 });
 
 const emit = defineEmits<{
@@ -57,23 +59,24 @@ function handleClick(event: MouseEvent): void {
 
 <template>
   <!--
-    tooltip 启用时用 WbTooltip 替代原生 title：
-    原生 title 延迟长、样式不可控；且两者同时出现会双重提示。
-    WbTooltip 关闭态（disabled）不渲染浮层，未传 tooltip 的使用处行为不变。
+    所有图标按钮统一走 WbTooltip：原生 title 延迟长、样式不可控。
+    不传 tooltip 时用 label 兜底，保证迁移前依赖原生 title 的使用处也有提示。
   -->
-  <WbTooltip :content="tooltip ?? ''" :disabled="tooltip === undefined">
-    <button
-      class="wb-icon-button wb-glass"
-      :class="[`wb-icon-button--${size}`, { 'wb-icon-button--active': active }]"
-      type="button"
-      :disabled="disabled"
-      :aria-label="label"
-      :aria-pressed="active || undefined"
-      :title="tooltip === undefined ? label : undefined"
-      @click="handleClick"
-    >
-      <WbIcon :name="icon" :size="iconSize[size]" />
-    </button>
+  <WbTooltip :content="tooltip ?? label" :show-on-focus="tooltipOnFocus">
+    <template #default="{ tooltipId }">
+      <button
+        class="wb-icon-button wb-glass"
+        :class="[`wb-icon-button--${size}`, { 'wb-icon-button--active': active }]"
+        type="button"
+        :disabled="disabled"
+        :aria-label="label"
+        :aria-describedby="tooltipId"
+        :aria-pressed="active || undefined"
+        @click="handleClick"
+      >
+        <WbIcon :name="icon" :size="iconSize[size]" />
+      </button>
+    </template>
   </WbTooltip>
 </template>
 
